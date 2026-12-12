@@ -1,0 +1,1 @@
+Content from the zip file `/Users/awale/.gemini/antigravity/worktrees/aa04bf4c-a172-442e-9c34-f0d2c695b565/swarm-benchmarker-022a10db/tests/fixtures/zip/empty.zip`:

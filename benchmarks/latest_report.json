@@ -1,0 +1,841 @@
+{
+  "environment": {
+    "captured_at_utc": "2026-12-12T04:08:26.854903+00:00",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "cpu_count": 10,
+    "python": "3.12.14",
+    "tools": {
+      "markitdown": {
+        "available": true,
+        "path": "/tmp/markitfast-ref-venv/bin/markitdown",
+        "version": "0.1.10 (Python 3.12.14)"
+      },
+      "markitfast_cli": {
+        "available": true,
+        "path": "target/release/markitfast",
+        "version": "markitfast 0.0.1"
+      },
+      "pandoc": {
+        "available": false,
+        "path": null,
+        "version": null
+      },
+      "anydoc": {
+        "available": false,
+        "path": null,
+        "version": null
+      },
+      "docling": {
+        "available": false,
+        "path": null,
+        "version": null
+      },
+      "exiftool": {
+        "available": false,
+        "path": null,
+        "version": null
+      },
+      "ffmpeg": {
+        "available": false,
+        "path": null,
+        "version": null
+      }
+    }
+  },
+  "markitfast_cli": {
+    "fixture:text/sample.txt": {
+      "format": "text",
+      "dataset": "fixtures",
+      "path": "text/sample.txt",
+      "status": "ok",
+      "error": null,
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 4.19,
+        "mean_ms": 4.197,
+        "min_ms": 3.805,
+        "p95_ms": 4.595,
+        "peak_rss_mb": 2.09
+      },
+      "ref_cli_cold_ms": 707.671,
+      "cli_speedup": 168.9,
+      "quality": {
+        "composite_pct": 100.0,
+        "text_similarity": 1.0,
+        "token_f1": 1.0,
+        "sequence_ratio": 1.0,
+        "heading_f1": null,
+        "table_f1": null,
+        "list_f1": 1.0,
+        "link_code_f1": null,
+        "details": {
+          "ref_tokens": 24,
+          "cand_tokens": 24,
+          "ref_headings": 0,
+          "cand_headings": 0,
+          "ref_tables": 0,
+          "cand_tables": 0,
+          "ref_list_items": 2,
+          "cand_list_items": 2,
+          "ref_links": 0,
+          "cand_links": 0,
+          "ref_code": 0,
+          "cand_code": 0
+        }
+      }
+    },
+    "fixture:text/sample_utf16.txt": {
+      "format": "text",
+      "dataset": "fixtures",
+      "path": "text/sample_utf16.txt",
+      "status": "error",
+      "error": "markitfast: conversion failed: input is not UTF-8: invalid utf-8 sequence of 1 bytes from index 0 | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 596.312,
+      "cli_speedup": null
+    },
+    "fixture:people.csv": {
+      "format": "csv",
+      "dataset": "fixtures",
+      "path": "people.csv",
+      "status": "ok",
+      "error": null,
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 4.071,
+        "mean_ms": 4.057,
+        "min_ms": 3.936,
+        "p95_ms": 4.165,
+        "peak_rss_mb": 2.11
+      },
+      "ref_cli_cold_ms": 583.32,
+      "cli_speedup": 143.29,
+      "quality": {
+        "composite_pct": 100.0,
+        "text_similarity": 1.0,
+        "token_f1": 1.0,
+        "sequence_ratio": 1.0,
+        "heading_f1": null,
+        "table_f1": 1.0,
+        "list_f1": null,
+        "link_code_f1": null,
+        "details": {
+          "ref_tokens": 6,
+          "cand_tokens": 6,
+          "ref_headings": 0,
+          "cand_headings": 0,
+          "ref_tables": 1,
+          "cand_tables": 1,
+          "ref_list_items": 0,
+          "cand_list_items": 0,
+          "ref_links": 0,
+          "cand_links": 0,
+          "ref_code": 0,
+          "cand_code": 0
+        }
+      }
+    },
+    "fixture:csv/sample.csv": {
+      "format": "csv",
+      "dataset": "fixtures",
+      "path": "csv/sample.csv",
+      "status": "ok",
+      "error": null,
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 4.042,
+        "mean_ms": 4.046,
+        "min_ms": 3.963,
+        "p95_ms": 4.133,
+        "peak_rss_mb": 2.11
+      },
+      "ref_cli_cold_ms": 487.133,
+      "cli_speedup": 120.52,
+      "quality": {
+        "composite_pct": 98.0,
+        "text_similarity": 0.9987,
+        "token_f1": 1.0,
+        "sequence_ratio": 0.9967,
+        "heading_f1": null,
+        "table_f1": 0.9333,
+        "list_f1": null,
+        "link_code_f1": null,
+        "details": {
+          "ref_tokens": 26,
+          "cand_tokens": 26,
+          "ref_headings": 0,
+          "cand_headings": 0,
+          "ref_tables": 1,
+          "cand_tables": 1,
+          "ref_list_items": 0,
+          "cand_list_items": 0,
+          "ref_links": 0,
+          "cand_links": 0,
+          "ref_code": 0,
+          "cand_code": 0
+        }
+      }
+    },
+    "fixture:json/sample.json": {
+      "format": "json",
+      "dataset": "fixtures",
+      "path": "json/sample.json",
+      "status": "ok",
+      "error": null,
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 3.867,
+        "mean_ms": 3.898,
+        "min_ms": 3.634,
+        "p95_ms": 4.194,
+        "peak_rss_mb": 2.09
+      },
+      "ref_cli_cold_ms": 485.371,
+      "cli_speedup": 125.52,
+      "quality": {
+        "composite_pct": 100.0,
+        "text_similarity": 1.0,
+        "token_f1": 1.0,
+        "sequence_ratio": 1.0,
+        "heading_f1": null,
+        "table_f1": null,
+        "list_f1": null,
+        "link_code_f1": null,
+        "details": {
+          "ref_tokens": 22,
+          "cand_tokens": 22,
+          "ref_headings": 0,
+          "cand_headings": 0,
+          "ref_tables": 0,
+          "cand_tables": 0,
+          "ref_list_items": 0,
+          "cand_list_items": 0,
+          "ref_links": 0,
+          "cand_links": 0,
+          "ref_code": 0,
+          "cand_code": 0
+        }
+      }
+    },
+    "fixture:xml/sample.xml": {
+      "format": "xml",
+      "dataset": "fixtures",
+      "path": "xml/sample.xml",
+      "status": "error",
+      "error": "markitfast: unsupported format: .xml | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 476.976,
+      "cli_speedup": null
+    },
+    "fixture:rss/sample_rss.xml": {
+      "format": "rss",
+      "dataset": "fixtures",
+      "path": "rss/sample_rss.xml",
+      "status": "error",
+      "error": "markitfast: unsupported format: .xml | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 482.05,
+      "cli_speedup": null
+    },
+    "fixture:rss/sample_atom.xml": {
+      "format": "atom",
+      "dataset": "fixtures",
+      "path": "rss/sample_atom.xml",
+      "status": "error",
+      "error": "markitfast: unsupported format: .xml | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 483.261,
+      "cli_speedup": null
+    },
+    "fixture:html/sample.html": {
+      "format": "html",
+      "dataset": "fixtures",
+      "path": "html/sample.html",
+      "status": "error",
+      "error": "markitfast: unsupported format: .html | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 478.881,
+      "cli_speedup": null
+    },
+    "fixture:docx/sample.docx": {
+      "format": "docx",
+      "dataset": "fixtures",
+      "path": "docx/sample.docx",
+      "status": "error",
+      "error": "markitfast: unsupported format: .docx | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 492.666,
+      "cli_speedup": null
+    },
+    "fixture:pptx/sample.pptx": {
+      "format": "pptx",
+      "dataset": "fixtures",
+      "path": "pptx/sample.pptx",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pptx | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 500.072,
+      "cli_speedup": null
+    },
+    "fixture:xlsx/sample.xlsx": {
+      "format": "xlsx",
+      "dataset": "fixtures",
+      "path": "xlsx/sample.xlsx",
+      "status": "error",
+      "error": "markitfast: unsupported format: .xlsx | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 482.603,
+      "cli_speedup": null
+    },
+    "fixture:xls/sample.xls": {
+      "format": "xls",
+      "dataset": "fixtures",
+      "path": "xls/sample.xls",
+      "status": "error",
+      "error": "markitfast: unsupported format: .xls | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 489.067,
+      "cli_speedup": null
+    },
+    "fixture:epub/sample.epub": {
+      "format": "epub",
+      "dataset": "fixtures",
+      "path": "epub/sample.epub",
+      "status": "error",
+      "error": "markitfast: unsupported format: .epub | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 480.037,
+      "cli_speedup": null
+    },
+    "fixture:ipynb/sample.ipynb": {
+      "format": "ipynb",
+      "dataset": "fixtures",
+      "path": "ipynb/sample.ipynb",
+      "status": "error",
+      "error": "markitfast: unsupported format: .ipynb | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 478.672,
+      "cli_speedup": null
+    },
+    "fixture:zip/sample.zip": {
+      "format": "zip",
+      "dataset": "fixtures",
+      "path": "zip/sample.zip",
+      "status": "error",
+      "error": "markitfast: unsupported format: .zip | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 494.191,
+      "cli_speedup": null
+    },
+    "fixture:msg/sample.msg": {
+      "format": "msg",
+      "dataset": "fixtures",
+      "path": "msg/sample.msg",
+      "status": "error",
+      "error": "markitfast: unsupported format: .msg | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 483.955,
+      "cli_speedup": null
+    },
+    "fixture:msg/sample_ansi.msg": {
+      "format": "msg",
+      "dataset": "fixtures",
+      "path": "msg/sample_ansi.msg",
+      "status": "error",
+      "error": "markitfast: unsupported format: .msg | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 479.73,
+      "cli_speedup": null
+    },
+    "fixture:pdf/sample_prose.pdf": {
+      "format": "pdf",
+      "dataset": "fixtures",
+      "path": "pdf/sample_prose.pdf",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pdf | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 528.1,
+      "cli_speedup": null
+    },
+    "fixture:pdf/sample_multicolumn.pdf": {
+      "format": "pdf",
+      "dataset": "fixtures",
+      "path": "pdf/sample_multicolumn.pdf",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pdf | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 494.087,
+      "cli_speedup": null
+    },
+    "fixture:pdf/sample_bordered_table.pdf": {
+      "format": "pdf",
+      "dataset": "fixtures",
+      "path": "pdf/sample_bordered_table.pdf",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pdf | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 491.655,
+      "cli_speedup": null
+    },
+    "fixture:pdf/sample_borderless_table.pdf": {
+      "format": "pdf",
+      "dataset": "fixtures",
+      "path": "pdf/sample_borderless_table.pdf",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pdf | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 487.074,
+      "cli_speedup": null
+    },
+    "fixture:pdf/sample_mixed_prose_table.pdf": {
+      "format": "pdf",
+      "dataset": "fixtures",
+      "path": "pdf/sample_mixed_prose_table.pdf",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pdf | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 513.114,
+      "cli_speedup": null
+    },
+    "fixture:image/sample_exif.jpg": {
+      "format": "image",
+      "dataset": "fixtures",
+      "path": "image/sample_exif.jpg",
+      "status": "error",
+      "error": "markitfast: unsupported format: .jpg | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 484.253,
+      "cli_speedup": null
+    },
+    "fixture:image/sample_meta.png": {
+      "format": "image",
+      "dataset": "fixtures",
+      "path": "image/sample_meta.png",
+      "status": "error",
+      "error": "markitfast: unsupported format: .png | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 484.609,
+      "cli_speedup": null
+    },
+    "corpus:rfc8259_json_txt": {
+      "format": "text",
+      "dataset": "corpus",
+      "path": "text/rfc8259_json.txt",
+      "status": "ok",
+      "error": null,
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 4.181,
+        "mean_ms": 4.13,
+        "min_ms": 3.739,
+        "p95_ms": 4.47,
+        "peak_rss_mb": 2.16
+      },
+      "ref_cli_cold_ms": 488.991,
+      "cli_speedup": 116.96
+    },
+    "corpus:upstream_test_epub": {
+      "format": "epub",
+      "dataset": "corpus",
+      "path": "epub/upstream_test.epub",
+      "status": "error",
+      "error": "markitfast: unsupported format: .epub | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 479.089,
+      "cli_speedup": null
+    },
+    "corpus:upstream_test_jpg": {
+      "format": "image",
+      "dataset": "corpus",
+      "path": "image/upstream_test.jpg",
+      "status": "error",
+      "error": "markitfast: unsupported format: .jpg | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 474.29,
+      "cli_speedup": null
+    },
+    "corpus:rfc8259_json_html": {
+      "format": "html",
+      "dataset": "corpus",
+      "path": "html/rfc8259_json.html",
+      "status": "error",
+      "error": "markitfast: unsupported format: .html | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 495.053,
+      "cli_speedup": null
+    },
+    "corpus:arxiv_attention_pdf": {
+      "format": "pdf",
+      "dataset": "corpus",
+      "path": "pdf/arxiv_1706_03762v7.pdf",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pdf | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 1338.873,
+      "cli_speedup": null
+    },
+    "corpus:arxiv_lora_pdf": {
+      "format": "pdf",
+      "dataset": "corpus",
+      "path": "pdf/arxiv_2106_09685v2.pdf",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pdf | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 5018.827,
+      "cli_speedup": null
+    },
+    "corpus:seaborn_penguins_csv": {
+      "format": "csv",
+      "dataset": "corpus",
+      "path": "csv/penguins.csv",
+      "status": "ok",
+      "error": null,
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 4.306,
+        "mean_ms": 4.382,
+        "min_ms": 4.254,
+        "p95_ms": 4.585,
+        "peak_rss_mb": 2.41
+      },
+      "ref_cli_cold_ms": 482.779,
+      "cli_speedup": 112.12
+    },
+    "corpus:upstream_test_docx": {
+      "format": "docx",
+      "dataset": "corpus",
+      "path": "docx/upstream_test.docx",
+      "status": "error",
+      "error": "markitfast: unsupported format: .docx | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 499.082,
+      "cli_speedup": null
+    },
+    "corpus:upstream_test_pptx": {
+      "format": "pptx",
+      "dataset": "corpus",
+      "path": "pptx/upstream_test.pptx",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pptx | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 499.273,
+      "cli_speedup": null
+    },
+    "corpus:upstream_test_xlsx": {
+      "format": "xlsx",
+      "dataset": "corpus",
+      "path": "xlsx/upstream_test.xlsx",
+      "status": "error",
+      "error": "markitfast: unsupported format: .xlsx | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 492.555,
+      "cli_speedup": null
+    },
+    "corpus:upstream_test_xls": {
+      "format": "xls",
+      "dataset": "corpus",
+      "path": "xls/upstream_test.xls",
+      "status": "error",
+      "error": "markitfast: unsupported format: .xls | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 482.488,
+      "cli_speedup": null
+    },
+    "corpus:upstream_test_msg": {
+      "format": "msg",
+      "dataset": "corpus",
+      "path": "msg/upstream_test.msg",
+      "status": "error",
+      "error": "markitfast: unsupported format: .msg | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 479.471,
+      "cli_speedup": null
+    },
+    "corpus:upstream_test_ipynb": {
+      "format": "ipynb",
+      "dataset": "corpus",
+      "path": "ipynb/upstream_test.ipynb",
+      "status": "error",
+      "error": "markitfast: unsupported format: .ipynb | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 478.279,
+      "cli_speedup": null
+    },
+    "corpus:upstream_test_rss": {
+      "format": "rss",
+      "dataset": "corpus",
+      "path": "rss/upstream_test_rss.xml",
+      "status": "error",
+      "error": "markitfast: unsupported format: .xml | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 536.24,
+      "cli_speedup": null
+    },
+    "corpus:upstream_pdf_borderless": {
+      "format": "pdf",
+      "dataset": "corpus",
+      "path": "pdf/upstream_borderless_invoice.pdf",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pdf | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 506.762,
+      "cli_speedup": null
+    },
+    "corpus:upstream_pdf_multipage": {
+      "format": "pdf",
+      "dataset": "corpus",
+      "path": "pdf/upstream_multipage_repair.pdf",
+      "status": "error",
+      "error": "markitfast: unsupported format: .pdf | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 528.4,
+      "cli_speedup": null
+    },
+    "corpus:upstream_test_zip": {
+      "format": "zip",
+      "dataset": "corpus",
+      "path": "zip/upstream_test_files.zip",
+      "status": "error",
+      "error": "markitfast: unsupported format: .zip | 0  average shared memory size",
+      "cli_cold": null,
+      "ref_cli_cold_ms": 754.175,
+      "cli_speedup": null
+    },
+    "corpus:upstream_test_json": {
+      "format": "json",
+      "dataset": "corpus",
+      "path": "json/upstream_late_unicode.json",
+      "status": "ok",
+      "error": null,
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 3.796,
+        "mean_ms": 3.817,
+        "min_ms": 3.729,
+        "p95_ms": 3.925,
+        "peak_rss_mb": 2.12
+      },
+      "ref_cli_cold_ms": 476.671,
+      "cli_speedup": 125.57
+    }
+  },
+  "markitfast_py": {},
+  "competitors_cli": {
+    "pandoc": {
+      "available": false
+    },
+    "anydoc": {
+      "available": false
+    },
+    "docling": {
+      "available": false
+    }
+  },
+  "format_comparison": {
+    "atom": {
+      "files_ok": 0,
+      "files_total": 1,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "csv": {
+      "files_ok": 3,
+      "files_total": 3,
+      "cli_median_ms": 4.071,
+      "cli_peak_rss_mb": 2.41,
+      "cli_speedup_vs_markitdown": 120.52,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": 99.0,
+      "quality_pass": true,
+      "speed_target": 10.0
+    },
+    "docx": {
+      "files_ok": 0,
+      "files_total": 2,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 20.0
+    },
+    "epub": {
+      "files_ok": 0,
+      "files_total": 2,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "html": {
+      "files_ok": 0,
+      "files_total": 2,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "image": {
+      "files_ok": 0,
+      "files_total": 3,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "ipynb": {
+      "files_ok": 0,
+      "files_total": 2,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "json": {
+      "files_ok": 2,
+      "files_total": 2,
+      "cli_median_ms": 3.832,
+      "cli_peak_rss_mb": 2.12,
+      "cli_speedup_vs_markitdown": 125.54,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": 100.0,
+      "quality_pass": true,
+      "speed_target": 10.0
+    },
+    "msg": {
+      "files_ok": 0,
+      "files_total": 3,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "pdf": {
+      "files_ok": 0,
+      "files_total": 9,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "pptx": {
+      "files_ok": 0,
+      "files_total": 2,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 20.0
+    },
+    "rss": {
+      "files_ok": 0,
+      "files_total": 2,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "text": {
+      "files_ok": 2,
+      "files_total": 3,
+      "cli_median_ms": 4.186,
+      "cli_peak_rss_mb": 2.16,
+      "cli_speedup_vs_markitdown": 142.93,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": 100.0,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "xls": {
+      "files_ok": 0,
+      "files_total": 2,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "xlsx": {
+      "files_ok": 0,
+      "files_total": 2,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 20.0
+    },
+    "xml": {
+      "files_ok": 0,
+      "files_total": 1,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    },
+    "zip": {
+      "files_ok": 0,
+      "files_total": 2,
+      "cli_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "cli_speedup_vs_markitdown": null,
+      "py_median_ms": null,
+      "py_speedup_vs_markitdown": null,
+      "quality_pct": null,
+      "quality_pass": false,
+      "speed_target": 10.0
+    }
+  }
+}
