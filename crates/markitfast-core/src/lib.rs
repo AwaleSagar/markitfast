@@ -186,6 +186,11 @@ impl MarkItFast {
             Box::new(converters::CsvConverter),
             PRIORITY_SPECIFIC_FILE_FORMAT,
         );
+        #[cfg(feature = "pdf")]
+        md.register_with_priority(
+            Box::new(converters::PdfConverter::new()),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
         // Plain text goes last at generic priority: it is the fallback for text inputs.
         md.register_with_priority(
             Box::new(converters::PlainTextConverter),

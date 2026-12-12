@@ -4,9 +4,13 @@
 //! priority order is documented in `docs/COMPATIBILITY_SPEC.md`.
 
 mod csv;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 mod plain_text;
 
 pub use self::csv::CsvConverter;
+#[cfg(feature = "pdf")]
+pub use self::pdf::PdfConverter;
 pub use plain_text::PlainTextConverter;
 
 use crate::{Error, Result};
