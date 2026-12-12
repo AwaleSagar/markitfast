@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use crate::archive::{open_zip_archive, sanitize_archive_path};
+use crate::archive::{open_zip_ordered, sanitize_archive_path};
 use crate::{
     ConversionContext, ConversionOptions, Converter, DocumentConverterResult, Error, MarkItFast,
     PRIORITY_GENERIC_FILE_FORMAT, ResourceTracker, Result, StreamInfo,
@@ -50,7 +50,7 @@ impl Converter for ZipConverter {
         info: &StreamInfo,
         ctx: &ConversionContext<'_>,
     ) -> Result<DocumentConverterResult> {
-        let (mut archive, child_ctx) = open_zip_archive(bytes, ctx)?;
+        let (mut archive, child_ctx) = open_zip_ordered(bytes, ctx)?;
 
         let file_path = info
             .url
@@ -179,6 +179,85 @@ mod tests {
         assert!(
             res.markdown
                 .starts_with("Content from the zip file `(unknown)`:\n\n")
+        );
+    }
+
+    fn make_raw_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut cd = Vec::new();
+        for (name, data) in entries {
+            let local_offset = u32::try_from(out.len()).unwrap();
+            let name_bytes = name.as_bytes();
+            let name_len = u16::try_from(name_bytes.len()).unwrap();
+            let data_len = u32::try_from(data.len()).unwrap();
+            // Local file header
+            out.extend_from_slice(&[0x50, 0x4B, 0x03, 0x04]);
+            out.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            out.extend_from_slice(&0u16.to_le_bytes()); // flags
+            out.extend_from_slice(&0u16.to_le_bytes()); // method: stored
+            out.extend_from_slice(&0u16.to_le_bytes()); // mod time
+            out.extend_from_slice(&0u16.to_le_bytes()); // mod date
+            out.extend_from_slice(&0u32.to_le_bytes()); // crc32 (unused by stored raw reader)
+            out.extend_from_slice(&data_len.to_le_bytes()); // compressed size
+            out.extend_from_slice(&data_len.to_le_bytes()); // uncompressed size
+            out.extend_from_slice(&name_len.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes()); // extra len
+            out.extend_from_slice(name_bytes);
+            out.extend_from_slice(data);
+            // Central directory header
+            cd.extend_from_slice(&[0x50, 0x4B, 0x01, 0x02]);
+            cd.extend_from_slice(&20u16.to_le_bytes()); // version made by
+            cd.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            cd.extend_from_slice(&0u16.to_le_bytes()); // flags
+            cd.extend_from_slice(&0u16.to_le_bytes()); // method: stored
+            cd.extend_from_slice(&0u16.to_le_bytes()); // mod time
+            cd.extend_from_slice(&0u16.to_le_bytes()); // mod date
+            cd.extend_from_slice(&0u32.to_le_bytes()); // crc32
+            cd.extend_from_slice(&data_len.to_le_bytes());
+            cd.extend_from_slice(&data_len.to_le_bytes());
+            cd.extend_from_slice(&name_len.to_le_bytes());
+            cd.extend_from_slice(&0u16.to_le_bytes()); // extra len
+            cd.extend_from_slice(&0u16.to_le_bytes()); // comment len
+            cd.extend_from_slice(&0u16.to_le_bytes()); // disk start
+            cd.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+            cd.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+            cd.extend_from_slice(&local_offset.to_le_bytes());
+            cd.extend_from_slice(name_bytes);
+        }
+        let cd_offset = u32::try_from(out.len()).unwrap();
+        let cd_size = u32::try_from(cd.len()).unwrap();
+        let count = u16::try_from(entries.len()).unwrap();
+        out.extend_from_slice(&cd);
+        // EOCD
+        out.extend_from_slice(&[0x50, 0x4B, 0x05, 0x06]);
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_offset.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes());
+        out
+    }
+
+    #[test]
+    fn duplicate_filenames_preserve_each_entry_in_order() {
+        let data = make_raw_stored_zip(&[
+            ("notes.txt", b"First archived entry."),
+            ("notes.txt", b"Second archived entry."),
+        ]);
+        let md = MarkItFast::new();
+        let info = StreamInfo {
+            extension: Some(".zip".into()),
+            filename: Some("duplicate.zip".into()),
+            ..Default::default()
+        };
+        let res = md.convert_bytes(&data, &info).unwrap();
+        assert_eq!(
+            res.markdown,
+            "Content from the zip file `duplicate.zip`:\n\n\
+             ## File: notes.txt\n\nFirst archived entry.\n\n\
+             ## File: notes.txt\n\nSecond archived entry."
         );
     }
 

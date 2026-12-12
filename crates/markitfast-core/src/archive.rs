@@ -7,6 +7,7 @@
 
 use std::io::{Cursor, Read, Seek};
 
+use flate2::read::DeflateDecoder;
 use zip::read::ZipFile;
 use zip::{CompressionMethod, ZipArchive};
 
@@ -17,6 +18,15 @@ use crate::{Error, Result};
 const ENTRY_CHUNK_BYTES: usize = 64 * 1024;
 /// Upper bound on any upfront buffer pre-allocation derived from untrusted ZIP headers.
 const MAX_ENTRY_INITIAL_CAPACITY: usize = 256 * 1024;
+
+/// Maximum EOCD search tail window (22-byte EOCD + 65535-byte max comment).
+const MAX_EOCD_TAIL_BYTES: usize = 22 + 65_535;
+/// ZIP End of Central Directory signature (`PK\x05\x06`).
+const EOCD_SIGNATURE: [u8; 4] = [0x50, 0x4B, 0x05, 0x06];
+/// ZIP Central Directory File Header signature (`PK\x01\x02`).
+const CDFH_SIGNATURE: [u8; 4] = [0x50, 0x4B, 0x01, 0x02];
+/// ZIP Local File Header signature (`PK\x03\x04`).
+const LFH_SIGNATURE: [u8; 4] = [0x50, 0x4B, 0x03, 0x04];
 
 /// Data read from a single ZIP archive entry.
 #[derive(Debug, Clone)]
@@ -172,15 +182,116 @@ pub fn open_zip_archive<'a, 'c>(
         .map_err(|e| Error::Conversion(format!("invalid zip archive: {e}")))?;
 
     let max_entries = child_ctx.tracker().max_entries();
-    if inner.len() > max_entries {
-        return Err(Error::ArchiveEntryLimitExceeded { limit: max_entries });
-    }
-    let already_seen = child_ctx.tracker().entries_seen();
-    if already_seen.saturating_add(inner.len()) > max_entries {
-        return Err(Error::ArchiveEntryLimitExceeded { limit: max_entries });
-    }
+    let cd_count = scan_central_directory(bytes, max_entries.saturating_add(1))
+        .map(|entries| entries.len())
+        .unwrap_or(0);
+    let entry_count = inner.len().max(cd_count);
+    check_entry_count(entry_count, &child_ctx)?;
 
     Ok((BoundedZipArchive { inner }, child_ctx))
+}
+
+/// A ZIP archive reader that preserves central-directory order even when an archive
+/// contains duplicate entry filenames.
+pub struct OrderedZipArchive<'a> {
+    mode: OrderedZipMode<'a>,
+}
+
+enum OrderedZipMode<'a> {
+    Standard(BoundedZipArchive<Cursor<&'a [u8]>>),
+    DuplicateAware {
+        bytes: &'a [u8],
+        entries: Vec<CdEntry>,
+    },
+}
+
+#[derive(Debug, Clone)]
+struct CdEntry {
+    name: String,
+    is_dir: bool,
+    compression_method: u16,
+    compressed_size: u64,
+    uncompressed_size: u64,
+    local_header_offset: usize,
+}
+
+impl OrderedZipArchive<'_> {
+    /// Total number of central-directory entries (including duplicate filenames).
+    pub fn len(&self) -> usize {
+        match &self.mode {
+            OrderedZipMode::Standard(archive) => archive.len(),
+            OrderedZipMode::DuplicateAware { entries, .. } => entries.len(),
+        }
+    }
+
+    /// Returns `true` if the archive contains zero entries.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Read an entry by central-directory `index`, enforcing all limits in `ctx`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a terminal resource-limit error or [`Error::Conversion`] if corrupt.
+    pub fn read_entry_by_index(
+        &mut self,
+        index: usize,
+        ctx: &ConversionContext<'_>,
+    ) -> Result<ZipEntryData> {
+        match &mut self.mode {
+            OrderedZipMode::Standard(archive) => archive.read_entry_by_index(index, ctx),
+            OrderedZipMode::DuplicateAware { bytes, entries } => {
+                let entry = entries
+                    .get(index)
+                    .ok_or_else(|| Error::Conversion(format!("zip entry #{index} out of range")))?;
+                read_raw_cd_entry_bounded(bytes, entry, ctx)
+            }
+        }
+    }
+}
+
+/// Open a ZIP archive preserving exact central-directory order including duplicate
+/// filenames (matching MarkItDown's `ZipConverter` iteration over `infolist()`).
+///
+/// # Errors
+///
+/// Returns [`Error::NestingDepthExceeded`], [`Error::ArchiveEntryLimitExceeded`],
+/// [`Error::Timeout`], or [`Error::Conversion`] if the ZIP structure is invalid.
+pub fn open_zip_ordered<'a, 'c>(
+    bytes: &'a [u8],
+    ctx: &ConversionContext<'c>,
+) -> Result<(OrderedZipArchive<'a>, ConversionContext<'c>)> {
+    ctx.check_timeout()?;
+    let child_ctx = ctx.descend()?;
+    let inner = ZipArchive::new(Cursor::new(bytes))
+        .map_err(|e| Error::Conversion(format!("invalid zip archive: {e}")))?;
+
+    let max_entries = child_ctx.tracker().max_entries();
+    let cd_entries = scan_central_directory(bytes, max_entries.saturating_add(1));
+    let cd_count = cd_entries.as_ref().map_or(0, Vec::len);
+    check_entry_count(inner.len().max(cd_count), &child_ctx)?;
+
+    let mode = match cd_entries {
+        Some(entries) if entries.len() > inner.len() => {
+            OrderedZipMode::DuplicateAware { bytes, entries }
+        }
+        _ => OrderedZipMode::Standard(BoundedZipArchive { inner }),
+    };
+
+    Ok((OrderedZipArchive { mode }, child_ctx))
+}
+
+fn check_entry_count(entry_count: usize, ctx: &ConversionContext<'_>) -> Result<()> {
+    let max_entries = ctx.tracker().max_entries();
+    if entry_count > max_entries {
+        return Err(Error::ArchiveEntryLimitExceeded { limit: max_entries });
+    }
+    let already_seen = ctx.tracker().entries_seen();
+    if already_seen.saturating_add(entry_count) > max_entries {
+        return Err(Error::ArchiveEntryLimitExceeded { limit: max_entries });
+    }
+    Ok(())
 }
 
 /// Read an already-opened [`ZipFile`] entry while enforcing every limit in `ctx`.
@@ -210,10 +321,20 @@ pub fn read_zip_entry_bounded<R: Read>(
         }
     }
 
-    let max_member = tracker.max_member_bytes();
-    let remaining_total = tracker.remaining_unpacked_bytes();
     let declared_size = entry.size();
     let compressed_size = entry.compressed_size();
+    read_stream_bounded(entry, declared_size, compressed_size, ctx)
+}
+
+fn read_stream_bounded<R: Read>(
+    reader: &mut R,
+    declared_size: u64,
+    compressed_size: u64,
+    ctx: &ConversionContext<'_>,
+) -> Result<Vec<u8>> {
+    let tracker = ctx.tracker();
+    let max_member = tracker.max_member_bytes();
+    let remaining_total = tracker.remaining_unpacked_bytes();
 
     if declared_size > u64::try_from(max_member).unwrap_or(u64::MAX) {
         return Err(Error::MemberSizeLimitExceeded { limit: max_member });
@@ -235,7 +356,7 @@ pub fn read_zip_entry_bounded<R: Read>(
     let take_limit = u64::try_from(hard_cap)
         .unwrap_or(u64::MAX)
         .saturating_add(1);
-    let mut limited = entry.take(take_limit);
+    let mut limited = reader.take(take_limit);
     let mut chunk = [0u8; ENTRY_CHUNK_BYTES];
     let mut total_read: usize = 0;
 
@@ -261,7 +382,202 @@ pub fn read_zip_entry_bounded<R: Read>(
         }
     }
 
+    if u64::try_from(total_read).unwrap_or(u64::MAX) != declared_size {
+        return Err(Error::UnpackedLimitExceeded {
+            limit: tracker.max_unpacked_bytes(),
+        });
+    }
+
     Ok(out)
+}
+
+fn read_raw_cd_entry_bounded(
+    bytes: &[u8],
+    entry: &CdEntry,
+    ctx: &ConversionContext<'_>,
+) -> Result<ZipEntryData> {
+    ctx.check_timeout()?;
+    ctx.tracker().record_archive_entry()?;
+    if entry.is_dir {
+        return Ok(ZipEntryData {
+            name: entry.name.clone(),
+            is_dir: true,
+            bytes: Vec::new(),
+        });
+    }
+
+    let method = entry.compression_method;
+    if method != 0 && method != 8 {
+        return Err(Error::UnsupportedArchiveCodec {
+            method: format!("compression method {method}"),
+        });
+    }
+
+    let lfh = bytes
+        .get(entry.local_header_offset..entry.local_header_offset.saturating_add(30))
+        .ok_or_else(|| Error::Conversion("truncated zip local file header".into()))?;
+    if lfh.get(0..4) != Some(LFH_SIGNATURE.as_slice()) {
+        return Err(Error::Conversion("invalid zip local file header".into()));
+    }
+    let local_name_len = usize::from(read_u16_le(lfh, 26)?);
+    let local_extra_len = usize::from(read_u16_le(lfh, 28)?);
+    let data_start = entry
+        .local_header_offset
+        .checked_add(30)
+        .and_then(|v| v.checked_add(local_name_len))
+        .and_then(|v| v.checked_add(local_extra_len))
+        .ok_or_else(|| Error::Conversion("zip local header offset overflow".into()))?;
+    let comp_len = usize::try_from(entry.compressed_size)
+        .map_err(|_| Error::Conversion("zip compressed size overflow".into()))?;
+    let data_end = data_start
+        .checked_add(comp_len)
+        .ok_or_else(|| Error::Conversion("zip member data range overflow".into()))?;
+    let payload = bytes
+        .get(data_start..data_end)
+        .ok_or_else(|| Error::Conversion("truncated zip member payload".into()))?;
+
+    let unpacked = if method == 0 {
+        let mut cursor = Cursor::new(payload);
+        read_stream_bounded(
+            &mut cursor,
+            entry.uncompressed_size,
+            entry.compressed_size,
+            ctx,
+        )?
+    } else {
+        let mut decoder = DeflateDecoder::new(payload);
+        read_stream_bounded(
+            &mut decoder,
+            entry.uncompressed_size,
+            entry.compressed_size,
+            ctx,
+        )?
+    };
+
+    Ok(ZipEntryData {
+        name: entry.name.clone(),
+        is_dir: false,
+        bytes: unpacked,
+    })
+}
+
+/// Scan standard (non-ZIP64) ZIP Central Directory headers in exact archive order.
+///
+/// Returns `None` for ZIP64 archives or malformed directory tables so callers fall
+/// back cleanly to `zip::ZipArchive`.
+fn scan_central_directory(bytes: &[u8], max_scan: usize) -> Option<Vec<CdEntry>> {
+    if bytes.len() < 22 {
+        return None;
+    }
+    let min_pos = bytes.len().saturating_sub(MAX_EOCD_TAIL_BYTES);
+    let mut eocd_pos = None;
+    let mut pos = bytes.len() - 22;
+    loop {
+        if bytes.get(pos..pos + 4) == Some(EOCD_SIGNATURE.as_slice()) {
+            let comment_len = usize::from(read_u16_le(bytes, pos + 20).ok()?);
+            if pos + 22 + comment_len == bytes.len() {
+                eocd_pos = Some(pos);
+                break;
+            }
+        }
+        if pos == min_pos {
+            break;
+        }
+        pos -= 1;
+    }
+    let eocd_pos = eocd_pos?;
+
+    let total_entries = read_u16_le(bytes, eocd_pos + 10).ok()?;
+    let cd_size = read_u32_le(bytes, eocd_pos + 12).ok()?;
+    let cd_offset = read_u32_le(bytes, eocd_pos + 16).ok()?;
+    // Defer ZIP64 sentinel archives to ZipArchive.
+    if total_entries == u16::MAX || cd_size == u32::MAX || cd_offset == u32::MAX {
+        return None;
+    }
+
+    let expected = usize::from(total_entries);
+    if expected > max_scan {
+        // Return a sentinel vector exceeding max_entries without allocating unboundedly.
+        return Some(vec![
+            CdEntry {
+                name: String::new(),
+                is_dir: false,
+                compression_method: 0,
+                compressed_size: 0,
+                uncompressed_size: 0,
+                local_header_offset: 0,
+            };
+            max_scan
+        ]);
+    }
+
+    let cd_start = usize::try_from(cd_offset).ok()?;
+    let cd_len = usize::try_from(cd_size).ok()?;
+    let cd_end = cd_start.checked_add(cd_len)?;
+    if cd_end > bytes.len() {
+        return None;
+    }
+
+    let mut entries = Vec::with_capacity(expected.min(1024));
+    let mut cursor = cd_start;
+    for _ in 0..expected {
+        let header = bytes.get(cursor..cursor.checked_add(46)?)?;
+        if header.get(0..4) != Some(CDFH_SIGNATURE.as_slice()) {
+            return None;
+        }
+        let compression_method = read_u16_le(header, 10).ok()?;
+        let compressed_size = read_u32_le(header, 20).ok()?;
+        let uncompressed_size = read_u32_le(header, 24).ok()?;
+        let name_len = usize::from(read_u16_le(header, 28).ok()?);
+        let extra_len = usize::from(read_u16_le(header, 30).ok()?);
+        let comment_len = usize::from(read_u16_le(header, 32).ok()?);
+        let local_offset = read_u32_le(header, 42).ok()?;
+        if compressed_size == u32::MAX || uncompressed_size == u32::MAX || local_offset == u32::MAX
+        {
+            return None;
+        }
+
+        let name_start = cursor.checked_add(46)?;
+        let name_end = name_start.checked_add(name_len)?;
+        let name_bytes = bytes.get(name_start..name_end)?;
+        let name = String::from_utf8_lossy(name_bytes).into_owned();
+        let is_dir = name.ends_with('/') || name.ends_with('\\');
+        entries.push(CdEntry {
+            name,
+            is_dir,
+            compression_method,
+            compressed_size: u64::from(compressed_size),
+            uncompressed_size: u64::from(uncompressed_size),
+            local_header_offset: usize::try_from(local_offset).ok()?,
+        });
+
+        cursor = name_end.checked_add(extra_len)?.checked_add(comment_len)?;
+        if cursor > cd_end {
+            return None;
+        }
+    }
+
+    Some(entries)
+}
+
+fn read_u16_le(bytes: &[u8], offset: usize) -> Result<u16> {
+    let slice = bytes
+        .get(offset..offset.saturating_add(2))
+        .ok_or_else(|| Error::Conversion("unexpected end of zip header".into()))?;
+    let arr: [u8; 2] = slice
+        .try_into()
+        .map_err(|_| Error::Conversion("unexpected end of zip header".into()))?;
+    Ok(u16::from_le_bytes(arr))
+}
+
+fn read_u32_le(bytes: &[u8], offset: usize) -> Result<u32> {
+    let slice = bytes
+        .get(offset..offset.saturating_add(4))
+        .ok_or_else(|| Error::Conversion("unexpected end of zip header".into()))?;
+    let arr: [u8; 4] = slice
+        .try_into()
+        .map_err(|_| Error::Conversion("unexpected end of zip header".into()))?;
+    Ok(u32::from_le_bytes(arr))
 }
 
 /// Sanitize a path inside an archive, rejecting traversal (`..`), NUL bytes, and empty paths.

@@ -298,15 +298,15 @@ impl ResourceTracker {
     /// Returns [`Error::CompressionRatioExceeded`] when `uncompressed > ratio_grace_bytes`
     /// and the ratio exceeds `max_compression_ratio`.
     pub fn check_compression_ratio(&self, compressed: u64, uncompressed: u64) -> Result<()> {
-        let grace = u64::try_from(self.ratio_grace_bytes).unwrap_or(u64::MAX);
-        if uncompressed <= grace {
-            return Ok(());
-        }
-        if compressed == 0 {
+        if uncompressed > 0 && compressed == 0 {
             return Err(Error::CompressionRatioExceeded {
                 ratio: f64::INFINITY,
                 limit: self.max_compression_ratio,
             });
+        }
+        let grace = u64::try_from(self.ratio_grace_bytes).unwrap_or(u64::MAX);
+        if uncompressed <= grace {
+            return Ok(());
         }
         #[expect(
             clippy::cast_precision_loss,
@@ -548,8 +548,13 @@ mod tests {
         opts.archive_limits.ratio_grace_bytes = 100;
         opts.archive_limits.max_compression_ratio = 10.0;
         let tracker = ResourceTracker::from_options(&opts);
-        // Within grace threshold: allowed even with huge ratio.
+        // Within grace threshold: allowed even with huge ratio (as long as compressed > 0).
         tracker.check_compression_ratio(1, 100).unwrap();
+        // Empty member with zero compressed bytes is allowed.
+        tracker.check_compression_ratio(0, 0).unwrap();
+        // Non-empty member claiming zero compressed bytes is always rejected.
+        let zero_err = tracker.check_compression_ratio(0, 1).unwrap_err();
+        assert!(matches!(zero_err, Error::CompressionRatioExceeded { .. }));
         // Above grace threshold and ratio 11x > 10x: rejected.
         let err = tracker.check_compression_ratio(10, 110).unwrap_err();
         assert!(matches!(err, Error::CompressionRatioExceeded { .. }));
