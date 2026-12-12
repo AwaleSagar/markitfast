@@ -1,4 +1,7 @@
-use crate::{ConversionOptions, Converter, DocumentConverterResult, Error, Result, StreamInfo};
+use crate::{
+    ConversionOptions, Converter, DocumentConverterResult, Error, PRIORITY_GENERIC_FILE_FORMAT,
+    Result, StreamInfo,
+};
 
 /// Text-based formats that pass through unchanged.
 const TEXT_EXTENSIONS: &[&str] = &[".txt", ".text", ".md", ".markdown", ".json", ".jsonl"];
@@ -15,6 +18,10 @@ impl Converter for PlainTextConverter {
                 .mimetype
                 .as_deref()
                 .is_some_and(|m| m.starts_with("text/"))
+    }
+
+    fn priority(&self) -> f64 {
+        PRIORITY_GENERIC_FILE_FORMAT
     }
 
     fn convert(

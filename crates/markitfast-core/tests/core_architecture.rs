@@ -337,13 +337,21 @@ fn archive_blocks_zip_bomb_and_deep_nesting_fixtures() {
         "expected archive limit error for zip bomb, got {err:?}"
     );
 
-    // Depth-18 nested ZIP fixture must trip NestingDepthExceeded with default options.
+    // Depth-18 nested ZIP fixture must trip NestingDepthExceeded at default depth 16.
     let deep = std::fs::read(format!("{root}zip/nested_deep.zip")).unwrap();
     let mut md = MarkItFast::new();
     md.register(Box::new(MiniZipConverter));
     let err = md.convert_bytes(&deep, &StreamInfo::default()).unwrap_err();
     assert!(
-        matches!(err, Error::NestingDepthExceeded { .. }),
-        "expected NestingDepthExceeded for nested_deep.zip, got {err:?}"
+        matches!(err, Error::NestingDepthExceeded { limit: 16 }),
+        "expected NestingDepthExceeded(limit: 16) for nested_deep.zip, got {err:?}"
+    );
+}
+
+#[test]
+fn plain_text_converter_reports_generic_priority() {
+    assert_eq!(
+        markitfast_core::converters::PlainTextConverter.priority(),
+        PRIORITY_GENERIC_FILE_FORMAT
     );
 }

@@ -16,8 +16,8 @@ use crate::{ConversionOptions, DocumentConverterResult, Error, MarkItFast, Resul
 pub const DEFAULT_MAX_INPUT_BYTES: usize = 512 * 1024 * 1024;
 /// Default maximum unpacked bytes in [`ConversionOptions`] (2 GiB; bounded by [`ArchiveLimits`]).
 pub const DEFAULT_MAX_UNPACKED_BYTES: usize = 2 * 1024 * 1024 * 1024;
-/// Default maximum archive nesting depth in [`ConversionOptions`].
-pub const DEFAULT_MAX_NESTING_DEPTH: u32 = 8;
+/// Default maximum archive nesting depth in [`ConversionOptions`] (matches [`ArchiveLimits::max_depth`]).
+pub const DEFAULT_MAX_NESTING_DEPTH: u32 = 16;
 
 /// Chunk size (64 KiB) used for bounded streaming reads.
 const READ_CHUNK_BYTES: usize = 64 * 1024;
@@ -510,6 +510,24 @@ mod tests {
 
     #[test]
     fn tracker_enforces_nesting_depth() {
+        // Default effective depth matches MarkItDown v0.1.10 ArchiveLimits (16).
+        let default_opts = ConversionOptions::default();
+        assert_eq!(default_opts.effective_max_nesting_depth(), 16);
+        let default_tracker = ResourceTracker::from_options(&default_opts);
+        let mut ctx = ConversionContext::new(&default_opts, &default_tracker, None);
+        for level in 1..=16 {
+            ctx = ctx.descend().unwrap();
+            assert_eq!(ctx.depth(), level);
+        }
+        let err = ctx.descend().err().unwrap();
+        assert!(matches!(err, Error::NestingDepthExceeded { limit: 16 }));
+
+        // Raising archive_limits.max_depth alone is not silently clamped.
+        let mut raised = ConversionOptions::default();
+        raised.archive_limits.max_depth = 20;
+        assert_eq!(raised.effective_max_nesting_depth(), 20);
+
+        // Tightening legacy max_nesting_depth is respected.
         let opts = ConversionOptions {
             max_nesting_depth: 2,
             ..Default::default()

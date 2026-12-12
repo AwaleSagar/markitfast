@@ -232,14 +232,30 @@ impl ConversionOptions {
     }
 
     /// Effective cumulative unpacked byte cap across archives.
+    ///
+    /// Uses [`ArchiveLimits::max_total_bytes`] when [`Self::max_unpacked_bytes`] is left
+    /// at its default, or the tighter of the two when [`Self::max_unpacked_bytes`] was
+    /// explicitly lowered.
     pub fn effective_max_unpacked_bytes(&self) -> usize {
-        self.max_unpacked_bytes
-            .min(self.archive_limits.max_total_bytes)
+        if self.max_unpacked_bytes == DEFAULT_MAX_UNPACKED_BYTES {
+            self.archive_limits.max_total_bytes
+        } else {
+            self.max_unpacked_bytes
+                .min(self.archive_limits.max_total_bytes)
+        }
     }
 
     /// Effective maximum archive nesting depth.
+    ///
+    /// Uses [`ArchiveLimits::max_depth`] when [`Self::max_nesting_depth`] is left at its
+    /// default (`16`), or the tighter of the two when [`Self::max_nesting_depth`] was
+    /// explicitly lowered.
     pub fn effective_max_nesting_depth(&self) -> u32 {
-        self.max_nesting_depth.min(self.archive_limits.max_depth)
+        if self.max_nesting_depth == DEFAULT_MAX_NESTING_DEPTH {
+            self.archive_limits.max_depth
+        } else {
+            self.max_nesting_depth.min(self.archive_limits.max_depth)
+        }
     }
 }
 
