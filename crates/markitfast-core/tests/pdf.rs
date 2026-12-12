@@ -1,9 +1,13 @@
 //! Integration tests for the pure-Rust local PDF engine (`PdfConverter`).
 
+#[cfg(feature = "pdf")]
 use std::path::PathBuf;
 
-use markitfast_core::{ConversionOptions, Error, MarkItFast, StreamInfo};
+#[cfg(feature = "pdf")]
+use markitfast_core::ConversionOptions;
+use markitfast_core::{Error, MarkItFast, StreamInfo};
 
+#[cfg(feature = "pdf")]
 fn fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
