@@ -1,0 +1,66 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R 9 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 878 >>
+stream
+BT /F2 18 Tf 72.0 720.0 Td (MarkItFast Technical Whitepaper) Tj ET
+BT /F2 13 Tf 72.0 684.0 Td (1. Executive Summary) Tj ET
+BT /F1 11 Tf 72.0 662.0 Td (Document conversion pipelines transform heterogeneous files into clean) Tj ET
+BT /F1 11 Tf 72.0 646.0 Td (Markdown suitable for retrieval-augmented generation and LLM indexing.) Tj ET
+BT /F1 11 Tf 72.0 622.0 Td (This multi-page synthetic fixture exercises headings, wrapped prose,) Tj ET
+BT /F1 11 Tf 72.0 606.0 Td (and MasterFormat partial section numbering across pages.) Tj ET
+BT /F2 13 Tf 72.0 570.0 Td (2. Specification Clauses) Tj ET
+BT /F1 11 Tf 72.0 548.0 Td (.1) Tj ET
+BT /F1 11 Tf 72.0 532.0 Td (All parsers must bound memory allocations on untrusted input streams.) Tj ET
+BT /F1 11 Tf 72.0 508.0 Td (.2) Tj ET
+BT /F1 11 Tf 72.0 492.0 Td (Default Cargo features must remain pure Rust with zero C dependencies.) Tj ET
+
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 6 0 R >>
+endobj
+8 0 obj
+<< /Length 238 >>
+stream
+BT /F2 13 Tf 72.0 720.0 Td (3. Conclusion) Tj ET
+BT /F1 11 Tf 72.0 696.0 Td (Consistent benchmark harnesses enable objective quality and latency) Tj ET
+BT /F1 11 Tf 72.0 680.0 Td (tracking across every release candidate milestone.) Tj ET
+
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 8 0 R >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000224 00000 n 
+0000000326 00000 n 
+0000000421 00000 n 
+0000001350 00000 n 
+0000001496 00000 n 
+0000001785 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1931
+%%EOF

@@ -1,0 +1,216 @@
+{
+  "schema_version": 1,
+  "description": "Reproducible open-licensed real-world benchmark corpus for markitfast. Run benchmarks/fetch_corpus.py to download and verify into /tmp/markitfast-corpus.",
+  "items": [
+    {
+      "id": "rfc8259_json_txt",
+      "path": "text/rfc8259_json.txt",
+      "format": "text",
+      "title": "RFC 8259 (Plain Text): The JavaScript Object Notation (JSON) Data Interchange Format",
+      "url": "https://www.rfc-editor.org/rfc/rfc8259.txt",
+      "license": "IETF Trust Legal Provisions (Open Standard)",
+      "attribution": "T. Bray, Ed., IETF RFC 8259 (December 2017)",
+      "bytes": 28360,
+      "sha256": "61a5378f4255c720beb2a4b4a63b29540147c140f36988bf086291989b4cd2d7"
+    },
+    {
+      "id": "upstream_test_epub",
+      "path": "epub/upstream_test.epub",
+      "format": "epub",
+      "title": "Microsoft MarkItDown v0.1.10 test.epub",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test.epub",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 2677,
+      "sha256": "33e65f39f54bd24f74d5f333d24213a68c62ee2f2854d12f8c4c59b15a4031a7"
+    },
+    {
+      "id": "upstream_test_jpg",
+      "path": "image/upstream_test.jpg",
+      "format": "image",
+      "title": "Microsoft MarkItDown v0.1.10 test.jpg",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test.jpg",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 474288,
+      "sha256": "9390b34525fd044df69265e022a06346abb6d203b14cbc9b2473c080c680e82e"
+    },
+    {
+      "id": "rfc8259_json_html",
+      "path": "html/rfc8259_json.html",
+      "format": "html",
+      "title": "RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format",
+      "url": "https://www.rfc-editor.org/rfc/rfc8259.html",
+      "license": "IETF Trust Legal Provisions (Open Standard)",
+      "attribution": "T. Bray, Ed., IETF RFC 8259 (December 2017)",
+      "bytes": 37946,
+      "sha256": "5302d6ccb6cf221817bdd1f8cd7221661d4519372e0ac0b4cf641e11e8037de7"
+    },
+    {
+      "id": "arxiv_attention_pdf",
+      "path": "pdf/arxiv_1706_03762v7.pdf",
+      "format": "pdf",
+      "title": "Attention Is All You Need (Vaswani et al., arXiv:1706.03762v7)",
+      "url": "https://arxiv.org/pdf/1706.03762v7",
+      "license": "arXiv.org perpetual non-exclusive license (open academic paper)",
+      "attribution": "Ashish Vaswani et al., 2017 (arXiv:1706.03762v7)",
+      "bytes": 2215244,
+      "sha256": "bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697"
+    },
+    {
+      "id": "arxiv_lora_pdf",
+      "path": "pdf/arxiv_2106_09685v2.pdf",
+      "format": "pdf",
+      "title": "LoRA: Low-Rank Adaptation of Large Language Models (Hu et al., arXiv:2106.09685v2)",
+      "url": "https://arxiv.org/pdf/2106.09685v2",
+      "license": "arXiv.org perpetual non-exclusive license (open academic paper)",
+      "attribution": "Edward J. Hu et al., 2021 (arXiv:2106.09685v2)",
+      "bytes": 1609513,
+      "sha256": "e9a0d3128767db616085dc0f4e6e455e672e89af823e8ed1282793682787395a"
+    },
+    {
+      "id": "seaborn_penguins_csv",
+      "path": "csv/penguins.csv",
+      "format": "csv",
+      "title": "Palmer Penguins dataset (seaborn-data pinned commit)",
+      "url": "https://raw.githubusercontent.com/mwaskom/seaborn-data/2b29313169bf8dfa77d8dc930f7bd3eba559a906/penguins.csv",
+      "license": "CC0-1.0 / BSD-3-Clause (Palmer Station Antarctica LTER / seaborn-data)",
+      "attribution": "Gorman, Williams & Fraser (2014) via mwaskom/seaborn-data",
+      "bytes": 13478,
+      "sha256": "e07636bd8af74260099ea2f8678e2eabbf35def579940cc76f67061ee16c06c1"
+    },
+    {
+      "id": "upstream_test_docx",
+      "path": "docx/upstream_test.docx",
+      "format": "docx",
+      "title": "Microsoft MarkItDown v0.1.10 test.docx",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test.docx",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 135824,
+      "sha256": "ee1974633f3b1e8bb54201abce779a755cb1cd5259641a08cf7b1b9b36dec42b"
+    },
+    {
+      "id": "upstream_test_pptx",
+      "path": "pptx/upstream_test.pptx",
+      "format": "pptx",
+      "title": "Microsoft MarkItDown v0.1.10 test.pptx",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test.pptx",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 277515,
+      "sha256": "f0b9e5252aec3730c91f276a7c3b8f4a9893a7b66540f6c6af160a49855ca507"
+    },
+    {
+      "id": "upstream_test_xlsx",
+      "path": "xlsx/upstream_test.xlsx",
+      "format": "xlsx",
+      "title": "Microsoft MarkItDown v0.1.10 test.xlsx",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test.xlsx",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 11562,
+      "sha256": "a867be6ece38a4224bcfe34312e5c296ed520a76a431e0454603ceb171fbd4af"
+    },
+    {
+      "id": "upstream_test_xls",
+      "path": "xls/upstream_test.xls",
+      "format": "xls",
+      "title": "Microsoft MarkItDown v0.1.10 test.xls",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test.xls",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 27648,
+      "sha256": "17a94b6514e8998f4dc25bc77265b6f62982c18614ba4401a87fa01f90f53f1d"
+    },
+    {
+      "id": "upstream_test_msg",
+      "path": "msg/upstream_test.msg",
+      "format": "msg",
+      "title": "Microsoft MarkItDown v0.1.10 test_outlook_msg.msg",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test_outlook_msg.msg",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 13312,
+      "sha256": "028d84ffe67e1865009669d13d4c12682943b32eccf7f84a8da1899db63b0131"
+    },
+    {
+      "id": "upstream_test_ipynb",
+      "path": "ipynb/upstream_test.ipynb",
+      "format": "ipynb",
+      "title": "Microsoft MarkItDown v0.1.10 test_notebook.ipynb",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test_notebook.ipynb",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 1408,
+      "sha256": "60bc053abcbdb10588c9bdc7d59436a8b09604b1e7d5e57a093ba31e555e1505"
+    },
+    {
+      "id": "upstream_test_rss",
+      "path": "rss/upstream_test_rss.xml",
+      "format": "rss",
+      "title": "Microsoft MarkItDown v0.1.10 test_rss.xml",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test_rss.xml",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 280581,
+      "sha256": "d94148d91336e3c87cc4311b0e9f780ccb405d5ff075e6b814b5bc955094d7c2"
+    },
+    {
+      "id": "upstream_test_wikipedia",
+      "path": "html/upstream_wikipedia.html",
+      "format": "wikipedia",
+      "url_hint": "https://en.wikipedia.org/wiki/Microsoft",
+      "title": "Microsoft MarkItDown v0.1.10 test_wikipedia.html",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test_wikipedia.html",
+      "license": "MIT / CC BY-SA 4.0 (Wikipedia excerpt)",
+      "attribution": "Wikipedia contributors via microsoft/markitdown v0.1.10",
+      "bytes": 394444,
+      "sha256": "4c1f6c5ca1147455b8df8b19cd957844cad37d23d541c039af421a7634074ea6"
+    },
+    {
+      "id": "upstream_pdf_borderless",
+      "path": "pdf/upstream_borderless_invoice.pdf",
+      "format": "pdf",
+      "title": "Microsoft MarkItDown v0.1.10 SPARSE-2024-INV-1234_borderless_table.pdf",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/SPARSE-2024-INV-1234_borderless_table.pdf",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 19649,
+      "sha256": "784fef202eb748d5d274eaaf2ded51dfd0d0d1e92225e84fd33dafc2333d15d3"
+    },
+    {
+      "id": "upstream_pdf_multipage",
+      "path": "pdf/upstream_multipage_repair.pdf",
+      "format": "pdf",
+      "title": "Microsoft MarkItDown v0.1.10 REPAIR-2022-INV-001_multipage.pdf",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/REPAIR-2022-INV-001_multipage.pdf",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 176629,
+      "sha256": "83614c95e5cfe2207eeeba9973977b3bf054eb41bdd14eb753f5b53c1588c2fe"
+    },
+    {
+      "id": "upstream_test_zip",
+      "path": "zip/upstream_test_files.zip",
+      "format": "zip",
+      "title": "Microsoft MarkItDown v0.1.10 test_files.zip",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/test_files.zip",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 744377,
+      "sha256": "fdc6402d0c47d7f2891f9bb46a0389024c63b0aa6325596027519bbe2ded7f05"
+    },
+    {
+      "id": "upstream_test_json",
+      "path": "json/upstream_late_unicode.json",
+      "format": "json",
+      "title": "Microsoft MarkItDown v0.1.10 json_late_non_ascii.json",
+      "url": "https://raw.githubusercontent.com/microsoft/markitdown/06dd724d5ea980f03a25de87a02f5d25c68addd3/packages/markitdown/tests/test_files/json_late_non_ascii.json",
+      "license": "MIT",
+      "attribution": "Copyright (c) Microsoft Corporation (microsoft/markitdown v0.1.10)",
+      "bytes": 10802,
+      "sha256": "089c09ee98fc95a732fd454f905ffe8a5f808692d4b7975afc7662159d914d1f"
+    }
+  ]
+}
