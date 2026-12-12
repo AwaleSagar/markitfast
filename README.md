@@ -3,9 +3,15 @@
 Convert local documents to Markdown for language models and search pipelines.
 Use the command line, Python, or Rust. The default CLI needs no Python installation.
 
-**In development.** Build from source for now. The project targets compatibility
-with [Microsoft MarkItDown v0.1.10](https://github.com/microsoft/markitdown/tree/v0.1.10).
-All core format converters (including local pure-Rust PDF with layout and tables) are integrated; full Python and CLI compatibility is in progress.
+> **100,000 CSV rows to Markdown in 4.5 ms.** Our experimental Rust build was
+> **5.3× faster** than the previous build and **about 40× faster** than
+> [Microsoft MarkItDown v0.1.10](https://github.com/microsoft/markitdown/tree/v0.1.10)
+> on this generated CSV. [Early benchmarks](docs/SPEED_AUDIT.md#fresh-same-machine-measurements)
+> compare median times for repeated Python calls on an Apple M5.
+
+**In active development.** All core converters are integrated, including pure-Rust
+PDF layout and table extraction. We're working on full Python and CLI compatibility.
+Build from source to try it today.
 
 ## Quick start
 
