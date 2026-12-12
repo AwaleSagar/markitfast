@@ -1,0 +1,122 @@
+{
+  "pdf/sample_multicolumn.pdf": {
+    "reading_order_phrases": [
+      "Two-Column Academic Layout Test",
+      "Left column paragraph one introduces",
+      "the dual-column reading order test",
+      "used to evaluate layout reconstruction.",
+      "Left column paragraph two must appear",
+      "completely before the right column",
+      "begins in the output Markdown.",
+      "Right column paragraph three follows",
+      "after the left column finishes reading",
+      "from top to bottom on the page.",
+      "Right column paragraph four verifies",
+      "that interleaved line merging does",
+      "not corrupt multi-column prose."
+    ]
+  },
+  "pdf/sample_bordered_table.pdf": {
+    "tables": [
+      [
+        [
+          "Department",
+          "Headcount",
+          "Budget (USD)",
+          "Status"
+        ],
+        [
+          "Engineering",
+          "42",
+          "$4,200,000",
+          "Approved"
+        ],
+        [
+          "Research",
+          "18",
+          "$2,150,000",
+          "Approved"
+        ],
+        [
+          "Operations",
+          "15",
+          "$1,300,000",
+          "Pending"
+        ],
+        [
+          "Security",
+          "11",
+          "$1,450,000",
+          "Approved"
+        ]
+      ]
+    ]
+  },
+  "pdf/sample_borderless_table.pdf": {
+    "tables": [
+      [
+        [
+          "SKU",
+          "Description",
+          "Qty",
+          "Unit Price",
+          "Line Total"
+        ],
+        [
+          "A-101",
+          "Rust Core License",
+          "2",
+          "$500.00",
+          "$1,000.00"
+        ],
+        [
+          "B-204",
+          "PDF Table Module",
+          "1",
+          "$750.00",
+          "$750.00"
+        ],
+        [
+          "C-309",
+          "Benchmark Suite",
+          "4",
+          "$125.00",
+          "$500.00"
+        ],
+        [
+          "D-412",
+          "Support Package",
+          "1",
+          "$600.00",
+          "$600.00"
+        ]
+      ]
+    ]
+  },
+  "pdf/sample_mixed_prose_table.pdf": {
+    "tables": [
+      [
+        [
+          "Metric",
+          "Baseline",
+          "Target"
+        ],
+        [
+          "Latency (ms)",
+          "18.5",
+          "1.5"
+        ],
+        [
+          "Memory (MB)",
+          "94.0",
+          "12.0"
+        ],
+        [
+          "Cell F1 (%)",
+          "78.0",
+          "98.0"
+        ]
+      ]
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:base="https://example.org/docs/">
+  <title>MarkItFast Releases</title>
+  <subtitle>Automated release stream</subtitle>
+  <entry>
+    <title>Milestone 1 Baseline</title>
+    <updated>2025-02-12T08:30:00Z</updated>
+    <summary type="text">Pinned MarkItDown v0.1.10 reference with &lt;exact&gt; metrics.</summary>
+    <content type="html">&lt;p&gt;Read the &lt;a href="spec.html"&gt;compatibility spec&lt;/a&gt;.&lt;/p&gt;</content>
+  </entry>
+  <entry>
+    <title>XHTML Entry</title>
+    <updated>2025-02-13T10:00:00Z</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Inline <em>XHTML</em> content.</p></div></content>
+  </entry>
+</feed>

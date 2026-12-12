@@ -1,0 +1,82 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 2648 >>
+stream
+BT /F2 15 Tf 72.0 730.0 Td (Executive Benchmark Report) Tj ET
+BT /F2 10 Tf 72.0 702.0 Td (1. Background and Motivation) Tj ET
+BT /F1 10 Tf 72.0 686.0 Td (Organizations increasingly feed technical reports, financial filings, and engineering) Tj ET
+BT /F1 10 Tf 72.0 670.0 Td (specifications into retrieval-augmented generation pipelines. Most pages consist) Tj ET
+BT /F1 10 Tf 72.0 654.0 Td (primarily of narrative prose interspersed with compact summary tables.) Tj ET
+BT /F1 10 Tf 72.0 638.0 Td (Heuristic extractors that only trigger table parsing when tabular rows dominate) Tj ET
+BT /F1 10 Tf 72.0 622.0 Td (a page frequently flatten embedded summary tables into unstructured lines.) Tj ET
+BT /F2 10 Tf 72.0 606.0 Td (2. Methodology) Tj ET
+BT /F1 10 Tf 72.0 590.0 Td (Every tool in our benchmark suite is executed under matched startup conditions,) Tj ET
+BT /F1 10 Tf 72.0 574.0 Td (measuring median latency, p95 latency, peak resident set size, and structured) Tj ET
+BT /F1 10 Tf 72.0 558.0 Td (Markdown quality against both reference goldens and exact cell ground truth.) Tj ET
+BT /F1 10 Tf 72.0 542.0 Td (All synthetic fixtures and real-world corpus items are open-licensed and hashed) Tj ET
+BT /F1 10 Tf 72.0 526.0 Td (with SHA-256 digests so anyone can independently reproduce every number.) Tj ET
+BT /F2 10 Tf 72.0 510.0 Td (3. Key Summary Metrics) Tj ET
+BT /F1 10 Tf 72.0 494.0 Td (The table below summarizes our release-candidate acceptance criteria:) Tj ET
+0.8 w
+72.0 468.0 m 470.0 468.0 l S
+72.0 446.0 m 470.0 446.0 l S
+72.0 424.0 m 470.0 424.0 l S
+72.0 402.0 m 470.0 402.0 l S
+72.0 380.0 m 470.0 380.0 l S
+72.0 468.0 m 72.0 380.0 l S
+230.0 468.0 m 230.0 380.0 l S
+350.0 468.0 m 350.0 380.0 l S
+470.0 468.0 m 470.0 380.0 l S
+BT /F2 10 Tf 80.0 453.0 Td (Metric) Tj ET
+BT /F2 10 Tf 238.0 453.0 Td (Baseline) Tj ET
+BT /F2 10 Tf 358.0 453.0 Td (Target) Tj ET
+BT /F1 10 Tf 80.0 431.0 Td (Latency \(ms\)) Tj ET
+BT /F1 10 Tf 238.0 431.0 Td (18.5) Tj ET
+BT /F1 10 Tf 358.0 431.0 Td (1.5) Tj ET
+BT /F1 10 Tf 80.0 409.0 Td (Memory \(MB\)) Tj ET
+BT /F1 10 Tf 238.0 409.0 Td (94.0) Tj ET
+BT /F1 10 Tf 358.0 409.0 Td (12.0) Tj ET
+BT /F1 10 Tf 80.0 387.0 Td (Cell F1 \(%\)) Tj ET
+BT /F1 10 Tf 238.0 387.0 Td (78.0) Tj ET
+BT /F1 10 Tf 358.0 387.0 Td (98.0) Tj ET
+BT /F2 10 Tf 72.0 356.0 Td (4. Next Steps) Tj ET
+BT /F1 10 Tf 72.0 340.0 Td (Remaining milestones validate cross-platform wheels, fuzz testing on untrusted) Tj ET
+BT /F1 10 Tf 72.0 324.0 Td (archives and PDF streams, and full compatibility with upstream pytest vectors.) Tj ET
+BT /F1 10 Tf 72.0 308.0 Td (Any regression below 95% reference quality or 10x speedup blocks release.) Tj ET
+
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 6 0 R >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000000415 00000 n 
+0000003115 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+3261
+%%EOF

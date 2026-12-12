@@ -1,0 +1,70 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 1336 >>
+stream
+BT /F2 16 Tf 72.0 720.0 Td (INVOICE #INV-2025-0042) Tj ET
+BT /F1 10 Tf 72.0 696.0 Td (Customer: Acme Analytics Corp) Tj ET
+BT /F1 10 Tf 72.0 680.0 Td (Date: 2025-02-01) Tj ET
+BT /F2 10 Tf 72.0 640.0 Td (SKU) Tj ET
+BT /F2 10 Tf 140.0 640.0 Td (Description) Tj ET
+BT /F2 10 Tf 290.0 640.0 Td (Qty) Tj ET
+BT /F2 10 Tf 350.0 640.0 Td (Unit Price) Tj ET
+BT /F2 10 Tf 450.0 640.0 Td (Line Total) Tj ET
+BT /F1 10 Tf 72.0 618.0 Td (A-101) Tj ET
+BT /F1 10 Tf 140.0 618.0 Td (Rust Core License) Tj ET
+BT /F1 10 Tf 290.0 618.0 Td (2) Tj ET
+BT /F1 10 Tf 350.0 618.0 Td ($500.00) Tj ET
+BT /F1 10 Tf 450.0 618.0 Td ($1,000.00) Tj ET
+BT /F1 10 Tf 72.0 596.0 Td (B-204) Tj ET
+BT /F1 10 Tf 140.0 596.0 Td (PDF Table Module) Tj ET
+BT /F1 10 Tf 290.0 596.0 Td (1) Tj ET
+BT /F1 10 Tf 350.0 596.0 Td ($750.00) Tj ET
+BT /F1 10 Tf 450.0 596.0 Td ($750.00) Tj ET
+BT /F1 10 Tf 72.0 574.0 Td (C-309) Tj ET
+BT /F1 10 Tf 140.0 574.0 Td (Benchmark Suite) Tj ET
+BT /F1 10 Tf 290.0 574.0 Td (4) Tj ET
+BT /F1 10 Tf 350.0 574.0 Td ($125.00) Tj ET
+BT /F1 10 Tf 450.0 574.0 Td ($500.00) Tj ET
+BT /F1 10 Tf 72.0 552.0 Td (D-412) Tj ET
+BT /F1 10 Tf 140.0 552.0 Td (Support Package) Tj ET
+BT /F1 10 Tf 290.0 552.0 Td (1) Tj ET
+BT /F1 10 Tf 350.0 552.0 Td ($600.00) Tj ET
+BT /F1 10 Tf 450.0 552.0 Td ($600.00) Tj ET
+BT /F2 11 Tf 350.0 514.0 Td (GRAND TOTAL: $2,850.00) Tj ET
+
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents 6 0 R >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000218 00000 n 
+0000000320 00000 n 
+0000000415 00000 n 
+0000001803 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1949
+%%EOF

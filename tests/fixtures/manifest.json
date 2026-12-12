@@ -1,0 +1,393 @@
+{
+  "fixtures": [
+    {
+      "path": "text/sample.txt",
+      "format": "text",
+      "kind": "normal",
+      "bytes": 201
+    },
+    {
+      "path": "text/sample_utf16.txt",
+      "format": "text",
+      "kind": "normal",
+      "bytes": 84
+    },
+    {
+      "path": "text/empty.txt",
+      "format": "text",
+      "kind": "empty",
+      "bytes": 0
+    },
+    {
+      "path": "people.csv",
+      "format": "csv",
+      "kind": "normal",
+      "bytes": 36
+    },
+    {
+      "path": "csv/sample.csv",
+      "format": "csv",
+      "kind": "normal",
+      "bytes": 171
+    },
+    {
+      "path": "csv/empty.csv",
+      "format": "csv",
+      "kind": "empty",
+      "bytes": 0
+    },
+    {
+      "path": "csv/malformed.csv",
+      "format": "csv",
+      "kind": "malformed",
+      "bytes": 36
+    },
+    {
+      "path": "json/sample.json",
+      "format": "json",
+      "kind": "normal",
+      "bytes": 213
+    },
+    {
+      "path": "json/empty.json",
+      "format": "json",
+      "kind": "empty",
+      "bytes": 0
+    },
+    {
+      "path": "json/malformed.json",
+      "format": "json",
+      "kind": "malformed",
+      "bytes": 18
+    },
+    {
+      "path": "xml/sample.xml",
+      "format": "xml",
+      "kind": "normal",
+      "bytes": 196
+    },
+    {
+      "path": "xml/empty.xml",
+      "format": "xml",
+      "kind": "empty",
+      "bytes": 0
+    },
+    {
+      "path": "xml/malformed.xml",
+      "format": "xml",
+      "kind": "malformed",
+      "bytes": 35
+    },
+    {
+      "path": "rss/sample_rss.xml",
+      "format": "rss",
+      "kind": "normal",
+      "bytes": 885
+    },
+    {
+      "path": "rss/sample_atom.xml",
+      "format": "atom",
+      "kind": "normal",
+      "bytes": 753
+    },
+    {
+      "path": "rss/malformed.rss",
+      "format": "rss",
+      "kind": "malformed",
+      "bytes": 27
+    },
+    {
+      "path": "html/sample.html",
+      "format": "html",
+      "kind": "normal",
+      "bytes": 1384
+    },
+    {
+      "path": "html/empty.html",
+      "format": "html",
+      "kind": "empty",
+      "bytes": 0
+    },
+    {
+      "path": "html/malformed.html",
+      "format": "html",
+      "kind": "malformed",
+      "bytes": 58
+    },
+    {
+      "path": "html/wikipedia.html",
+      "format": "wikipedia",
+      "kind": "normal",
+      "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+      "bytes": 588
+    },
+    {
+      "path": "html/bing_serp.html",
+      "format": "bing_serp",
+      "kind": "normal",
+      "url": "https://www.bing.com/search?q=rust+markdown",
+      "bytes": 329
+    },
+    {
+      "path": "html/youtube.html",
+      "format": "youtube",
+      "kind": "normal",
+      "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "bytes": 444
+    },
+    {
+      "path": "docx/sample.docx",
+      "format": "docx",
+      "kind": "normal",
+      "bytes": 2898
+    },
+    {
+      "path": "docx/empty.docx",
+      "format": "docx",
+      "kind": "empty",
+      "bytes": 925
+    },
+    {
+      "path": "docx/malformed.docx",
+      "format": "docx",
+      "kind": "malformed",
+      "bytes": 24
+    },
+    {
+      "path": "pptx/sample.pptx",
+      "format": "pptx",
+      "kind": "normal",
+      "bytes": 44984
+    },
+    {
+      "path": "pptx/empty.pptx",
+      "format": "pptx",
+      "kind": "empty",
+      "bytes": 27393
+    },
+    {
+      "path": "pptx/malformed.pptx",
+      "format": "pptx",
+      "kind": "malformed",
+      "bytes": 24
+    },
+    {
+      "path": "xlsx/sample.xlsx",
+      "format": "xlsx",
+      "kind": "normal",
+      "bytes": 5540
+    },
+    {
+      "path": "xlsx/empty.xlsx",
+      "format": "xlsx",
+      "kind": "empty",
+      "bytes": 4787
+    },
+    {
+      "path": "xlsx/malformed.xlsx",
+      "format": "xlsx",
+      "kind": "malformed",
+      "bytes": 16
+    },
+    {
+      "path": "xls/sample.xls",
+      "format": "xls",
+      "kind": "normal",
+      "bytes": 5632
+    },
+    {
+      "path": "xls/empty.xls",
+      "format": "xls",
+      "kind": "empty",
+      "bytes": 5632
+    },
+    {
+      "path": "xls/malformed.xls",
+      "format": "xls",
+      "kind": "malformed",
+      "bytes": 19
+    },
+    {
+      "path": "epub/sample.epub",
+      "format": "epub",
+      "kind": "normal",
+      "bytes": 1668
+    },
+    {
+      "path": "epub/empty.epub",
+      "format": "epub",
+      "kind": "empty",
+      "bytes": 680
+    },
+    {
+      "path": "epub/malformed.epub",
+      "format": "epub",
+      "kind": "malformed",
+      "bytes": 16
+    },
+    {
+      "path": "ipynb/sample.ipynb",
+      "format": "ipynb",
+      "kind": "normal",
+      "bytes": 1248
+    },
+    {
+      "path": "ipynb/empty.ipynb",
+      "format": "ipynb",
+      "kind": "empty",
+      "bytes": 66
+    },
+    {
+      "path": "ipynb/malformed.ipynb",
+      "format": "ipynb",
+      "kind": "malformed",
+      "bytes": 40
+    },
+    {
+      "path": "zip/sample.zip",
+      "format": "zip",
+      "kind": "normal",
+      "bytes": 726
+    },
+    {
+      "path": "zip/nested_deep.zip",
+      "format": "zip",
+      "kind": "limit",
+      "expected_error": "ArchiveLimitExceeded",
+      "bytes": 1694
+    },
+    {
+      "path": "zip/zip_bomb_metadata.zip",
+      "format": "zip",
+      "kind": "limit",
+      "expected_error": "ArchiveLimitExceeded",
+      "bytes": 2165
+    },
+    {
+      "path": "zip/empty.zip",
+      "format": "zip",
+      "kind": "empty",
+      "bytes": 22
+    },
+    {
+      "path": "zip/malformed.zip",
+      "format": "zip",
+      "kind": "malformed",
+      "bytes": 25
+    },
+    {
+      "path": "msg/sample.msg",
+      "format": "msg",
+      "kind": "normal",
+      "bytes": 3072
+    },
+    {
+      "path": "msg/sample_ansi.msg",
+      "format": "msg",
+      "kind": "normal",
+      "bytes": 3072
+    },
+    {
+      "path": "msg/empty.msg",
+      "format": "msg",
+      "kind": "empty",
+      "bytes": 2560
+    },
+    {
+      "path": "msg/malformed.msg",
+      "format": "msg",
+      "kind": "malformed",
+      "bytes": 19
+    },
+    {
+      "path": "pdf/sample_prose.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 2197
+    },
+    {
+      "path": "pdf/sample_multicolumn.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 1757
+    },
+    {
+      "path": "pdf/sample_bordered_table.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 2316
+    },
+    {
+      "path": "pdf/sample_borderless_table.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 2173
+    },
+    {
+      "path": "pdf/sample_mixed_prose_table.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 3485
+    },
+    {
+      "path": "pdf/sample_scanned_image.pdf",
+      "format": "pdf",
+      "kind": "edge",
+      "bytes": 58665
+    },
+    {
+      "path": "pdf/empty.pdf",
+      "format": "pdf",
+      "kind": "empty",
+      "bytes": 833
+    },
+    {
+      "path": "pdf/malformed.pdf",
+      "format": "pdf",
+      "kind": "malformed",
+      "bytes": 42
+    },
+    {
+      "path": "image/sample_exif.jpg",
+      "format": "image",
+      "kind": "normal",
+      "bytes": 3131
+    },
+    {
+      "path": "image/sample_meta.png",
+      "format": "image",
+      "kind": "normal",
+      "bytes": 441
+    },
+    {
+      "path": "image/malformed.jpg",
+      "format": "image",
+      "kind": "malformed",
+      "bytes": 18
+    },
+    {
+      "path": "image/malformed.png",
+      "format": "image",
+      "kind": "malformed",
+      "bytes": 21
+    },
+    {
+      "path": "audio/sample.wav",
+      "format": "audio",
+      "kind": "normal",
+      "bytes": 16158
+    },
+    {
+      "path": "audio/empty.wav",
+      "format": "audio",
+      "kind": "empty",
+      "bytes": 44
+    },
+    {
+      "path": "audio/malformed.wav",
+      "format": "audio",
+      "kind": "malformed",
+      "bytes": 17
+    }
+  ]
+}
