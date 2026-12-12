@@ -4,10 +4,18 @@
 //! priority order is documented in `docs/COMPATIBILITY_SPEC.md`.
 
 mod csv;
+mod epub;
+mod ipynb;
+mod msg;
 mod plain_text;
+mod zip_archive;
 
 pub use self::csv::CsvConverter;
+pub use epub::EpubConverter;
+pub use ipynb::IpynbConverter;
+pub use msg::OutlookMsgConverter;
 pub use plain_text::PlainTextConverter;
+pub use zip_archive::ZipConverter;
 
 use crate::{Error, Result};
 

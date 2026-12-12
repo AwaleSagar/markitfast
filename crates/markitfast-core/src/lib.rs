@@ -186,6 +186,22 @@ impl MarkItFast {
             Box::new(converters::CsvConverter),
             PRIORITY_SPECIFIC_FILE_FORMAT,
         );
+        md.register_with_priority(
+            Box::new(converters::EpubConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::OutlookMsgConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::IpynbConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::ZipConverter),
+            PRIORITY_GENERIC_FILE_FORMAT,
+        );
         // Plain text goes last at generic priority: it is the fallback for text inputs.
         md.register_with_priority(
             Box::new(converters::PlainTextConverter),
