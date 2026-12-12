@@ -12,3 +12,6 @@
 *.jpg binary
 *.mp3 binary
 *.wav binary
+
+# Preserve the pinned upstream bytes, including any non-LF fixture data.
+tests/upstream/markitdown/** -text

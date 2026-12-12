@@ -1,0 +1,74 @@
+name: Upstream MarkItDown
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  integrity:
+    name: MarkItDown v0.1.10 integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Reject changes to the established test policy
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          set -eu
+          git cat-file -e "$BASE^{commit}"
+          if git cat-file -e "$BASE:tests/upstream/check.py" 2>/dev/null; then
+            git diff --exit-code "$BASE" HEAD -- tests/upstream .github/workflows/upstream.yml
+          fi
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/markitdown
+          ref: 06dd724d5ea980f03a25de87a02f5d25c68addd3
+          path: tmp/markitdown
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compare original test sources and run negative controls
+        run: |
+          diff -r --exclude=test_files tmp/markitdown/packages/markitdown/tests tests/upstream/markitdown/tests
+          cmp tmp/markitdown/LICENSE tests/upstream/markitdown/LICENSE
+          python -IB tests/upstream/test_guard.py
+
+  compatibility:
+    name: MarkItDown v0.1.10 full suite
+    needs: integrity
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Require integrity check
+        env:
+          INTEGRITY: ${{ needs.integrity.result }}
+        run: test "$INTEGRITY" = success
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/markitdown
+          ref: 06dd724d5ea980f03a25de87a02f5d25c68addd3
+          path: tmp/markitdown
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build candidate and run every pinned case
+        run: |
+          python -m venv "$RUNNER_TEMP/candidate"
+          source "$RUNNER_TEMP/candidate/bin/activate"
+          python -m pip install -r tests/upstream/requirements.txt
+          python -I tests/upstream/check.py
