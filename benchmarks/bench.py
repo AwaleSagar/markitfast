@@ -349,7 +349,12 @@ def benchmark_cli_cold(
             samples_ms.append(elapsed_ms)
             rss_samples.append(peak_rss)
             if capture_output:
-                last_stdout = stdout_b.decode("utf-8", errors="replace")
+                try:
+                    last_stdout = stdout_b.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    ok = False
+                    err_msg = f"CLI output is not UTF-8: {exc}"
+                    break
 
         entry: Dict[str, Any] = {
             "status": "ok" if ok else "error",
@@ -551,6 +556,86 @@ def capture_baseline(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 
+def summarize_mode(
+    jobs: List[Dict[str, Any]], results: Dict[str, Dict[str, Any]], mode: str
+) -> Dict[str, Dict[str, Any]]:
+    """Keep cold CLI and warm Python populations, timings and quality independent."""
+    timing_key = {"cli": "cli_cold", "py": "py_warm"}[mode]
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for job in jobs:
+        groups.setdefault(job["format"], []).append(job)
+
+    summary = {}
+    for fmt, group in sorted(groups.items()):
+        successful = [
+            results[job["id"]] for job in group
+            if results.get(job["id"], {}).get("status") == "ok"
+        ]
+        timings = [item[timing_key] for item in successful if item.get(timing_key)]
+        times = [t["median_ms"] for t in timings if t.get("median_ms") is not None]
+        rss = [t["peak_rss_mb"] for t in timings if t.get("peak_rss_mb") is not None]
+        speeds = [
+            item[f"{mode}_speedup"] for item in successful
+            if item.get(f"{mode}_speedup") is not None
+        ]
+        # The corpus has timings but no redistributed reference Markdown.
+        fixtures = [job["id"] for job in group if job["dataset"] == "fixtures"]
+        scores = [
+            results[jid]["quality"]["composite_pct"] for jid in fixtures
+            if results.get(jid, {}).get("status") == "ok" and results[jid].get("quality")
+        ]
+        target = SPEED_TARGETS.get(fmt, DEFAULT_SPEED_TARGET)
+        speed = statistics.median(speeds) if speeds else None
+        quality = statistics.mean(scores) if scores else None
+        complete = len(successful) == len(group)
+        quality_pass = (
+            complete and len(scores) == len(fixtures)
+            and quality is not None and quality >= QUALITY_TARGET_PCT
+        )
+        speed_pass = (
+            complete and len(speeds) == len(times) == len(group)
+            and speed is not None and speed >= target
+        )
+        summary[fmt] = {
+            "files_ok": len(successful),
+            "files_total": len(group),
+            "exact_markdown": sum(item.get("markdown_exact") is True for item in successful),
+            "median_ms": round(statistics.median(times), 3) if times else None,
+            "peak_rss_mb": max(rss) if rss else None,
+            "speedup_vs_markitdown": round(speed, 2) if speed is not None else None,
+            "speed_files": len(speeds),
+            "speed_target": target,
+            "speed_pass": speed_pass,
+            "fixtures_scored": len(scores),
+            "fixtures_total": len(fixtures),
+            "quality_pct": round(quality, 2) if quality is not None else None,
+            "quality_pass": quality_pass,
+            "status": "PASS" if speed_pass and quality_pass else "FAIL",
+        }
+    return summary
+
+
+def load_goldens(jobs: List[Dict[str, Any]], references: Dict[str, Any]) -> Dict[str, str]:
+    """Verify every normal fixture before timing, even if the candidate fails."""
+    expected = {
+        jid for jid, ref in references.items()
+        if ref["dataset"] == "fixtures" and ref["kind"] == "normal"
+    }
+    selected = [job["id"] for job in jobs if job["dataset"] == "fixtures"]
+    if not expected or len(selected) != len(expected) or set(selected) != expected:
+        raise ValueError("normal fixture IDs differ from the baseline")
+    goldens = {}
+    for job in jobs:
+        if job["dataset"] != "fixtures":
+            continue
+        jid = job["id"]
+        data = golden_path_for_fixture(job["path"]).read_bytes()
+        if hashlib.sha256(data).hexdigest() != references.get(jid, {}).get("markdown_sha256"):
+            raise ValueError(f"golden Markdown differs from the baseline for {jid}")
+        goldens[jid] = data.decode("utf-8")
+    return goldens
+
+
 def run_comparison(args: argparse.Namespace) -> int:
     baseline_path = BENCHMARKS_DIR / "baseline_markitdown.json"
     if not baseline_path.exists():
@@ -558,6 +643,13 @@ def run_comparison(args: argparse.Namespace) -> int:
         return 1
 
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    if not (args.markitfast_bin or args.markitfast_python):
+        print("ERROR: no markitfast CLI or Python interpreter selected.", file=sys.stderr)
+        return 1
+    for executable in (args.markitfast_bin, args.markitfast_python):
+        if executable is not None and not executable.is_file():
+            print(f"ERROR: executable missing: {executable}", file=sys.stderr)
+            return 1
     env_info = probe_environment(args.ref_venv, args.markitfast_bin)
 
     fixture_jobs = load_fixture_jobs(return_markdown=True)
@@ -568,7 +660,14 @@ def run_comparison(args: argparse.Namespace) -> int:
     pdf_gt = json.loads(gt_path.read_text(encoding="utf-8")) if gt_path.exists() else {}
     ref_by_id = {item["id"]: item for item in baseline["items"]}
 
+    try:
+        goldens = load_goldens(normal_jobs, ref_by_id)
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: cannot verify golden Markdown: {exc}", file=sys.stderr)
+        return 1
+
     comparison: Dict[str, Any] = {
+        "schema_version": 2,
         "environment": env_info,
         "markitfast_cli": {},
         "markitfast_py": {},
@@ -577,7 +676,7 @@ def run_comparison(args: argparse.Namespace) -> int:
     }
 
     # 1. Benchmark markitfast CLI (cold start, matched conditions)
-    if args.markitfast_bin and args.markitfast_bin.exists():
+    if args.markitfast_bin:
         cli_jobs = [j for j in normal_jobs if j["format"] not in OFFLINE_CLI_SKIP_FORMATS]
         print(f"Benchmarking markitfast CLI ({args.markitfast_bin}) on {len(cli_jobs)} files...")
         mf_cli = benchmark_cli_cold(
@@ -599,15 +698,16 @@ def run_comparison(args: argparse.Namespace) -> int:
                 "path": job["path"],
                 "status": entry["status"],
                 "error": entry["error"],
+                "markdown_exact": (
+                    hashlib.sha256(md_out.encode("utf-8")).hexdigest() == ref_item["markdown_sha256"]
+                    if md_out is not None and ref_item.get("markdown_sha256") else None
+                ),
                 "cli_cold": entry["cli_cold"],
                 "ref_cli_cold_ms": ref_cli_ms,
-                "cli_speedup": round(ref_cli_ms / mf_ms, 2) if (ref_cli_ms and mf_ms and mf_ms > 0) else None,
+                "cli_speedup": ref_cli_ms / mf_ms if (ref_cli_ms and mf_ms and mf_ms > 0) else None,
             }
             if md_out is not None and job["dataset"] == "fixtures":
-                gpath = golden_path_for_fixture(job["path"])
-                if gpath.exists():
-                    ref_md = gpath.read_text(encoding="utf-8")
-                    rec["quality"] = scorer.score_markdown(ref_md, md_out)
+                rec["quality"] = scorer.score_markdown(goldens[jid], md_out)
                 if job["path"] in pdf_gt:
                     rec["pdf_ground_truth"] = scorer.score_pdf_ground_truth(md_out, pdf_gt[job["path"]])
             comparison["markitfast_cli"][jid] = rec
@@ -635,7 +735,7 @@ def run_comparison(args: argparse.Namespace) -> int:
             }
 
     # 2. Benchmark markitfast Python API (warm in-process, if interpreter provided)
-    if args.markitfast_python and args.markitfast_python.exists():
+    if args.markitfast_python:
         print(f"Benchmarking markitfast Python ({args.markitfast_python}) on {len(normal_jobs)} files...")
         py_out = _run_py_warm_worker(
             args.markitfast_python, "markitfast", normal_jobs, warm_runs=args.warm_runs
@@ -649,76 +749,30 @@ def run_comparison(args: argparse.Namespace) -> int:
             ref_item = ref_by_id.get(jid, {})
             ref_py_ms = (ref_item.get("py_warm") or {}).get("median_ms")
             mf_py_ms = (item.get("py_warm") or {}).get("median_ms")
+            item["markdown_exact"] = (
+                item["markdown_sha256"] == ref_item["markdown_sha256"]
+                if item["status"] == "ok" and ref_item.get("markdown_sha256") else None
+            )
             item["ref_py_warm_ms"] = ref_py_ms
             item["py_speedup"] = (
-                round(ref_py_ms / mf_py_ms, 2) if (ref_py_ms and mf_py_ms and mf_py_ms > 0) else None
+                ref_py_ms / mf_py_ms
+                if item["status"] == "ok" and ref_py_ms and mf_py_ms and mf_py_ms > 0
+                else None
             )
             if md_out is not None and jid.startswith("fixture:"):
                 rel = jid.removeprefix("fixture:")
-                gpath = golden_path_for_fixture(rel)
-                if gpath.exists():
-                    item["quality"] = scorer.score_markdown(gpath.read_text(encoding="utf-8"), md_out)
+                item["quality"] = scorer.score_markdown(goldens[jid], md_out)
                 if rel in pdf_gt:
                     item["pdf_ground_truth"] = scorer.score_pdf_ground_truth(md_out, pdf_gt[rel])
             items_map[jid] = item
         comparison["markitfast_py"]["items"] = items_map
 
-    # 3. Aggregate per-format comparison summary (including failed files!)
-    fmt_groups: Dict[str, Dict[str, Any]] = {}
-    for jid, rec in comparison["markitfast_cli"].items():
-        g = fmt_groups.setdefault(
-            rec["format"],
-            {"total": 0, "ok": 0, "cli_ms": [], "cli_speedup": [], "quality": [], "rss": []},
+    if args.markitfast_bin:
+        comparison["format_comparison"]["cli"] = summarize_mode(
+            cli_jobs, comparison["markitfast_cli"], "cli"
         )
-        g["total"] += 1
-        if rec["status"] != "ok":
-            continue
-        g["ok"] += 1
-        if rec["cli_cold"] and rec["cli_cold"].get("median_ms") is not None:
-            g["cli_ms"].append(rec["cli_cold"]["median_ms"])
-        if rec["cli_cold"] and rec["cli_cold"].get("peak_rss_mb") is not None:
-            g["rss"].append(rec["cli_cold"]["peak_rss_mb"])
-        if rec.get("cli_speedup") is not None:
-            g["cli_speedup"].append(rec["cli_speedup"])
-        if rec.get("quality"):
-            g["quality"].append(rec["quality"]["composite_pct"])
-
-    py_items = comparison["markitfast_py"].get("items", {})
-    for jid, rec in py_items.items():
-        g = fmt_groups.setdefault(
-            rec["format"],
-            {"total": 0, "ok": 0, "cli_ms": [], "cli_speedup": [], "quality": [], "rss": []},
-        )
-        if not comparison["markitfast_cli"]:
-            g["total"] += 1
-        if rec["status"] != "ok":
-            continue
-        if not comparison["markitfast_cli"]:
-            g["ok"] += 1
-        g.setdefault("py_ms", []).append(rec["py_warm"]["median_ms"])
-        if rec.get("py_speedup") is not None:
-            g.setdefault("py_speedup", []).append(rec["py_speedup"])
-        if rec.get("quality") and not g["quality"]:
-            g["quality"].append(rec["quality"]["composite_pct"])
-
-    for fmt, vals in sorted(fmt_groups.items()):
-        target_speed = SPEED_TARGETS.get(fmt, DEFAULT_SPEED_TARGET)
-        avg_q = round(statistics.mean(vals["quality"]), 2) if vals["quality"] else None
-        med_cli_sp = round(statistics.median(vals["cli_speedup"]), 2) if vals["cli_speedup"] else None
-        med_py_sp = round(statistics.median(vals.get("py_speedup", [])), 2) if vals.get("py_speedup") else None
-        all_ok = vals["total"] > 0 and vals["ok"] == vals["total"]
-        comparison["format_comparison"][fmt] = {
-            "files_ok": vals["ok"],
-            "files_total": vals["total"],
-            "cli_median_ms": round(statistics.median(vals["cli_ms"]), 3) if vals["cli_ms"] else None,
-            "cli_peak_rss_mb": round(max(vals["rss"]), 2) if vals["rss"] else None,
-            "cli_speedup_vs_markitdown": med_cli_sp,
-            "py_median_ms": round(statistics.median(vals["py_ms"]), 3) if vals.get("py_ms") else None,
-            "py_speedup_vs_markitdown": med_py_sp,
-            "quality_pct": avg_q,
-            "quality_pass": (all_ok and avg_q >= QUALITY_TARGET_PCT) if avg_q is not None else False,
-            "speed_target": target_speed,
-        }
+    if args.markitfast_python:
+        comparison["format_comparison"]["py"] = summarize_mode(normal_jobs, items_map, "py")
 
     out_json = BENCHMARKS_DIR / "latest_report.json"
     out_json.write_text(json.dumps(comparison, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -744,7 +798,7 @@ def write_markdown_report(
         "",
         f"- **Captured (UTC):** `{env['captured_at_utc']}`",
         f"- **Platform:** `{env['platform']}` (`{env['machine']}`, {env['cpu_count']} CPUs)",
-        f"- **Pinned Reference:** `markitdown {tools['markitdown']['version']}`",
+        f"- **Pinned Reference:** `markitdown {baseline['environment']['tools']['markitdown']['version']}`",
         f"- **markitfast CLI:** `{tools['markitfast_cli']['version'] or 'not benchmarked'}`",
         f"- **Competitors:** pandoc=`{tools['pandoc']['version'] or 'unavailable'}`, "
         f"anydoc=`{tools['anydoc']['version'] or 'unavailable'}`, "
@@ -811,26 +865,30 @@ def write_markdown_report(
                 "",
                 "## markitfast vs Pinned MarkItDown Comparison",
                 "",
-                "| Format | Files OK | markitfast CLI (ms) | CLI Peak RSS (MiB) | CLI Speedup | Quality (%) | Status |",
-                "|---|---:|---:|---:|---:|---:|---|",
+                "Timing includes all selected normal files. Quality covers the listed synthetic fixtures.",
+                "Each mode must convert every selected file, score every fixture and meet both targets.",
+                "",
+                "Exact matches compare each output with the reference Python Markdown, including whitespace.",
+                "",
+                "| Format | Mode | Files OK | Exact matches | Median (ms) | Peak RSS (MiB) | Speedup | Fixtures scored | Quality | Status |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
             ]
         )
-        for fmt, c in sorted(comparison["format_comparison"].items()):
-            fok = f"{c['files_ok']}/{c['files_total']}"
-            cms = f"{c['cli_median_ms']:.2f}" if c["cli_median_ms"] is not None else "—"
-            crss = f"{c['cli_peak_rss_mb']:.1f}" if c["cli_peak_rss_mb"] is not None else "—"
-            csp = f"{c['cli_speedup_vs_markitdown']:.1f}x" if c["cli_speedup_vs_markitdown"] is not None else "—"
-            q = f"{c['quality_pct']:.1f}%" if c["quality_pct"] is not None else "—"
-            all_ok = c["files_total"] > 0 and c["files_ok"] == c["files_total"]
-            ok_q = c["quality_pass"] is True
-            ok_s = (c["cli_speedup_vs_markitdown"] or 0.0) >= c["speed_target"]
-            if c["files_ok"] == 0:
-                status = "PENDING"
-            elif all_ok and ok_q and ok_s:
-                status = "PASS"
-            else:
-                status = "IN PROGRESS"
-            lines.append(f"| `{fmt}` | {fok} | {cms} | {crss} | {csp} | {q} | {status} |")
+        for mode, formats in comparison["format_comparison"].items():
+            label = "CLI (cold)" if mode == "cli" else "Python (warm)"
+            for fmt, c in sorted(formats.items()):
+                files = f"{c['files_ok']}/{c['files_total']}"
+                exact = f"{c['exact_markdown']}/{c['files_total']}"
+                scored = f"{c['fixtures_scored']}/{c['fixtures_total']}"
+                ms = f"{c['median_ms']:.3f}" if c["median_ms"] is not None else "—"
+                rss = f"{c['peak_rss_mb']:.1f}" if c["peak_rss_mb"] is not None else "—"
+                speed = c["speedup_vs_markitdown"]
+                ratio = f"{speed:.2f}x" if speed is not None else "—"
+                quality = f"{c['quality_pct']:.2f}%" if c["quality_pct"] is not None else "—"
+                lines.append(
+                    f"| `{fmt}` | {label} | {files} | {exact} | {ms} | {rss} | {ratio} | "
+                    f"{scored} | {quality} | {c['status']} |"
+                )
 
     lines.append("")
     out_path.write_text("\n".join(lines), encoding="utf-8")
@@ -870,7 +928,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "--markitfast-bin",
         type=Path,
         default=None,
-        help="Path to markitfast CLI binary (auto-detects target/release/markitfast if omitted).",
+        help="CLI binary (auto-detected only when neither candidate is specified).",
     )
     parser.add_argument(
         "--markitfast-python",
@@ -882,7 +940,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--cli-runs", type=int, default=3, help="Timed cold-start CLI runs per file (default: 3).")
     args = parser.parse_args(argv)
 
-    if args.markitfast_bin is None:
+    if args.cli_runs < 1 or args.warm_runs < 1:
+        parser.error("benchmark run counts must be positive")
+    if args.markitfast_bin is None and args.markitfast_python is None:
         for cand in (REPO_ROOT / "target" / "release" / "markitfast", REPO_ROOT / "target" / "debug" / "markitfast"):
             if cand.exists():
                 args.markitfast_bin = cand
