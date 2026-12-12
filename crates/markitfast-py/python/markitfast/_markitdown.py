@@ -269,21 +269,21 @@ class MarkItDown:
                 ZipConverter(markitdown=self), priority=PRIORITY_GENERIC_FILE_FORMAT
             )
             self.register_converter(
-                HtmlConverter(), priority=PRIORITY_GENERIC_FILE_FORMAT
+                HtmlConverter.builtin(), priority=PRIORITY_GENERIC_FILE_FORMAT
             )
-            self.register_converter(RssConverter())
+            self.register_converter(RssConverter.builtin())
             self.register_converter(WikipediaConverter())
             self.register_converter(YouTubeConverter())
             self.register_converter(BingSerpConverter())
-            self.register_converter(DocxConverter())
-            self.register_converter(XlsxConverter())
+            self.register_converter(DocxConverter.builtin())
+            self.register_converter(XlsxConverter.builtin())
             self.register_converter(XlsConverter())
-            self.register_converter(PptxConverter())
+            self.register_converter(PptxConverter.builtin())
             self.register_converter(AudioConverter())
             self.register_converter(ImageConverter())
-            self.register_converter(IpynbConverter())
-            self.register_converter(PdfConverter())
-            self.register_converter(OutlookMsgConverter())
+            self.register_converter(IpynbConverter.builtin())
+            self.register_converter(PdfConverter.builtin())
+            self.register_converter(OutlookMsgConverter.builtin())
             self.register_converter(EpubConverter())
             self.register_converter(CsvConverter())
 
@@ -690,6 +690,8 @@ class MarkItDown:
         """Whether the Rust registry alone reproduces this conversion."""
         pristine = self._pristine
         if pristine is None or self._converters != pristine:
+            return False
+        if kwargs.get("style_map", self._style_map):
             return False
         return not any(
             key in kwargs for key in ("llm_client", "llm_model", "exiftool_path")

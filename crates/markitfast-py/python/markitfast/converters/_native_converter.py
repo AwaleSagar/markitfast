@@ -1,5 +1,7 @@
 """Base class for converters implemented by the Rust extension."""
 
+from functools import lru_cache
+from importlib.util import find_spec
 from typing import Any, BinaryIO
 
 from .. import _native
@@ -7,6 +9,12 @@ from .._base_converter import DocumentConverter, DocumentConverterResult
 from .._stream_info import StreamInfo
 
 _OPTION_KEYS = ("keep_data_uris", "style_map", "llm_prompt", "strict")
+
+
+@lru_cache(maxsize=32)
+def available(*modules: str) -> bool:
+    """Check optional Python renderers without importing them at startup."""
+    return all(find_spec(name) is not None for name in modules)
 
 
 def native_options(kwargs: dict) -> dict:
@@ -23,6 +31,14 @@ class NativeConverter(DocumentConverter):
     """A ``DocumentConverter`` whose work is done by a named Rust converter."""
 
     NATIVE_NAME = ""
+    _builtin = False
+
+    @classmethod
+    def builtin(cls):
+        """Use Rust in the default registry, even when Python extras are present."""
+        converter = cls()
+        converter._builtin = True
+        return converter
 
     def accepts(
         self, file_stream: BinaryIO, stream_info: StreamInfo, **kwargs: Any

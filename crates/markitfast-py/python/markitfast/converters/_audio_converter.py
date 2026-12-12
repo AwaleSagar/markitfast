@@ -5,6 +5,7 @@ from typing import Any, BinaryIO
 from .._base_converter import DocumentConverterResult
 from .._exceptions import MissingDependencyException
 from .._stream_info import StreamInfo
+from ._exiftool import exiftool_metadata
 from ._native_converter import NativeConverter
 from ._transcribe_audio import transcribe_audio
 
@@ -22,6 +23,30 @@ class AudioConverter(NativeConverter):
     ) -> DocumentConverterResult:
         result = super().convert(file_stream, stream_info, **kwargs)
         md_content = result.markdown
+        if kwargs.get("exiftool_path"):
+            metadata = exiftool_metadata(
+                file_stream, exiftool_path=kwargs["exiftool_path"]
+            )
+            fields = (
+                "Title",
+                "Artist",
+                "Author",
+                "Album",
+                "Track",
+                "Genre",
+                "DateTimeOriginal",
+                "CreateDate",
+                "NumChannels",
+                "SampleRate",
+                "AvgBytesPerSec",
+                "BitsPerSample",
+            )
+            md_content = (
+                "\n".join(
+                    f"{key}: {metadata[key]}" for key in fields if key in metadata
+                )
+                or md_content
+            )
 
         # Figure out the audio format for transcription
         if stream_info.extension == ".wav" or stream_info.mimetype == "audio/x-wav":

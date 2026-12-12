@@ -23,3 +23,9 @@ Repository = "https://github.com/AwaleSagar/markitfast"
 python-source = "python"
 module-name = "markitfast._markitfast"
 features = ["pyo3/extension-module"]
+
+[project.optional-dependencies]
+office = ["mammoth", "python-pptx", "pandas", "openpyxl", "beautifulsoup4", "markdownify>=1.2"]
+pdf = ["pdfplumber>=0.11", "pdfminer.six"]
+outlook = ["olefile", "charset-normalizer"]
+web = ["beautifulsoup4", "defusedxml", "markdownify>=1.2", "youtube-transcript-api>=1"]

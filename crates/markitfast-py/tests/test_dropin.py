@@ -499,3 +499,20 @@ def test_nonseekable_stream_is_bounded(monkeypatch):
 
     with pytest.raises(ResourceLimitExceeded):
         MarkItDown().convert_stream(Endless())
+
+
+def test_japanese_csv_and_explicit_metadata():
+    data = "名前,都市,年齢\n佐藤,東京,30\n髙橋,大阪,29\n".encode("cp932")
+    md = MarkItDown()
+    assert "| 髙橋 | 大阪 | 29 |" in md.convert_stream(io.BytesIO(data)).markdown
+    hint = StreamInfo(extension=".json", mimetype="text/plain", charset="utf-8")
+    assert md._get_stream_info_guesses(io.BytesIO(b"{}"), hint)[0] == hint
+
+
+def test_converter_interfaces_without_optional_dependencies():
+    from markitfast.converters import HtmlConverter, YouTubeConverter
+
+    assert HtmlConverter().convert_string("<p>One <strong>two</strong></p>").markdown == "One **two**"
+    youtube = YouTubeConverter()
+    assert youtube._get_video_id("https://youtu.be/abc?time=10") == "abc"
+    assert youtube._get_video_id("https://example.org/watch?v=abc") is None
