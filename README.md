@@ -75,10 +75,19 @@ docs/PLAN.md         porting plan
 tests/fixtures/      sample documents
 ```
 
-## Development
+## Contributing
+
+Contributions are welcome, including AI-assisted ones.
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): setup, workflow, commit format, AI-use policy
+- [CODE_STYLE.md](CODE_STYLE.md): Rust conventions and the lints CI enforces
+- [AGENTS.md](AGENTS.md): instructions for AI coding agents (Codex, Claude Code,
+  Copilot, Cursor, Gemini CLI and others)
+
+Quick start (Rust 2024 edition, minimum Rust 1.85):
 
 ```sh
-cargo test                          # core + CLI
+cargo test
 cargo run -- tests/fixtures/people.csv
 
 # Python package
