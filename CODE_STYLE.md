@@ -1,159 +1,90 @@
-# Code Style
+# Code style
 
-How markitfast code is written. Most of it is enforced automatically: `rustfmt.toml`
-sets formatting, `[workspace.lints]` in `Cargo.toml` and `clippy.toml` set lints, and CI
-runs both with warnings treated as errors. If a tool and this document disagree, the
-tool wins; please fix the document.
+Use stable Rust, edition 2024. Support Rust 1.85 and call out any proposed
+minimum version change in the pull request. See [contributing](CONTRIBUTING.md#run-the-checks)
+for the full set of checks.
 
-## Toolchain
+## Formatting and lints
 
-| Setting | Value | Where |
-|---|---|---|
-| Edition | 2024 | `Cargo.toml` → `[workspace.package]` |
-| Minimum Rust (MSRV) | 1.85 | `Cargo.toml` → `rust-version` |
-| Toolchain | stable | `rust-toolchain.toml` |
-| Formatting | Style Guide, 2024 style edition | `rustfmt.toml` |
+Run `cargo fmt --all`. [rustfmt.toml](rustfmt.toml) selects the 2024 style,
+four-space indentation by default, and a 100-column width. Follow
+[.editorconfig](.editorconfig) for other files. Use UTF-8, LF, and a final newline.
 
-Code must build on Rust 1.85. CI checks this. Raising the MSRV is a deliberate change,
-called out in the PR.
+[Workspace lints](Cargo.toml) and [Clippy settings](clippy.toml) are authoritative.
+CI treats warnings as errors. Update this guide if it disagrees with the tools.
 
-## Formatting
-
-Run `cargo fmt --all`. Don't format by hand or argue about formatting in review.
-
-- 4-space indentation, 100-column lines, trailing commas in multi-line lists.
-- `rustfmt.toml` sets `style_edition = "2024"`, so editor format-on-save matches CI.
-  If your editor calls `rustfmt` directly, it picks this up from the file.
-- Only stable rustfmt options are used, so no nightly toolchain is needed.
-- `.editorconfig` covers non-Rust files: UTF-8, LF line endings, final newline.
-
-## Lints
-
-CI runs:
-
-```sh
-cargo clippy --locked --all-targets --workspace -- -D warnings
-```
-
-Because of `-D warnings`, a lint set to `warn` fails CI just like `deny`.
-
-| Lint | Level | Rule |
-|---|---|---|
-| `unsafe_code` | deny | No `unsafe`. |
-| `missing_docs` | warn | Every public item has a `///` doc comment. |
-| `clippy::unwrap_used` | deny | No `.unwrap()` outside tests. |
-| `clippy::expect_used`, `clippy::panic` | warn | Return an error instead. |
-| `clippy::indexing_slicing` | warn | Use `.get(i)` instead of `x[i]`, which panics on bad input. |
-| `clippy::dbg_macro`, `todo`, `unimplemented` | deny | No debugging leftovers or placeholders. |
-| `clippy::print_stdout`, `print_stderr` | warn | Library code doesn't print. The CLI writes through `std::io`. |
-| `clippy::allow_attributes` | warn | Silence lints with `#[expect]`, not `#[allow]`. |
-| `clippy::uninlined_format_args` | warn | `format!("{name}")`, not `format!("{}", name)`. |
-| `clippy::cast_possible_truncation` | warn | Use `try_from` for narrowing casts. |
-| `clippy::all` | warn | All default clippy lints. |
-
-`clippy.toml` lets tests unwrap, expect, panic, index and print.
-
-### Silencing a lint
-
-Use `#[expect]` with a reason, on the smallest item possible:
+- Never use `unsafe`, `dbg!`, `todo!`, and `unimplemented!`.
+- Keep library code free of panics and printing. Use `.get(i)` for checked
+  indexing. Tests can index, print, panic, and use `unwrap` and `expect`.
+- Use inline format arguments such as `format!("{name}")`. Use `try_from`
+  for narrowing conversions.
+- For an unavoidable lint, put `#[expect(..., reason = "...")]` on the smallest
+  relevant item. Never use `#[allow]`. An unused expectation produces a warning.
 
 ```rust
-#[expect(
-    clippy::print_stderr,
-    reason = "a command-line tool reports errors on standard error"
-)]
-fn main() -> ExitCode {
+#[expect(clippy::print_stderr, reason = "the CLI reports errors to stderr")]
+fn report_error(error: &str) {
+    eprintln!("{error}");
+}
 ```
 
-`#[expect]` warns once the lint no longer fires, so stale suppressions get removed.
+## Errors and untrusted input
 
-## Naming
+Use [`markitfast_core::Error`](crates/markitfast-core/src/lib.rs) for library
+errors. Add a `thiserror` variant when a caller can handle a failure separately.
+Use `?` to propagate errors and `map_err` to add context. Keep messages lowercase
+with no trailing period. Reserve `anyhow` for binaries and tests.
+
+Treat file contents and declared sizes as untrusted.
+
+- Check `max_input_bytes`, `max_unpacked_bytes`, and `max_nesting_depth`
+  in `ConversionOptions` before reading, allocating, unpacking, or recursing.
+- Enforce [archive budgets](docs/USAGE.md#input-limits) across nested files.
+  Bound recursion in other formats too, including nested HTML and tables.
+- Return a typed error for invalid input. Use `Error::Conversion` for
+  conversion failures without a more specific variant.
+
+## Naming and layout
 
 Follow the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/naming.html).
+Keep MarkItDown names where users depend on them, including
+`DocumentConverterResult` and `convert_stream`.
 
 | Item | Convention | Example |
 |---|---|---|
-| Crates (package names) | `kebab-case` | `markitfast-core` |
+| Cargo packages | `kebab-case` | `markitfast-core` |
 | Modules, functions, variables | `snake_case` | `plain_text`, `convert_bytes` |
-| Types, traits | `PascalCase` | `CsvConverter`, `StreamInfo` |
+| Types and traits | `PascalCase` | `StreamInfo` |
 | Constants | `SCREAMING_SNAKE_CASE` | `TEXT_EXTENSIONS` |
 | Converters | `<Format>Converter` in `converters/<format>.rs` | `DocxConverter` in `docx.rs` |
 
-- Constructors: `new()` for the default, `with_*()` for variants (`with_options`, `with_extension`).
-- Conversions: `from_*` for constructors that convert, `to_*` for expensive conversions,
-  `as_*` for cheap views, `into_*` for ones that consume `self`.
-- No `get_` prefix on getters.
-- Keep MarkItDown's names where users see them (`DocumentConverterResult`, `convert_stream`),
-  even if Rust style alone would pick another name.
+Use `new` for defaults and `with_*` for alternatives. Use `from_*` for
+converting constructors, `as_*` for cheap views, `to_*` for expensive
+conversions, and `into_*` when consuming `self`. Omit `get_` on getters.
 
-## Errors
+Start each file with module documentation, then imports, constants, types,
+inherent implementations, trait implementations, and unit tests. Keep one
+converter per file and shared converter helpers in `converters/mod.rs`.
 
-- The library has one error type, `markitfast_core::Error` (in `lib.rs`), built with
-  `thiserror`. Add a variant for each new kind of failure; don't use a catch-all string
-  where a variant would let callers react.
-- Error messages are lowercase with no trailing period: `"unsupported format: {0}"`.
-- Propagate with `?`. Use `map_err` to add context when you convert foreign errors.
-- `anyhow` is fine in binaries and tests, not in `markitfast-core`.
+For [Python code](crates/markitfast-py/python), follow PEP 8 and preserve the
+[upstream class names, arguments, and result attributes](docs/COMPATIBILITY_SPEC.md#python-api).
 
-## Untrusted input
+## Documentation and tests
 
-Every converter parses files that may be broken or hostile. Treat that as the normal case.
-
-- Check sizes against `ConversionOptions` (`max_input_bytes`, `max_unpacked_bytes`,
-  `max_nesting_depth`) before allocating or unpacking.
-- Never trust a length the file declares. Cap it first.
-- Malformed input returns `Error::Conversion`, never a panic. Add a test with broken input
-  for every converter.
-- No recursion without a depth limit (ZIP in ZIP, nested HTML, nested tables).
-
-## Documentation
-
-- Every crate and public module starts with a `//!` comment saying what it does.
-- Every public item has a `///` comment. Start with one sentence of summary.
-- Add `# Errors` to public functions that return `Result` when the reasons aren't obvious.
-- Use intra-doc links (``[`ConversionOptions`]``). Broken links fail the docs build.
-- Comments explain *why*, not *what* the code plainly does.
-
-## Module layout
-
-Order items within a file the same way:
-
-1. `//!` module doc
-2. `use` statements (rustfmt sorts them)
-3. constants
-4. types
-5. inherent `impl` blocks
-6. trait `impl` blocks
-7. `#[cfg(test)] mod tests` at the bottom
-
-Keep one converter per file. Shared helpers for converters go in `converters/mod.rs`.
-
-## Testing
-
-- Unit tests go in `#[cfg(test)] mod tests` at the bottom of the file.
-- Tests that run a whole conversion go in `crates/markitfast-core/tests/`, using
-  sample files from `tests/fixtures/`.
-- Name tests after the behaviour they check: `csv_escapes_pipes`, not `test2`.
-- Prefer `assert_eq!` on the full output to `assert!(output.contains(...))`.
-- Each converter needs tests for: a normal file, an empty file, and a malformed file.
+- Start crates and public modules with `//!`. Document each public item with
+  `///` and a one-sentence summary. Add a `# Errors` section when callers
+  need to know why an operation can fail.
+- Use intra-doc links such as ``[`ConversionOptions`]``. Explain design
+  choices and assumptions in comments.
+- Put unit tests in `#[cfg(test)] mod tests`. Put full conversions in the
+  [integration suite](crates/markitfast-core/tests) using [fixtures](tests/fixtures).
+- Cover normal, empty, and malformed inputs for each converter. Name tests
+  after the behavior, such as `csv_escapes_pipes`. Prefer `assert_eq!` on
+  the entire output when the expected Markdown is stable.
 
 ## Performance
 
-Speed is a goal of the project, so:
-
-- Take `&[u8]` / `&str` and borrow where you can. Don't clone input data.
-- Build output in one `String` with `push_str`. Use `String::with_capacity` when the
-  size is roughly known.
-- Stream through large inputs instead of loading everything into a DOM, where the
-  format allows it.
-- Back performance claims with a benchmark against markitdown.
-
-## Python package
-
-Code in `crates/markitfast-py/python/` follows PEP 8. Keep the public API identical to
-`markitdown`'s: same class names, method names, arguments and result attributes.
-
-## Commit messages
-
-[Conventional Commits](https://www.conventionalcommits.org/). See
-[CONTRIBUTING.md](CONTRIBUTING.md#commit-messages).
+Borrow input as `&[u8]` or `&str` and avoid cloning it. Stream large inputs
+when the format allows. Build output with `String::push_str` and reserve
+capacity only when you have a bounded estimate. Support speed claims with
+a [benchmark against MarkItDown](benchmarks/README.md).

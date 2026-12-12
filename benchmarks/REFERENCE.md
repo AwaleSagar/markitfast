@@ -1,13 +1,13 @@
-# Pinned Microsoft MarkItDown Reference
+# Microsoft MarkItDown reference
 
-This document records the exact upstream Microsoft MarkItDown release pinned as the
-compatibility and benchmark reference for `markitfast`.
+The [benchmarks](README.md) and [compatibility specification](../docs/COMPATIBILITY_SPEC.md)
+use the same upstream release.
 
-## Pinned Release
+## Pinned release
 
 | Field | Value |
 |---|---|
-| Upstream repository | `https://github.com/microsoft/markitdown` |
+| Upstream repository | [microsoft/markitdown](https://github.com/microsoft/markitdown/tree/v0.1.10) |
 | Pinned PyPI package | `markitdown[all]==0.1.10` |
 | Pinned git tag | `v0.1.10` |
 | Pinned git commit SHA | `06dd724d5ea980f03a25de87a02f5d25c68addd3` |
@@ -15,18 +15,22 @@ compatibility and benchmark reference for `markitfast`.
 | Reference venv path (outside repo) | `/tmp/markitfast-ref-venv` |
 | Upstream clone path (outside repo) | `/tmp/markitfast-upstream-markitdown` |
 
-To recreate the exact reference environment outside this repository, run:
+To install the reference and check out the pinned commit, run the following
+from the repository root.
 
 ```sh
 ./benchmarks/setup_reference.sh
 ```
 
-> Upstream source and test files are intentionally kept **outside** the git working tree
-> (`/tmp/markitfast-upstream-markitdown`) so third-party upstream fixtures are never committed
-> without independent license verification. All fixtures under `tests/fixtures/` are
-> freshly generated or explicitly open-licensed (see `tests/fixtures/NOTICE.md`).
+The script uses `uv` with Python 3.12 when available. Otherwise it uses
+`python3` and pip. It verifies the Git commit and pins the MarkItDown package
+version. Transitive dependencies can change between installs. Compare the
+installed versions with the snapshot below when investigating a discrepancy.
 
-## Locked Reference Dependencies (`uv pip freeze`)
+The benchmark checkout and corpus downloads stay outside the repository.
+The [fixture notice](../tests/fixtures/NOTICE.md) covers the synthetic inputs.
+
+## Reference dependency snapshot
 
 Installed via `uv pip install "markitdown[all]==0.1.10"` on CPython 3.12.14:
 

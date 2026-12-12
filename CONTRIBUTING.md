@@ -1,126 +1,129 @@
 # Contributing to markitfast
 
-Thanks for helping! markitfast is a fast Rust rewrite of
-[MarkItDown](https://github.com/microsoft/markitdown). This guide covers how to set up,
-make a change and get it merged.
+Check the [roadmap](docs/PLAN.md) and [delivery board](docs/BOARD.md) before
+starting a converter. Comment on the issue so others can see who is working
+on it. Discuss large changes, new dependencies, and public APIs in an issue
+before implementation.
 
-## Ways to help
+## Report a problem
 
-- **Port a converter.** The order and status are in [docs/PLAN.md](docs/PLAN.md) and
-  the roadmap in the [README](README.md#roadmap). Comment on the issue first so two
-  people don't port the same format.
-- **Report a bug.** Open an issue with the input file (or a minimal version of it),
-  the command you ran, what you got and what you expected.
-- **Compare against markitdown.** Files where our output differs from markitdown's are
-  very useful bug reports.
-- **Benchmarks and test documents.** Real-world files that are freely shareable help
-  most.
+For a conversion bug, include the command or API call, the version or commit,
+the input type, and the expected and actual Markdown. A small, shareable
+document that reproduces the problem is especially helpful. Remove private
+data first.
 
-For anything large, such as a new public API or a new dependency, open an issue to
-discuss it before writing the code.
+**Security issues** such as a crash, hang, or uncontrolled memory use should
+go through [private security reporting](https://github.com/AwaleSagar/markitfast/security/advisories/new).
+Keep sensitive details out of public issues.
 
 ## Setup
 
-You need:
-
-- Rust (stable). `rust-toolchain.toml` makes `rustup` install the right components.
-  The minimum supported version is **1.85**.
-- For the Python package only: Python 3.10+ and `pip install maturin`.
+Use stable Rust 1.85 or later. To contribute from a fork, substitute your
+fork’s URL in the clone command. The [toolchain file](rust-toolchain.toml) selects rustfmt and Clippy.
 
 ```sh
-git clone https://github.com/AwaleSagar/markitfast
+git clone https://github.com/AwaleSagar/markitfast.git
 cd markitfast
-cargo test
-cargo run -- tests/fixtures/people.csv
+git switch -c fix/csv-escaping
+cargo test --locked
+cargo run --locked -- tests/fixtures/people.csv
 ```
 
-## Making a change
+The default workspace build covers the Rust library and CLI. For Python
+changes, follow the [virtual environment setup](docs/USAGE.md#python).
+The workspace-wide Clippy command also checks the bindings.
 
-1. Fork the repo and create a branch from `main`:
-   `git switch -c feat/json-converter`.
-2. Make your change. Follow [CODE_STYLE.md](CODE_STYLE.md).
-3. Add or update tests. New converters need tests for a normal, an empty and a
-   malformed file.
-4. Run the checks CI runs:
+## Where to make a change
 
-   ```sh
-   cargo fmt --all
-   cargo clippy --locked --all-targets --workspace -- -D warnings
-   cargo test --locked
-   RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p markitfast-core
-   ```
+| Task | Start here |
+|---|---|
+| Add or fix a converter | [Converter modules](crates/markitfast-core/src/converters) and [registration](crates/markitfast-core/src/lib.rs) |
+| Change detection or input hints | [Detection](crates/markitfast-core/src/detect.rs) and [StreamInfo](crates/markitfast-core/src/converter.rs) |
+| Change archive handling or limits | [Archive reader](crates/markitfast-core/src/archive.rs) and [limits](crates/markitfast-core/src/limits.rs) |
+| Change Markdown rendering | [Shared writer](crates/markitfast-core/src/markdown.rs) |
+| Change the CLI | [CLI entry point](crates/markitfast-cli/src/main.rs) |
+| Change the Python API | [Python wrapper](crates/markitfast-py/python/markitfast/__init__.py) and [PyO3 bindings](crates/markitfast-py/src/lib.rs) |
+| Add a regression test | [Integration tests](crates/markitfast-core/tests) and [fixtures](tests/fixtures) |
 
-5. Commit using the format below and open a pull request.
+## Add a converter
+
+1. Read the [upstream behavior](docs/COMPATIBILITY_SPEC.md) for the format.
+   Use [CSV](crates/markitfast-core/src/converters/csv.rs) as a small example.
+2. Implement `Converter` in the core. Follow the [code style guide](CODE_STYLE.md)
+   and respect the shared limits, including for nested conversions.
+3. Export the converter in `converters/mod.rs`. Register it in
+   `MarkItFast::with_options` before the generic fallback. Keep
+   `PlainTextConverter` last.
+4. Test normal, empty, and malformed input. Add a small redistributable
+   fixture, record its license, and test automatic detection as well as
+   explicit hints. Keep the original upstream tests and expected outputs intact.
+5. Update the [format list](README.md#supported-formats) and [roadmap](docs/PLAN.md).
+   Explain new dependencies or any deliberate compatibility differences in the PR.
+
+## Run the checks
+
+Run from the repository root before opening a pull request.
+
+```sh
+cargo fmt --all
+cargo clippy --locked --all-targets --workspace -- -D warnings
+cargo test --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps -p markitfast-core
+```
+
+For a focused test, run `cargo test --locked -p markitfast-core csv_escapes_pipes`.
+For feature changes, also run `cargo test --locked --no-default-features`.
+
+For Python changes, activate your virtual environment, rebuild, and check
+the result from the repository root.
+
+```sh
+maturin develop --locked --manifest-path crates/markitfast-py/Cargo.toml
+python -c "from markitfast import MarkItDown; r = MarkItDown().convert('tests/fixtures/people.csv'); assert r.markdown.startswith('| name | city |')"
+```
+
+For performance changes, include a [benchmark](benchmarks/README.md) with the
+input, build profile, and timing method. For compatibility changes, compare
+the output, title, and errors against the [pinned reference](benchmarks/REFERENCE.md).
 
 ## Commit messages
 
-We use [Conventional Commits](https://www.conventionalcommits.org/):
+Use [Conventional Commits](https://www.conventionalcommits.org/) with a short,
+lowercase, imperative summary and no trailing period.
 
 ```text
-<type>(<scope>): <summary in the imperative, lowercase, no period>
-
-<optional body: what and why, wrapped at 72 columns>
-
-<optional trailers>
+fix(core): preserve escaped pipes in CSV cells
+test(py): cover binary streams with an extension hint
+docs: explain how to build the CLI from source
 ```
 
-- **Types:** `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`, `chore`.
-- **Scopes:** `core`, `cli`, `py`, `ci`, `docs`.
-- Breaking changes: add `!` after the type (`feat(core)!: ...`) and a
-  `BREAKING CHANGE:` line in the body.
-
-Examples:
-
-```text
-feat(core): add JSON converter
-fix(cli): read stdin when no file is given
-perf(core): stream CSV rows instead of buffering the whole table
-```
+Types include `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `ci`, `build`,
+and `chore`. Use `core`, `cli`, `py`, `ci`, or `docs` for the optional scope.
+For a breaking change, add `!` before the colon and explain the impact in a
+`BREAKING CHANGE:` footer.
 
 ## Pull requests
 
-- Keep each pull request to one logical change. Small PRs get reviewed faster.
-- Fill in the PR template: what changed, why, and how you tested it.
-- CI must pass on Linux, macOS and Windows, on the minimum Rust version, and for the
-  Python package.
-- A maintainer reviews every PR. Expect questions; they're about the code, not you.
-- We squash-merge, so the PR title becomes the commit message. Write it in
-  Conventional Commits form.
+- Keep each PR focused on one change. The project squash-merges PRs, so use
+  the commit format above for the title.
+- Fill out the [PR template](.github/pull_request_template.md). Describe the
+  change, the reason, the checks you ran, and any public API changes.
+- Wait for maintainer review and the Linux, macOS, Windows, minimum Rust
+  version, documentation, and Python checks.
 
 ## Using AI tools
 
-AI coding assistants are welcome. You remain responsible for what you submit.
+AI assistance is welcome. Understand, review, and test the changes you submit.
+Disclose meaningful contributions to design, code, tests, or documentation
+in the PR and include an `Assisted-by:` or `Co-authored-by:` commit trailer
+identifying the tool. Routine spell-checks, short completions, and explanations
+need no disclosure. Coding agents follow [AGENTS.md](AGENTS.md).
 
-- **Understand it.** Don't submit code you can't explain or defend in review.
-- **Test it.** Run the full checks above yourself. Don't rely on the tool's word.
-- **Disclose it.** If AI wrote a meaningful part of a change (a function, tests, docs,
-  or the approach), say so in the PR description and add a trailer to the commit:
+## License and conduct
 
-  ```text
-  Assisted-by: Claude Code (Claude Opus 5.5)
-  ```
+Contributions use the project's [MIT license](LICENSE). Keep compatible
+third-party copyright and license notices, including Microsoft's notice
+for code derived from MarkItDown.
 
-  `Co-authored-by:` trailers that tools add automatically are fine too. You don't need
-  to disclose spell-checking, autocomplete of a few tokens, or asking AI to explain code.
-- **Keep it focused.** Trim AI output to what the change needs: no padding of
-  descriptions, no unrelated refactors, no tests that don't test anything.
-
-Agents working in this repository follow [AGENTS.md](AGENTS.md).
-
-## Licence
-
-markitfast is MIT licensed. By contributing, you agree that your contribution is licensed
-under the same terms. If you copy code from another project, it must have a compatible
-licence and you must keep its copyright notice. That includes markitdown (MIT, © Microsoft).
-
-## Code of conduct
-
-Be kind and assume good faith. Harassment or personal attacks aren't tolerated;
-maintainers may remove comments, close issues or block users to keep discussions
-constructive.
-
-## Security issues
-
-Please don't open a public issue for a security problem, such as a file that crashes or
-hangs the converter or uses unbounded memory. Report it privately through
-[GitHub security advisories](https://github.com/AwaleSagar/markitfast/security/advisories/new).
+Assume good faith and keep feedback constructive. Maintainers may remove
+harassment or personal attacks and block users who engage in them.

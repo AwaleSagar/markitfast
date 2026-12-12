@@ -1,100 +1,64 @@
 # markitfast
 
-**A fast Rust drop-in replacement for [MarkItDown](https://github.com/microsoft/markitdown).** It converts PDF, Office files, HTML and more into Markdown for LLM and RAG pipelines.
+Convert local documents to Markdown for language models and search pipelines.
+Use the command line, Python, or Rust. The default CLI needs no Python installation.
 
-> ⚠️ **Early development.** Plain text, CSV, JSON, XML, RSS/Atom, HTML, Wikipedia, DOCX, PPTX, XLSX/XLS, EPUB, Jupyter notebooks, recursive ZIP, and Outlook MSG convert in pure Rust. PDF, images, audio, and full Python parity are in progress. See the [roadmap](#roadmap).
->
-> markitfast is an independent project. It is not affiliated with or endorsed by Microsoft.
+**In development.** Build from source for now. The project targets compatibility
+with [Microsoft MarkItDown v0.1.10](https://github.com/microsoft/markitdown/tree/v0.1.10).
+PDF conversion and full Python and CLI compatibility are still in progress.
 
-## Why
+## Quick start
 
-- **Same interface.** Change one import and keep your code:
-  ```python
-  # from markitdown import MarkItDown
-  from markitfast import MarkItDown
-
-  result = MarkItDown().convert("report.pdf")
-  print(result.markdown)
-  ```
-- **Fast.** Native Rust, with no Python parsing libraries. The Python wrapper releases the GIL, so threads convert files in parallel.
-- **Local.** Strong PDF conversion, including tables, with no cloud service.
-- **Every format MarkItDown supports**, including HTML, images, audio, ZIP, EPUB, Jupyter notebooks and Outlook MSG.
-
-## Install (not yet published)
+Install stable Rust with [rustup](https://rustup.rs/) (minimum Rust 1.85).
+From the repository root, convert the included [CSV sample](tests/fixtures/people.csv).
 
 ```sh
-cargo install markitfast       # command line
-pip install markitfast         # Python
+cargo run --locked -- tests/fixtures/people.csv
 ```
 
-## Command line
+```markdown
+| name | city |
+| --- | --- |
+| Ada | London |
+| Linus | Helsinki |
+```
 
-Same flags as `markitdown`:
+To convert your own document, pass its path. Use `-o` to write the result to a file.
 
 ```sh
-markitfast data.csv                 # Markdown to stdout
-markitfast data.csv -o data.md      # to a file
-cat data.csv | markitfast -x csv    # from stdin, with a format hint
+cargo run --locked -- tests/fixtures/docx/sample.docx -o sample.md
 ```
 
-## Rust
+[CLI options](docs/USAGE.md#command-line) · [Python setup](docs/USAGE.md#python) · [Rust examples](docs/USAGE.md#rust)
 
-```rust
-use markitfast_core::MarkItFast;
+## Supported formats
 
-let result = MarkItFast::new().convert_file("data.csv")?;
-println!("{}", result.markdown);
-```
+| Input | What to expect |
+|---|---|
+| Text, Markdown, JSON, JSONL, XML | Decoded text with whitespace normalization. JSON and generic XML retain their syntax. |
+| CSV | A Markdown table with the first row as the header. |
+| HTML, RSS, Atom | Page content or feed entries. Wikipedia article extraction needs the page URL as metadata. |
+| Word (`.docx`) and PowerPoint (`.pptx`) | Document sections or slides, including tables and speaker notes where available. |
+| Excel (`.xlsx`, `.xls`) | A heading and table for each sheet. |
+| EPUB and Jupyter (`.ipynb`) | Chapters in reading order, or notebook text and code cells. |
+| Outlook (`.msg`) | Message headers and body. |
+| ZIP | Supported files converted recursively under file headings, subject to [archive limits](docs/USAGE.md#input-limits). |
+| Images (`.jpg`, `.png`, `.gif`, `.webp`, `.bmp`, `.tiff`) | Native pure-Rust EXIF/XMP/dimension metadata, with optional LLM captions (`llm` feature). |
+| Audio (`.wav`, `.mp3`, `.m4a`, `.mp4`, `.flac`, `.ogg`, `.aac`) | Native pure-Rust RIFF/tag metadata, with optional transcription hooks (`audio` feature). |
+| Web & Cloud Services | Offline Bing SERP and YouTube HTML extraction, plus opt-in Azure Document Intelligence and Content Understanding clients (`llm` feature). |
 
 ## Roadmap
 
-Full plan: [docs/PLAN.md](docs/PLAN.md).
+The next work covers local PDF conversion and the remaining MarkItDown Python and CLI APIs. Check the [roadmap](docs/PLAN.md) for goals and the [delivery board](docs/BOARD.md) for verification details.
 
-| Format | Status |
-|---|---|
-| Plain text, CSV | ✅ done |
-| JSON, XML, RSS/Atom | ✅ done |
-| HTML (and Wikipedia) | ✅ done |
-| DOCX, PPTX | ✅ done |
-| XLSX, XLS | ✅ done |
-| EPUB, Jupyter notebooks, ZIP | ✅ done |
-| Outlook MSG | ✅ done |
-| PDF (with tables) | 🚧 in progress |
-| Images (EXIF, AI-written captions) | ✅ done |
-| Audio (metadata, transcription hook) | ✅ done |
-| Python drop-in package | 🚧 started |
+## Project guides
 
-## Repository layout
-
-```
-crates/
-  markitfast-core/   the converters (Rust library)
-  markitfast-cli/    the `markitfast` command
-  markitfast-py/     Python bindings (PyO3 + maturin)
-docs/PLAN.md         porting plan
-tests/fixtures/      sample documents
-```
-
-## Contributing
-
-Contributions are welcome, including AI-assisted ones.
-
-- [CONTRIBUTING.md](CONTRIBUTING.md): setup, workflow, commit format, AI-use policy
-- [CODE_STYLE.md](CODE_STYLE.md): Rust conventions and the lints CI enforces
-- [AGENTS.md](AGENTS.md): instructions for AI coding agents (Codex, Claude Code,
-  Copilot, Cursor, Gemini CLI and others)
-
-Quick start (Rust 2024 edition, minimum Rust 1.85):
-
-```sh
-cargo test
-cargo run -- tests/fixtures/people.csv
-
-# Python package
-pip install maturin
-cd crates/markitfast-py && maturin develop
-```
+- [Using markitfast](docs/USAGE.md) covers installation, examples, limits, and troubleshooting.
+- [Contributing](CONTRIBUTING.md) covers development setup, tests, and pull requests.
+- [Compatibility specification](docs/COMPATIBILITY_SPEC.md) describes the upstream behavior the port targets.
+- [Benchmark guide](benchmarks/README.md) explains how to compare speed and output quality.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE). markitfast is an independent project with no affiliation with or
+endorsement from Microsoft.
