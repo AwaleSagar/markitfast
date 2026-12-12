@@ -1,0 +1,14 @@
+# Keep LF line endings on every platform (rustfmt.toml sets newline_style = "Unix").
+* text=auto eol=lf
+
+# Binary test documents: never touch line endings.
+*.pdf binary
+*.docx binary
+*.pptx binary
+*.xlsx binary
+*.xls binary
+*.zip binary
+*.png binary
+*.jpg binary
+*.mp3 binary
+*.wav binary
