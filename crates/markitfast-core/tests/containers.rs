@@ -5,10 +5,8 @@
 use std::io::{Cursor, Write as _};
 use std::path::PathBuf;
 
-use markitfast_core::{
-    ArchiveLimits, ConversionOptions, Converter, DocumentConverterResult, Error, MarkItFast,
-    PRIORITY_SPECIFIC_FILE_FORMAT, Result, StreamInfo,
-};
+use markitfast_core::converters::IpynbConverter;
+use markitfast_core::{ArchiveLimits, ConversionOptions, Converter, Error, MarkItFast, StreamInfo};
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
 
@@ -27,7 +25,7 @@ fn golden_text(rel: &str) -> std::io::Result<String> {
 
 fn make_zip(
     entries: &[(&str, &[u8], CompressionMethod)],
-) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut cursor = Cursor::new(Vec::new());
     {
         let mut w = zip::ZipWriter::new(&mut cursor);
@@ -41,9 +39,7 @@ fn make_zip(
     Ok(cursor.into_inner())
 }
 
-fn build_msg_cfb(
-    streams: &[(&str, &[u8])],
-) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
+fn build_msg_cfb(streams: &[(&str, &[u8])]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut comp = cfb::CompoundFile::create(Cursor::new(Vec::new()))?;
     for (name, data) in streams {
         let mut s = comp.create_stream(name)?;
@@ -68,131 +64,15 @@ fn utf16le(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(u16::to_le_bytes).collect()
 }
 
-/// Minimal HTML converter registered in tests to verify `convert_nested` delegation
-/// from EPUB, MSG, and ZIP independently of the parallel `HtmlConverter` branch.
-struct TestHtmlConverter;
-
-impl Converter for TestHtmlConverter {
-    fn accepts(&self, info: &StreamInfo) -> bool {
-        info.extension.as_deref() == Some(".html")
-            || info.extension.as_deref() == Some(".htm")
-            || info.mimetype_essence() == Some("text/html")
-    }
-
-    fn convert(
-        &self,
-        bytes: &[u8],
-        _info: &StreamInfo,
-        options: &ConversionOptions,
-    ) -> Result<DocumentConverterResult> {
-        let html = std::str::from_utf8(bytes)
-            .map_err(|e| Error::Conversion(format!("invalid utf-8 html: {e}")))?;
-        let doc = scraper::Html::parse_document(html);
-        let body_sel = scraper::Selector::parse("body")
-            .map_err(|e| Error::Conversion(format!("invalid selector: {e}")))?;
-        let root = doc
-            .select(&body_sel)
-            .next()
-            .unwrap_or_else(|| doc.root_element());
-
-        let mut out = String::new();
-        render_test_html_node(root, &mut out, options.keep_data_uris);
-        Ok(DocumentConverterResult::new(out.trim()))
-    }
-}
-
-fn render_test_html_node(node: scraper::ElementRef<'_>, out: &mut String, keep_data_uris: bool) {
-    for child in node.children() {
-        match child.value() {
-            scraper::node::Node::Text(t) => {
-                let text = t.text.as_ref();
-                if !text.trim().is_empty() {
-                    out.push_str(text);
-                } else if text.contains(' ') && !out.ends_with('\n') && !out.ends_with(' ') {
-                    out.push(' ');
-                }
-            }
-            scraper::node::Node::Element(el) => {
-                let Some(el_ref) = scraper::ElementRef::wrap(child) else {
-                    continue;
-                };
-                match el.name() {
-                    "h1" => {
-                        out.push_str("\n\n# ");
-                        render_test_html_node(el_ref, out, keep_data_uris);
-                        out.push_str("\n\n");
-                    }
-                    "h2" => {
-                        out.push_str("\n\n## ");
-                        render_test_html_node(el_ref, out, keep_data_uris);
-                        out.push_str("\n\n");
-                    }
-                    "p" => {
-                        out.push_str("\n\n");
-                        render_test_html_node(el_ref, out, keep_data_uris);
-                        out.push_str("\n\n");
-                    }
-                    "strong" | "b" => {
-                        out.push_str("**");
-                        render_test_html_node(el_ref, out, keep_data_uris);
-                        out.push_str("**");
-                    }
-                    "em" | "i" => {
-                        out.push('*');
-                        render_test_html_node(el_ref, out, keep_data_uris);
-                        out.push('*');
-                    }
-                    "ul" => {
-                        out.push('\n');
-                        render_test_html_node(el_ref, out, keep_data_uris);
-                        out.push('\n');
-                    }
-                    "li" => {
-                        out.push_str("* ");
-                        render_test_html_node(el_ref, out, keep_data_uris);
-                        out.push('\n');
-                    }
-                    "blockquote" => {
-                        let mut inner = String::new();
-                        render_test_html_node(el_ref, &mut inner, keep_data_uris);
-                        out.push_str("\n\n> ");
-                        out.push_str(inner.trim());
-                        out.push_str("\n\n");
-                    }
-                    "a" => {
-                        let mut label = String::new();
-                        render_test_html_node(el_ref, &mut label, keep_data_uris);
-                        let href = el.attr("href").unwrap_or("");
-                        out.push_str(&format!("[{}]({href})", label.trim()));
-                    }
-                    "img" => {
-                        let alt = el.attr("alt").unwrap_or("");
-                        let raw_src = el.attr("src").unwrap_or("");
-                        let src =
-                            markitfast_core::markdown::truncate_data_uri(raw_src, keep_data_uris);
-                        out.push_str(&format!("![{alt}]({src})"));
-                    }
-                    _ => render_test_html_node(el_ref, out, keep_data_uris),
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
 fn md_with_test_html(options: ConversionOptions) -> MarkItFast {
-    let mut md = MarkItFast::with_options(options);
-    md.register_with_priority(Box::new(TestHtmlConverter), PRIORITY_SPECIFIC_FILE_FORMAT);
-    md
+    MarkItFast::with_options(options)
 }
 
 /// Build a minimal valid uncompressed (Stored) ZIP archive in pure Rust.
 /// Unlike `zip::ZipWriter`, this allows duplicate entry names and custom
 /// compression method IDs so tests can exercise duplicate-entry preservation
 /// and unsupported codec handling cleanly.
-fn build_raw_zip(
-    entries: &[(&str, &[u8], u16)],
-) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
+fn build_raw_zip(entries: &[(&str, &[u8], u16)]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     fn crc32(data: &[u8]) -> u32 {
         let mut crc: u32 = 0xFFFF_FFFF;
         for &byte in data {
@@ -293,15 +173,34 @@ fn ipynb_empty_and_malformed_fixtures() {
         .unwrap();
     assert_eq!(zero.markdown, "");
 
-    let err = md
-        .convert_file(fixture_path("ipynb/malformed.ipynb"))
+    // Direct IpynbConverter rejects malformed JSON and non-object JSON with Error::Conversion.
+    let bad_bytes = std::fs::read(fixture_path("ipynb/malformed.ipynb")).unwrap();
+    let err = IpynbConverter
+        .convert(
+            &bad_bytes,
+            &StreamInfo::with_extension("ipynb"),
+            &ConversionOptions::default(),
+        )
         .unwrap_err();
     assert!(matches!(err, Error::Conversion(_)));
 
-    let non_obj = md
-        .convert_bytes(b"[1, 2, 3]", &StreamInfo::with_extension("ipynb"))
+    let non_obj = IpynbConverter
+        .convert(
+            b"[1, 2, 3]",
+            &StreamInfo::with_extension("ipynb"),
+            &ConversionOptions::default(),
+        )
         .unwrap_err();
     assert!(matches!(non_obj, Error::Conversion(_)));
+
+    // Through MarkItFast, PlainTextConverter fallback matches MarkItDown v0.1.10 golden.
+    let fallback = md
+        .convert_file(fixture_path("ipynb/malformed.ipynb"))
+        .unwrap();
+    assert_eq!(
+        fallback.markdown,
+        golden_text("ipynb/malformed.ipynb").unwrap()
+    );
 }
 
 #[test]
@@ -912,4 +811,23 @@ fn epub_enforces_archive_limits_standalone_and_nested_in_zip() {
         );
         assert!(nested_err.is_terminal());
     }
+}
+
+#[test]
+fn zip_member_docx_converts_via_docx_converter_not_as_nested_zip() {
+    let md = MarkItFast::new();
+    let docx_bytes = std::fs::read(fixture_path("docx/sample.docx")).unwrap();
+    let standalone = md.convert_file(fixture_path("docx/sample.docx")).unwrap();
+
+    let outer = make_zip(&[("sample.docx", &docx_bytes, CompressionMethod::Stored)]).unwrap();
+    let info = StreamInfo {
+        extension: Some(".zip".into()),
+        url: Some("https://example.test/archive.zip".into()),
+        ..Default::default()
+    };
+    let res = md.convert_bytes(&outer, &info).unwrap();
+    assert!(res.markdown.contains("## File: sample.docx"));
+    assert!(res.markdown.contains(standalone.markdown.trim()));
+    assert!(!res.markdown.contains("word/document.xml"));
+    assert!(!res.markdown.contains("[Content_Types].xml"));
 }

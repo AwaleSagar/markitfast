@@ -4,18 +4,34 @@
 //! priority order is documented in `docs/COMPATIBILITY_SPEC.md`.
 
 mod csv;
+mod docx;
 mod epub;
+pub mod html;
 mod ipynb;
+mod json;
 mod msg;
 mod plain_text;
+mod pptx;
+mod rss;
+mod wikipedia;
+mod xlsx;
+mod xml;
 mod zip_archive;
 
 pub use self::csv::CsvConverter;
-pub use epub::EpubConverter;
-pub use ipynb::IpynbConverter;
-pub use msg::OutlookMsgConverter;
-pub use plain_text::PlainTextConverter;
-pub use zip_archive::ZipConverter;
+pub use self::docx::DocxConverter;
+pub use self::epub::EpubConverter;
+pub use self::html::HtmlConverter;
+pub use self::ipynb::IpynbConverter;
+pub use self::json::JsonConverter;
+pub use self::msg::OutlookMsgConverter;
+pub use self::plain_text::PlainTextConverter;
+pub use self::pptx::PptxConverter;
+pub use self::rss::RssConverter;
+pub use self::wikipedia::WikipediaConverter;
+pub use self::xlsx::{XlsConverter, XlsxConverter};
+pub use self::xml::XmlConverter;
+pub use self::zip_archive::ZipConverter;
 
 use crate::{Error, Result};
 

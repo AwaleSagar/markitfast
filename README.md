@@ -2,7 +2,7 @@
 
 **A fast Rust drop-in replacement for [MarkItDown](https://github.com/microsoft/markitdown).** It converts PDF, Office files, HTML and more into Markdown for LLM and RAG pipelines.
 
-> ⚠️ **Early development.** So far only CSV and plain text convert. See the [roadmap](#roadmap).
+> ⚠️ **Early development.** Plain text, CSV, JSON, XML, RSS/Atom, HTML, Wikipedia, DOCX, PPTX, XLSX/XLS, EPUB, Jupyter notebooks, recursive ZIP, and Outlook MSG convert in pure Rust. PDF, images, audio, and full Python parity are in progress. See the [roadmap](#roadmap).
 >
 > markitfast is an independent project. It is not affiliated with or endorsed by Microsoft.
 
@@ -53,15 +53,15 @@ Full plan: [docs/PLAN.md](docs/PLAN.md).
 | Format | Status |
 |---|---|
 | Plain text, CSV | ✅ done |
-| JSON, XML, RSS/Atom | ⏳ next |
-| HTML | ⏳ |
-| DOCX, PPTX | ⏳ |
-| XLSX, XLS | ⏳ |
-| EPUB, Jupyter notebooks, ZIP | ⏳ |
-| Outlook MSG | ⏳ |
-| PDF (with tables) | ⏳ |
-| Images (EXIF, AI-written captions) | ⏳ |
-| Audio (transcription) | ⏳ |
+| JSON, XML, RSS/Atom | ✅ done |
+| HTML (and Wikipedia) | ✅ done |
+| DOCX, PPTX | ✅ done |
+| XLSX, XLS | ✅ done |
+| EPUB, Jupyter notebooks, ZIP | ✅ done |
+| Outlook MSG | ✅ done |
+| PDF (with tables) | 🚧 in progress |
+| Images (EXIF, AI-written captions) | 🚧 in progress |
+| Audio (transcription) | 🚧 in progress |
 | Python drop-in package | 🚧 started |
 
 ## Repository layout

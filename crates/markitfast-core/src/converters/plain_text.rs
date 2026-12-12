@@ -1,23 +1,38 @@
+//! Plain-text pass-through converter matching MarkItDown's `PlainTextConverter`.
+
+use super::decode_text;
 use crate::{
-    ConversionOptions, Converter, DocumentConverterResult, Error, PRIORITY_GENERIC_FILE_FORMAT,
-    Result, StreamInfo,
+    ConversionOptions, Converter, DocumentConverterResult, PRIORITY_GENERIC_FILE_FORMAT, Result,
+    StreamInfo,
 };
 
-/// Text-based formats that pass through unchanged.
+/// Text-based extensions handled by [`PlainTextConverter`] as a generic fallback.
 const TEXT_EXTENSIONS: &[&str] = &[".txt", ".text", ".md", ".markdown", ".json", ".jsonl"];
 
-/// Plain text, like MarkItDown's `PlainTextConverter`.
+/// Plain text converter, matching MarkItDown's `PlainTextConverter`.
+///
+/// Decodes UTF-8, UTF-16 (with BOM), and explicit `charset` hints via [`decode_text`].
+/// Always runs at [`PRIORITY_GENERIC_FILE_FORMAT`] so format-specific converters take
+/// precedence.
 pub struct PlainTextConverter;
 
 impl Converter for PlainTextConverter {
     fn accepts(&self, info: &StreamInfo) -> bool {
-        info.extension
+        if info.charset.is_some() {
+            return true;
+        }
+        if info
+            .extension
             .as_deref()
-            .is_some_and(|e| TEXT_EXTENSIONS.contains(&e))
-            || info
-                .mimetype
-                .as_deref()
-                .is_some_and(|m| m.starts_with("text/"))
+            .is_some_and(|ext| TEXT_EXTENSIONS.contains(&ext))
+        {
+            return true;
+        }
+        info.mimetype_essence().is_some_and(|mime| {
+            mime.starts_with("text/")
+                || mime == "application/json"
+                || mime == "application/markdown"
+        })
     }
 
     fn priority(&self) -> f64 {
@@ -27,11 +42,57 @@ impl Converter for PlainTextConverter {
     fn convert(
         &self,
         bytes: &[u8],
-        _info: &StreamInfo,
+        info: &StreamInfo,
         _options: &ConversionOptions,
     ) -> Result<DocumentConverterResult> {
-        let text = std::str::from_utf8(bytes)
-            .map_err(|e| Error::Conversion(format!("input is not UTF-8: {e}")))?;
+        let text = decode_text(bytes, info.charset.as_deref())?;
         Ok(DocumentConverterResult::new(text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_text_extensions_mimetypes_and_charsets() {
+        assert!(PlainTextConverter.accepts(&StreamInfo::with_extension("txt")));
+        assert!(PlainTextConverter.accepts(&StreamInfo::with_extension("md")));
+        assert!(PlainTextConverter.accepts(&StreamInfo::with_mimetype("text/plain")));
+        assert!(PlainTextConverter.accepts(&StreamInfo::with_mimetype("application/markdown")));
+        assert!(PlainTextConverter.accepts(&StreamInfo {
+            charset: Some("utf-8".into()),
+            ..Default::default()
+        }));
+        assert!(!PlainTextConverter.accepts(&StreamInfo::with_extension("pdf")));
+        assert!(
+            !PlainTextConverter.accepts(&StreamInfo::with_mimetype("application/octet-stream"))
+        );
+    }
+
+    #[test]
+    fn decodes_utf16_and_bom_and_empty() {
+        let opts = ConversionOptions::default();
+        let empty = PlainTextConverter
+            .convert(b"", &StreamInfo::with_extension("txt"), &opts)
+            .unwrap();
+        assert_eq!(empty.markdown, "");
+
+        let utf16 = b"\xFF\xFEH\x00i\x00";
+        let res = PlainTextConverter
+            .convert(utf16, &StreamInfo::with_extension("txt"), &opts)
+            .unwrap();
+        assert_eq!(res.markdown, "Hi");
+    }
+
+    #[test]
+    fn rejects_unknown_charset_hint() {
+        let opts = ConversionOptions::default();
+        let info = StreamInfo {
+            extension: Some(".txt".into()),
+            charset: Some("invalid-charset-xyz".into()),
+            ..Default::default()
+        };
+        assert!(PlainTextConverter.convert(b"hello", &info, &opts).is_err());
     }
 }

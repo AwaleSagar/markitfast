@@ -15,7 +15,7 @@ pub use converter::{
     ConversionOptions, Converter, DocumentConverterResult, PRIORITY_GENERIC_FILE_FORMAT,
     PRIORITY_SPECIFIC_FILE_FORMAT, StreamInfo,
 };
-pub use detect::detect;
+pub use detect::{detect, detect_guesses};
 pub use limits::{ArchiveLimits, ConversionContext, PdfLimits, ResourceTracker, read_bounded};
 
 use std::io::Read;
@@ -180,8 +180,13 @@ impl MarkItFast {
     }
 
     /// Create a converter with every built-in format registered and custom options.
+    ///
+    /// Built-in registration order mirrors Microsoft MarkItDown `v0.1.10`
+    /// (`docs/MAPPING_PLAN.md` and `docs/COMPATIBILITY_SPEC.md`).
     pub fn with_options(options: ConversionOptions) -> Self {
         let mut md = Self::empty(options);
+        // Specific format converters (PRIORITY_SPECIFIC_FILE_FORMAT = 0.0) in exact
+        // MarkItDown v0.1.10 evaluation order:
         md.register_with_priority(
             Box::new(converters::CsvConverter),
             PRIORITY_SPECIFIC_FILE_FORMAT,
@@ -199,10 +204,47 @@ impl MarkItFast {
             PRIORITY_SPECIFIC_FILE_FORMAT,
         );
         md.register_with_priority(
+            Box::new(converters::PptxConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::XlsConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::XlsxConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::DocxConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::WikipediaConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::RssConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::JsonConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::XmlConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        // Generic fallback converters (PRIORITY_GENERIC_FILE_FORMAT = 10.0).
+        // Plain text stays strictly last.
+        md.register_with_priority(
+            Box::new(converters::HtmlConverter),
+            PRIORITY_GENERIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
             Box::new(converters::ZipConverter),
             PRIORITY_GENERIC_FILE_FORMAT,
         );
-        // Plain text goes last at generic priority: it is the fallback for text inputs.
         md.register_with_priority(
             Box::new(converters::PlainTextConverter),
             PRIORITY_GENERIC_FILE_FORMAT,
@@ -353,43 +395,57 @@ impl MarkItFast {
             });
         }
 
-        let detected = detect(bytes, info);
-        let mut first_error: Option<Error> = None;
+        let guesses = detect_guesses(bytes, info);
+        let primary_ext = guesses
+            .first()
+            .and_then(|g| g.extension.clone())
+            .unwrap_or_else(|| "unknown".into());
+        let primary_mime = guesses
+            .first()
+            .and_then(|g| g.mimetype_essence().map(str::to_string));
 
-        for entry in &self.converters {
-            ctx.check_timeout()?;
-            if entry.converter.accepts_bytes(bytes, &detected) {
-                match entry.converter.convert_with_context(bytes, &detected, ctx) {
-                    Ok(mut result) => {
-                        result.markdown = markdown::normalize_output(&result.markdown);
-                        return Ok(result);
-                    }
-                    Err(err) if err.is_terminal() => return Err(err),
-                    Err(err) => {
-                        if first_error.is_none() {
-                            first_error = Some(err);
+        for guess in guesses
+            .iter()
+            .chain(std::iter::once(&StreamInfo::default()))
+        {
+            let mut first_error: Option<Error> = None;
+
+            for entry in &self.converters {
+                ctx.check_timeout()?;
+                if entry.converter.accepts_bytes(bytes, guess) {
+                    match entry.converter.convert_with_context(bytes, guess, ctx) {
+                        Ok(mut result) => {
+                            result.markdown = markdown::normalize_output(&result.markdown);
+                            return Ok(result);
+                        }
+                        Err(err) if err.is_terminal() => return Err(err),
+                        Err(err) => {
+                            if first_error.is_none() {
+                                first_error = Some(err);
+                            }
                         }
                     }
                 }
             }
-        }
 
-        if let Some(err) = first_error {
-            return Err(err);
+            // If at least one converter accepted this guess and none succeeded,
+            // surface the conversion error instead of falling back to a conflicting guess.
+            if let Some(err) = first_error {
+                return Err(err);
+            }
         }
 
         #[cfg(not(feature = "pdf"))]
-        if detected.extension.as_deref() == Some(".pdf")
-            || detected.mimetype_essence() == Some("application/pdf")
-        {
+        if primary_ext == ".pdf" || primary_mime.as_deref() == Some("application/pdf") {
             return Err(Error::FeatureDisabled {
                 feature: "pdf",
                 format: ".pdf".into(),
             });
         }
 
-        Err(Error::UnsupportedFormat(
-            detected.extension.unwrap_or_else(|| "unknown".into()),
-        ))
+        #[cfg(feature = "pdf")]
+        let _ = primary_mime;
+
+        Err(Error::UnsupportedFormat(primary_ext))
     }
 }

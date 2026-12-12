@@ -79,6 +79,42 @@ pub fn detect(bytes: &[u8], info: &StreamInfo) -> StreamInfo {
     out
 }
 
+/// Produce an ordered list of [`StreamInfo`] guesses for `bytes` and `info`,
+/// matching MarkItDown's `_get_stream_info_guesses` pattern.
+///
+/// The first entry always honors explicit caller hints (`detect(bytes, info)`).
+/// When an explicit extension or MIME hint disagrees with what content sniffing
+/// detects from `bytes` (for example, a `.docx` renamed to `.pdf` or `.bin`),
+/// a second content-sniffed guess preserving `filename`, `local_path`, and `url`
+/// is appended so dispatch can recover when no converter accepts the first guess.
+pub fn detect_guesses(bytes: &[u8], info: &StreamInfo) -> Vec<StreamInfo> {
+    let primary = detect(bytes, info);
+    let mut guesses = vec![primary.clone()];
+
+    // Check if caller supplied an explicit extension or MIME type that might differ
+    // from the underlying bytes (e.g., mislabelled file).
+    let had_explicit_format = info.extension.is_some()
+        || info.mimetype.is_some()
+        || info.filename.is_some()
+        || info.local_path.is_some()
+        || info.url.is_some();
+
+    if had_explicit_format {
+        let mut sniffed = detect(bytes, &StreamInfo::default());
+        sniffed.filename = primary.filename.clone();
+        sniffed.local_path = primary.local_path.clone();
+        sniffed.url = primary.url.clone();
+
+        let differs = sniffed.extension.is_some()
+            && (sniffed.extension != primary.extension || sniffed.mimetype != primary.mimetype);
+        if differs {
+            guesses.push(sniffed);
+        }
+    }
+
+    guesses
+}
+
 fn normalize_hints(info: &StreamInfo) -> StreamInfo {
     let mut out = info.clone();
     out.extension = info.extension.as_deref().and_then(normalize_extension);
