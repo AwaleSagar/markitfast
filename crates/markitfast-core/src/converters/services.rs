@@ -3084,7 +3084,7 @@ fn append_collapsed_text(out: &mut String, raw: &str) {
     let mut prev_ws = out.ends_with(char::is_whitespace);
     for ch in raw.chars() {
         if ch.is_whitespace() {
-            if !prev_ws && !out.is_empty() {
+            if !prev_ws {
                 out.push(' ');
                 prev_ws = true;
             }

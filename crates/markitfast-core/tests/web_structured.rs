@@ -620,3 +620,25 @@ fn respects_input_size_and_timeout_limits() {
         .unwrap_err();
     assert!(matches!(err, Error::Timeout { .. }));
 }
+
+#[test]
+fn unhinted_japanese_csv_and_inline_whitespace() {
+    let (encoded, _, _) =
+        encoding_rs::SHIFT_JIS.encode("名前,都市,年齢\n佐藤,東京,30\n髙橋,大阪,29\n");
+    let md = MarkItFast::new();
+    for info in [StreamInfo::default(), StreamInfo::with_extension(".csv")] {
+        let result = md.convert_bytes(&encoded, &info).unwrap();
+        assert!(result.markdown.contains("| 髙橋 | 大阪 |"));
+    }
+    let info = StreamInfo {
+        url: Some("https://www.bing.com/search?q=example".into()),
+        ..StreamInfo::with_extension(".html")
+    };
+    let result = md
+        .convert_bytes(
+            b"<li class='b_algo'>One<strong> two</strong> three</li>",
+            &info,
+        )
+        .unwrap();
+    assert!(result.markdown.contains("One **two** three"));
+}

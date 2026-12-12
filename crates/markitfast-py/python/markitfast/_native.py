@@ -235,6 +235,16 @@ def convert(name: str, stream: BinaryIO, info: StreamInfo, **options: Any):
 
 def guess_stream_info(data: bytes, base_guess: StreamInfo) -> list:
     """Ordered ``StreamInfo`` guesses for ``data``, detected in Rust."""
-    return [
-        info_from_tuple(t) for t in native.guess_stream_info(data, info_tuple(base_guess))
-    ]
+    guesses = []
+    for raw in native.guess_stream_info(data, info_tuple(base_guess)):
+        info = info_from_tuple(raw)
+        updates = {}
+        if base_guess.mimetype is None:
+            if info.extension == ".ipynb":
+                updates["mimetype"] = "application/json"
+            elif info.extension == ".xml":
+                updates["mimetype"] = "text/xml"
+        if base_guess.charset is None and info.charset == "utf-8" and data.isascii():
+            updates["charset"] = "ascii"
+        guesses.append(info.copy_and_update(**updates) if updates else info)
+    return guesses

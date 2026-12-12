@@ -468,7 +468,33 @@ fn sniff_text_charset(bytes: &[u8]) -> Option<&'static str> {
     if !sample.contains(&0) && is_utf8_prefix(sample) {
         return Some("utf-8");
     }
-    None
+    japanese_sample(sample, bytes.len() > sample.len()).map(|_| "cp932")
+}
+
+// Require multiple Japanese characters in a strictly decodable text prefix.
+// A bounded probe can split the final double-byte character.
+fn japanese_sample(bytes: &[u8], truncated: bool) -> Option<String> {
+    if bytes
+        .iter()
+        .any(|&b| b < 32 && !matches!(b, b'\t' | b'\r' | b'\n'))
+    {
+        return None;
+    }
+    let decode =
+        |slice| encoding_rs::SHIFT_JIS.decode_without_bom_handling_and_without_replacement(slice);
+    let text = decode(bytes).or_else(|| {
+        let (&last, prefix) = bytes.split_last()?;
+        if truncated && matches!(last, 0x81..=0x9f | 0xe0..=0xfc) {
+            decode(prefix)
+        } else {
+            None
+        }
+    })?;
+    let mut japanese = text
+        .chars()
+        .filter(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{4e00}'..='\u{9fff}'));
+    japanese.nth(1)?;
+    Some(text.into_owned())
 }
 
 fn decode_text_sample(bytes: &[u8], charset_hint: Option<&str>) -> Option<(String, &'static str)> {
@@ -513,24 +539,14 @@ fn decode_text_sample(bytes: &[u8], charset_hint: Option<&str>) -> Option<(Strin
 
     // Validate UTF-8 on the bounded prefix (allowing a split trailing multi-byte sequence
     // only when we actually truncated `body`).
-    let text = if sample.len() == body.len() {
-        std::str::from_utf8(sample).ok()?.to_string()
-    } else {
-        match std::str::from_utf8(sample) {
-            Ok(s) => s.to_string(),
-            Err(err) => {
-                // Only accept a truncation error right at the end of `sample`.
-                if err.error_len().is_none() {
-                    let valid = sample.get(..err.valid_up_to())?;
-                    std::str::from_utf8(valid).ok()?.to_string()
-                } else {
-                    return None;
-                }
-            }
+    match std::str::from_utf8(sample) {
+        Ok(text) => Some((text.to_owned(), "utf-8")),
+        Err(err) if sample.len() < body.len() && err.error_len().is_none() => {
+            let valid = std::str::from_utf8(sample.get(..err.valid_up_to())?).ok()?;
+            Some((valid.to_owned(), "utf-8"))
         }
-    };
-
-    Some((text, "utf-8"))
+        Err(_) => japanese_sample(sample, sample.len() < body.len()).map(|s| (s, "cp932")),
+    }
 }
 
 fn is_utf8_prefix(sample: &[u8]) -> bool {
@@ -572,6 +588,26 @@ fn sniff_text_format(
         }
     }
 
+    // Be conservative with unhinted CSV. Avoid interpreting prose with a
+    // comma or a single line of text as a table.
+    let mut rows = trimmed
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .take(16);
+    let header = rows.next()?;
+    let commas = header.matches(',').count();
+    if commas >= 2 && !header.contains('"') {
+        let mut count = 0;
+        for row in rows {
+            if row.matches(',').count() != commas || row.contains('"') {
+                return Some((".txt", "text/plain", charset));
+            }
+            count += 1;
+        }
+        if count >= 2 {
+            return Some((".csv", "text/csv", charset));
+        }
+    }
     Some((".txt", "text/plain", charset))
 }
 
