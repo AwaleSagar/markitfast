@@ -247,7 +247,7 @@ fn recursive_zip_shares_cumulative_budget_and_depth() {
         ..Default::default()
     };
     let mut md = MarkItFast::with_options(opts);
-    md.register(Box::new(MiniZipConverter));
+    md.register_first_with_priority(Box::new(MiniZipConverter), PRIORITY_SPECIFIC_FILE_FORMAT);
     let res = md.convert_bytes(&outer, &StreamInfo::default()).unwrap();
     assert_eq!(res.markdown, "| k | v |\n| --- | --- |\n| 1 | 2 |\n");
 
@@ -257,7 +257,8 @@ fn recursive_zip_shares_cumulative_budget_and_depth() {
         ..Default::default()
     };
     let mut strict_md = MarkItFast::with_options(strict_opts);
-    strict_md.register(Box::new(MiniZipConverter));
+    strict_md
+        .register_first_with_priority(Box::new(MiniZipConverter), PRIORITY_SPECIFIC_FILE_FORMAT);
     let err = strict_md
         .convert_bytes(&outer, &StreamInfo::default())
         .unwrap_err();
@@ -340,7 +341,7 @@ fn archive_blocks_zip_bomb_and_deep_nesting_fixtures() {
     // Depth-18 nested ZIP fixture must trip NestingDepthExceeded at default depth 16.
     let deep = std::fs::read(format!("{root}zip/nested_deep.zip")).unwrap();
     let mut md = MarkItFast::new();
-    md.register(Box::new(MiniZipConverter));
+    md.register_first_with_priority(Box::new(MiniZipConverter), PRIORITY_SPECIFIC_FILE_FORMAT);
     let err = md.convert_bytes(&deep, &StreamInfo::default()).unwrap_err();
     assert!(
         matches!(err, Error::NestingDepthExceeded { limit: 16 }),

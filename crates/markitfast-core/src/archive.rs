@@ -82,7 +82,7 @@ impl<R: Read + Seek> BoundedZipArchive<R> {
         let mut entry = self
             .inner
             .by_index(index)
-            .map_err(|e| Error::Conversion(format!("failed to open zip entry #{index}: {e}")))?;
+            .map_err(|e| map_entry_open_error(e, &format!("failed to open zip entry #{index}")))?;
         let name = entry.name().to_string();
         let is_dir = entry.is_dir();
         if is_dir {
@@ -122,9 +122,10 @@ impl<R: Read + Seek> BoundedZipArchive<R> {
                 Ok(Some(bytes))
             }
             Err(zip::result::ZipError::FileNotFound) => Ok(None),
-            Err(e) => Err(Error::Conversion(format!(
-                "failed to open zip entry '{name}': {e}"
-            ))),
+            Err(e) => Err(map_entry_open_error(
+                e,
+                &format!("failed to open zip entry '{name}'"),
+            )),
         }
     }
 
@@ -284,6 +285,19 @@ pub fn sanitize_archive_path(raw: &str) -> Option<String> {
         return None;
     }
     Some(parts.join("/"))
+}
+
+fn map_entry_open_error(err: zip::result::ZipError, context: &str) -> Error {
+    match err {
+        zip::result::ZipError::UnsupportedArchive(msg)
+            if msg.to_ascii_lowercase().contains("compression") =>
+        {
+            Error::UnsupportedArchiveCodec {
+                method: msg.to_string(),
+            }
+        }
+        other => Error::Conversion(format!("{context}: {other}")),
+    }
 }
 
 fn normalize_lookup_path(raw: &str) -> String {
