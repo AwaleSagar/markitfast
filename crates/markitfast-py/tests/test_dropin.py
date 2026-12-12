@@ -516,3 +516,34 @@ def test_converter_interfaces_without_optional_dependencies():
     youtube = YouTubeConverter()
     assert youtube._get_video_id("https://youtu.be/abc?time=10") == "abc"
     assert youtube._get_video_id("https://example.org/watch?v=abc") is None
+
+
+def test_pdf_backend_selection_and_limits():
+    pdf = FIXTURES / "pdf" / "sample_prose.pdf"
+    rust = MarkItDown(pdf_backend="rust")
+    assert rust.convert(pdf).markdown
+    with pytest.raises(ValueError, match="pdf_backend"):
+        MarkItDown(pdf_backend="unsupported")
+    from importlib.util import find_spec
+
+    if find_spec("pdfplumber") is None:
+        with pytest.raises(markitfast.MissingDependencyException):
+            MarkItDown(pdf_backend="python")
+        assert MarkItDown().convert(pdf).markdown == rust.convert(pdf).markdown
+    else:
+        python = MarkItDown(pdf_backend="python")
+        expected = python.convert(pdf).markdown
+        assert MarkItDown().convert_stream(io.BytesIO(pdf.read_bytes())).markdown == expected
+    with pytest.raises(ResourceLimitExceeded):
+        MarkItDown(pdf_backend="rust", pdf_limits=PdfLimits(max_input_bytes=100)).convert(pdf)
+
+
+def test_deep_html_warning_does_not_leak_between_conversions():
+    md = MarkItDown()
+    deep = b"<div>" * 500 + b"content" + b"</div>" * 500
+    with pytest.warns(UserWarning, match="deeply nested"):
+        assert md.convert_stream(io.BytesIO(deep), file_extension=".html").markdown == "content"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = md.convert_stream(io.BytesIO(b"<p>Hello</p>"), file_extension=".html")
+        assert result.markdown == "Hello"

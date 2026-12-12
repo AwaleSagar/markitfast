@@ -124,6 +124,7 @@ def new_session(
         style_map=style_map if isinstance(style_map, str) else None,
         llm_prompt=llm_prompt if isinstance(llm_prompt, str) else None,
         strict=bool(options.get("strict", False)),
+        native_pdf=options.get("native_pdf", True),
     )
 
 

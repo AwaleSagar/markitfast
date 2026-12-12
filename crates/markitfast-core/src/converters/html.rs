@@ -5,6 +5,7 @@
 //! HTML rendering logic directly.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::fmt::Write as _;
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
@@ -19,6 +20,17 @@ use crate::{
     ConversionOptions, Converter, DocumentConverterResult, Error, PRIORITY_GENERIC_FILE_FORMAT,
     Result, StreamInfo,
 };
+
+thread_local! {
+    static PLAIN_TEXT_FALLBACKS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Number of HTML depth-limit fallbacks on this thread. Compare before and
+/// after a synchronous conversion to surface a warning, including nested feeds.
+#[must_use]
+pub fn plain_text_fallbacks() -> u64 {
+    PLAIN_TEXT_FALLBACKS.get()
+}
 
 /// Maximum HTML DOM nesting depth before triggering the depth-limit fallback (or error
 /// when [`ConversionOptions::strict`] is enabled).
@@ -149,6 +161,7 @@ pub(crate) fn convert_element_ref(
                     limit: MAX_HTML_DOM_DEPTH_U32,
                 })
             } else {
+                PLAIN_TEXT_FALLBACKS.set(plain_text_fallbacks().wrapping_add(1));
                 let fallback = extract_plain_text_iterative(element);
                 Ok(normalize_output(fallback.trim()))
             }
@@ -223,7 +236,8 @@ impl HtmlWalker<'_> {
             let ignorable = !state.in_pre
                 && is_ignorable_whitespace(prev_kind, kind, || {
                     child.next_sibling().map(|next| classify_node(next.value()))
-                });
+                })
+                && parent.value().name() != "u";
             prev_kind = Some(kind);
             if ignorable {
                 continue;
@@ -1515,6 +1529,10 @@ mod tests {
     #[test]
     fn preserves_underline_and_strikethrough_edge_cases() {
         let opts = ConversionOptions::default();
+        assert_eq!(
+            convert_html_fragment("<p>First<u>\t</u>Last</p>", &opts).unwrap(),
+            "First Last"
+        );
         assert_eq!(
             convert_html_fragment("<p>First<u></u>Last</p>", &opts).unwrap(),
             "FirstLast"

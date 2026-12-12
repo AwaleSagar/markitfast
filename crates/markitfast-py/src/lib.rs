@@ -17,6 +17,7 @@ use std::fs::File;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use markitfast_core::converters::html::plain_text_fallbacks;
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
@@ -94,7 +95,17 @@ fn native_err(e: &Error) -> PyErr {
     NativeError::new_err((error_kind(e), e.to_string()))
 }
 
-fn wrap(r: markitfast_core::Result<DocumentConverterResult>) -> PyResult<ResultTuple> {
+fn wrap(
+    py: Python<'_>,
+    before: u64,
+    r: markitfast_core::Result<DocumentConverterResult>,
+) -> PyResult<ResultTuple> {
+    if r.is_ok() && plain_text_fallbacks() != before {
+        py.import("warnings")?.call_method1(
+            "warn",
+            ("HTML is too deeply nested for Markdown rendering. Falling back to plain text.",),
+        )?;
+    }
     r.map(|r| (r.markdown, r.title)).map_err(|e| native_err(&e))
 }
 
@@ -138,17 +149,19 @@ fn builtins() -> &'static HashMap<&'static str, Box<dyn Converter>> {
 /// speech transcription to the native metadata.
 /// ZIP members are converted by the Python `ZipConverter` through the owning
 /// `MarkItDown`, so registered converters also apply inside archives.
-fn dispatcher(options: ConversionOptions) -> MarkItFast {
+fn dispatcher(options: ConversionOptions, native_pdf: bool) -> MarkItFast {
     use markitfast_core::converters::{JsonConverter, PdfConverter, XmlConverter};
     use markitfast_core::{
         PRIORITY_GENERIC_FILE_FORMAT as GENERIC, PRIORITY_SPECIFIC_FILE_FORMAT as SPECIFIC,
     };
     let mut md = MarkItFast::empty(options);
+    md.register_with_priority(Box::new(CsvConverter), SPECIFIC);
+    md.register_with_priority(Box::new(EpubConverter), SPECIFIC);
+    md.register_with_priority(Box::new(OutlookMsgConverter), SPECIFIC);
+    if native_pdf {
+        md.register_with_priority(Box::new(PdfConverter::new()), SPECIFIC);
+    }
     let specific: Vec<Box<dyn Converter>> = vec![
-        Box::new(CsvConverter),
-        Box::new(EpubConverter),
-        Box::new(OutlookMsgConverter),
-        Box::new(PdfConverter::new()),
         Box::new(IpynbConverter),
         Box::new(PptxConverter),
         Box::new(XlsConverter),
@@ -218,7 +231,7 @@ impl Session {
     #[new]
     #[pyo3(signature = (archive=None, pdf=None, keep_data_uris=false, style_map=None,
                         llm_prompt=None, language=None, timeout=None, max_input_bytes=None,
-                        strict=false, archive_used=None))]
+                        strict=false, archive_used=None, native_pdf=true))]
     #[expect(clippy::too_many_arguments, reason = "mirrors the Python keyword set")]
     fn new(
         archive: Option<(u64, u64, u64, u32, f64, u64)>,
@@ -231,6 +244,7 @@ impl Session {
         max_input_bytes: Option<u64>,
         strict: bool,
         archive_used: Option<(usize, usize, u32)>,
+        native_pdf: bool,
     ) -> PyResult<Self> {
         let mut options = ConversionOptions::default();
         if let Some((member, total, entries, depth, ratio, grace)) = archive {
@@ -278,7 +292,7 @@ impl Session {
             options = options.with_timeout(timeout);
         }
         let tracker = ResourceTracker::from_options(&options);
-        let dispatcher = dispatcher(options.clone());
+        let dispatcher = dispatcher(options.clone(), native_pdf);
         Ok(Self {
             options,
             tracker,
@@ -314,6 +328,7 @@ impl Session {
     ) -> PyResult<ResultTuple> {
         let converter = lookup(name)?;
         let info = info_from(info);
+        let before = plain_text_fallbacks();
         let result = with_bytes(py, data, |bytes| {
             let ctx = ConversionContext::new(&self.options, &self.tracker, Some(&self.dispatcher));
             ctx.check_timeout()?;
@@ -324,7 +339,7 @@ impl Session {
                     r
                 })
         })?;
-        wrap(result)
+        wrap(py, before, result)
     }
 
     /// Dispatch `data` through the complete built-in registry.
@@ -335,16 +350,18 @@ impl Session {
         info: InfoTuple,
     ) -> PyResult<ResultTuple> {
         let info = info_from(info);
+        let before = plain_text_fallbacks();
         let result = with_bytes(py, data, |bytes| {
             let ctx = ConversionContext::new(&self.options, &self.tracker, Some(&self.dispatcher));
             self.dispatcher.convert_bytes_in_context(bytes, &info, &ctx)
         })?;
-        wrap(result)
+        wrap(py, before, result)
     }
 
     /// Read `path` (bounded) and dispatch it through the built-in registry.
     fn convert_path(&self, py: Python<'_>, path: &str, info: InfoTuple) -> PyResult<ResultTuple> {
         let info = info_from(info);
+        let before = plain_text_fallbacks();
         let result = py.detach(|| {
             let file = File::open(path)?;
             let limit = self.options.max_input_bytes;
@@ -359,7 +376,7 @@ impl Session {
             self.dispatcher
                 .convert_bytes_in_context(&bytes, &info, &ctx)
         });
-        wrap(result)
+        wrap(py, before, result)
     }
 }
 

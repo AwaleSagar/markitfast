@@ -24,6 +24,7 @@ from . import _http, _native
 from ._archive import ArchiveLimits, archive_context
 from ._base_converter import DocumentConverter, DocumentConverterResult
 from ._exceptions import (
+    MissingDependencyException,
     FailedConversionAttempt,
     FileConversionException,
     ResourceLimitExceeded,
@@ -32,6 +33,7 @@ from ._exceptions import (
 from ._pdf_limits import PdfInputGuard, PdfLimits, pdf_context
 from ._stream_info import StreamInfo
 from ._uri_utils import file_uri_to_path, iter_data_uri
+from .converters._native_converter import available
 from .converters import (
     AudioConverter,
     BingSerpConverter,
@@ -179,6 +181,7 @@ class MarkItDown:
         pdf_limits: Optional[PdfLimits] = None,
         **kwargs,
     ):
+        self._native_pdf = True
         self._builtins_enabled = False
         self._plugins_enabled = False
         if archive_limits is not None and not isinstance(archive_limits, ArchiveLimits):
@@ -282,7 +285,15 @@ class MarkItDown:
             self.register_converter(AudioConverter())
             self.register_converter(ImageConverter())
             self.register_converter(IpynbConverter.builtin())
-            self.register_converter(PdfConverter.builtin())
+            # A minimal wheel uses Rust. The optional PDF extra supplies the
+            # Python layout and page lifecycle expected by MarkItDown plugins.
+            backend = kwargs.get("pdf_backend", "auto")
+            if backend not in ("auto", "rust", "python"):
+                raise ValueError("pdf_backend must be auto, rust or python")
+            self._native_pdf = backend == "rust" or not available("pdfplumber", "pdfminer")
+            if backend == "python" and self._native_pdf:
+                raise MissingDependencyException("Install markitfast[pdf] for the Python PDF backend")
+            self.register_converter(PdfConverter.builtin() if self._native_pdf else PdfConverter())
             self.register_converter(OutlookMsgConverter.builtin())
             self.register_converter(EpubConverter())
             self.register_converter(CsvConverter())
@@ -693,9 +704,7 @@ class MarkItDown:
             return False
         if kwargs.get("style_map", self._style_map):
             return False
-        return not any(
-            key in kwargs for key in ("llm_client", "llm_model", "exiftool_path")
-        )
+        return _NATIVE_KWARGS.issuperset(kwargs)
 
     def _session_options(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
         limits = kwargs.get("archive_limits")
@@ -706,6 +715,7 @@ class MarkItDown:
             "pdf_limits": self._pdf_limits_for(kwargs),
             "keep_data_uris": kwargs.get("keep_data_uris", False),
             "strict": kwargs.get("strict", False),
+            "native_pdf": self._native_pdf,
         }
         for key, default in (
             ("style_map", self._style_map),
@@ -727,6 +737,12 @@ class MarkItDown:
         Failures other than resource-limit violations are retried on the Python
         path, which reports them as upstream does (attempts, converter identity).
         """
+        # Avoid a redundant full read for inputs owned by optional adapters.
+        if not self._native_pdf and ((base_guess.extension or "").lower() == ".pdf"
+                                     or base_guess.mimetype == "application/pdf"):
+            return None
+        if base_guess.url and YouTubeConverter()._get_video_id(base_guess.url):
+            return None
         try:
             with _native.conversion_session(**self._session_options(kwargs)) as session:
                 if path is not None:
