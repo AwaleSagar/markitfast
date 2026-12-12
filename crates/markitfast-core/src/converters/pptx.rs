@@ -42,10 +42,10 @@ impl Converter for PptxConverter {
         {
             return true;
         }
-        if let Some(mime) = info.mimetype_essence() {
-            if mime.to_ascii_lowercase().starts_with(PPTX_MIME_PREFIX) {
-                return true;
-            }
+        if let Some(mime) = info.mimetype_essence()
+            && mime.to_ascii_lowercase().starts_with(PPTX_MIME_PREFIX)
+        {
+            return true;
         }
         false
     }
@@ -146,19 +146,16 @@ impl Converter for PptxConverter {
             if let Some(notes_rel) = slide_rels
                 .values()
                 .find(|r| r.rel_type.ends_with("/notesSlide"))
+                && let Some(notes_path) = resolve_ooxml_target(&slide_path, &notes_rel.target)
+                && let Some(notes_bytes) =
+                    archive.read_entry_by_name_case_insensitive(&notes_path, &child_ctx)?
             {
-                if let Some(notes_path) = resolve_ooxml_target(&slide_path, &notes_rel.target) {
-                    if let Some(notes_bytes) =
-                        archive.read_entry_by_name_case_insensitive(&notes_path, &child_ctx)?
-                    {
-                        let notes_text = parse_notes_slide_text(&notes_bytes)?;
-                        let trimmed = notes_text.trim();
-                        if !trimmed.is_empty() {
-                            out.push_str("\n\n### Notes:\n");
-                            out.push_str(trimmed);
-                            out.push('\n');
-                        }
-                    }
+                let notes_text = parse_notes_slide_text(&notes_bytes)?;
+                let trimmed = notes_text.trim();
+                if !trimmed.is_empty() {
+                    out.push_str("\n\n### Notes:\n");
+                    out.push_str(trimmed);
+                    out.push('\n');
                 }
             }
         }
@@ -348,21 +345,15 @@ fn build_picture_src(
     archive: &mut BoundedZipArchive<Cursor<&[u8]>>,
     ctx: &ConversionContext<'_>,
 ) -> Result<String> {
-    if ctx.options().keep_data_uris {
-        if let Some(rid) = embed_rid {
-            if let Some(rel) = slide_rels.get(rid) {
-                if !rel.is_external {
-                    if let Some(img_path) = resolve_ooxml_target(slide_path, &rel.target) {
-                        if let Some(img_bytes) =
-                            archive.read_entry_by_name_case_insensitive(&img_path, ctx)?
-                        {
-                            let mime = content_types.mime_for_path(&img_path);
-                            return Ok(markdown::format_data_uri(&mime, &img_bytes, true));
-                        }
-                    }
-                }
-            }
-        }
+    if ctx.options().keep_data_uris
+        && let Some(rid) = embed_rid
+        && let Some(rel) = slide_rels.get(rid)
+        && !rel.is_external
+        && let Some(img_path) = resolve_ooxml_target(slide_path, &rel.target)
+        && let Some(img_bytes) = archive.read_entry_by_name_case_insensitive(&img_path, ctx)?
+    {
+        let mime = content_types.mime_for_path(&img_path);
+        return Ok(markdown::format_data_uri(&mime, &img_bytes, true));
     }
     let sanitized: String = shape_name
         .chars()
@@ -456,10 +447,9 @@ fn resolve_root_presentation_path(
         if let Some(rel) = rels
             .values()
             .find(|r| !r.is_external && r.rel_type.ends_with("/officeDocument"))
+            && let Some(clean) = sanitize_archive_path(&rel.target)
         {
-            if let Some(clean) = sanitize_archive_path(&rel.target) {
-                return Ok(clean);
-            }
+            return Ok(clean);
         }
     }
     Ok("ppt/presentation.xml".into())
@@ -581,17 +571,19 @@ fn parse_presentation_slide_rids(bytes: &[u8]) -> Result<Vec<String>> {
                 let local = e.local_name();
                 if local.as_ref() == b"sldIdLst" {
                     in_sld_id_lst = true;
-                } else if in_sld_id_lst && local.as_ref() == b"sldId" {
-                    if let Some(rid) = attr_rel_id(e) {
-                        rids.push(rid);
-                    }
+                } else if in_sld_id_lst
+                    && local.as_ref() == b"sldId"
+                    && let Some(rid) = attr_rel_id(e)
+                {
+                    rids.push(rid);
                 }
             }
             Ok(Event::Empty(ref e)) => {
-                if in_sld_id_lst && e.local_name().as_ref() == b"sldId" {
-                    if let Some(rid) = attr_rel_id(e) {
-                        rids.push(rid);
-                    }
+                if in_sld_id_lst
+                    && e.local_name().as_ref() == b"sldId"
+                    && let Some(rid) = attr_rel_id(e)
+                {
+                    rids.push(rid);
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -1254,15 +1246,14 @@ fn parse_notes_slide_text(bytes: &[u8]) -> Result<String> {
         buf.clear();
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => {
-                if e.local_name().as_ref() == b"sp" {
-                    if let Some(body) = read_notes_sp_body(&mut reader)? {
-                        if !body.trim().is_empty() {
-                            if !out.is_empty() {
-                                out.push('\n');
-                            }
-                            out.push_str(&body);
-                        }
+                if e.local_name().as_ref() == b"sp"
+                    && let Some(body) = read_notes_sp_body(&mut reader)?
+                    && !body.trim().is_empty()
+                {
+                    if !out.is_empty() {
+                        out.push('\n');
                     }
+                    out.push_str(&body);
                 }
             }
             Ok(Event::Eof) => break,
@@ -1582,14 +1573,14 @@ fn read_chart_points(
 /// Format chart series numeric values matching python-pptx / MarkItDown (`120` -> `120.0`).
 fn format_chart_number(raw: &str) -> String {
     let trimmed = raw.trim();
-    if let Ok(v) = trimmed.parse::<f64>() {
-        if v.is_finite() {
-            let clean = if v == 0.0 { 0.0 } else { v };
-            if clean.fract() == 0.0 && clean.abs() < 9_007_199_254_740_992.0 {
-                return format!("{clean:.1}");
-            }
-            return clean.to_string();
+    if let Ok(v) = trimmed.parse::<f64>()
+        && v.is_finite()
+    {
+        let clean = if v == 0.0 { 0.0 } else { v };
+        if clean.fract() == 0.0 && clean.abs() < 9_007_199_254_740_992.0 {
+            return format!("{clean:.1}");
         }
+        return clean.to_string();
     }
     trimmed.to_string()
 }

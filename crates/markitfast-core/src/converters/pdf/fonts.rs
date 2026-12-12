@@ -231,10 +231,9 @@ impl PdfFont {
                     .ok()
                     .and_then(|o| resolve_obj(doc, o))
                     .and_then(obj_as_f64)
+                    && dw > 0.0
                 {
-                    if dw > 0.0 {
-                        default_width = dw;
-                    }
+                    default_width = dw;
                 }
                 if let Some(w_arr) = cid_dict
                     .get(b"W")
@@ -280,10 +279,10 @@ impl PdfFont {
                     if code >= 256 {
                         break;
                     }
-                    if let Some(w) = resolve_obj(doc, item).and_then(obj_as_f64) {
-                        if let Some(slot) = simple_widths.get_mut(code) {
-                            *slot = Some(w * type3_scale);
-                        }
+                    if let Some(w) = resolve_obj(doc, item).and_then(obj_as_f64)
+                        && let Some(slot) = simple_widths.get_mut(code)
+                    {
+                        *slot = Some(w * type3_scale);
                     }
                 }
             }
@@ -437,21 +436,20 @@ impl PdfFont {
     }
 
     fn width_for_single_byte(&self, byte: u8, decoded: &str) -> f64 {
-        if let Some(Some(w)) = self.simple_widths.get(usize::from(byte)) {
-            if *w >= 0.0 {
-                return *w;
-            }
+        if let Some(Some(w)) = self.simple_widths.get(usize::from(byte))
+            && *w >= 0.0
+        {
+            return *w;
         }
         fallback_ascii_width(self.fallback_family, decoded, self.default_width)
     }
 
     fn width_for_cid(&self, code: u32, decoded: &str) -> f64 {
-        if let Ok(cid) = u16::try_from(code) {
-            if let Some(&w) = self.cid_widths.get(&cid) {
-                if w >= 0.0 {
-                    return w;
-                }
-            }
+        if let Ok(cid) = u16::try_from(code)
+            && let Some(&w) = self.cid_widths.get(&cid)
+            && w >= 0.0
+        {
+            return w;
         }
         fallback_ascii_width(self.fallback_family, decoded, self.default_width)
     }
@@ -606,10 +604,10 @@ impl ToUnicodeMap {
                                     let mut cur_dst = dst_start.clone();
                                     for code in lo..=hi {
                                         let decoded = decode_utf16be(&cur_dst);
-                                        if !decoded.is_empty() {
-                                            if let Some(map) = cmap.maps.get_mut(byte_len - 1) {
-                                                map.insert(code, decoded);
-                                            }
+                                        if !decoded.is_empty()
+                                            && let Some(map) = cmap.maps.get_mut(byte_len - 1)
+                                        {
+                                            map.insert(code, decoded);
                                         }
                                         increment_be_bytes(&mut cur_dst);
                                     }
@@ -628,18 +626,15 @@ impl ToUnicodeMap {
                                         Some(CMapToken::Hex(dst)) => {
                                             if (1..=4).contains(&byte_len)
                                                 && offset < MAX_BFRANGE_SPAN
+                                                && let Some(code) = lo.checked_add(offset)
+                                                && code <= hi
                                             {
-                                                if let Some(code) = lo.checked_add(offset) {
-                                                    if code <= hi {
-                                                        let decoded = decode_utf16be(dst);
-                                                        if !decoded.is_empty() {
-                                                            if let Some(map) =
-                                                                cmap.maps.get_mut(byte_len - 1)
-                                                            {
-                                                                map.insert(code, decoded);
-                                                            }
-                                                        }
-                                                    }
+                                                let decoded = decode_utf16be(dst);
+                                                if !decoded.is_empty()
+                                                    && let Some(map) =
+                                                        cmap.maps.get_mut(byte_len - 1)
+                                                {
+                                                    map.insert(code, decoded);
                                                 }
                                             }
                                             offset = offset.saturating_add(1);
@@ -680,10 +675,10 @@ impl ToUnicodeMap {
         }
         let code = bytes_to_u32(src);
         let decoded = decode_utf16be(dst);
-        if !decoded.is_empty() {
-            if let Some(map) = self.maps.get_mut(byte_len - 1) {
-                map.insert(code, decoded);
-            }
+        if !decoded.is_empty()
+            && let Some(map) = self.maps.get_mut(byte_len - 1)
+        {
+            map.insert(code, decoded);
         }
     }
 
@@ -697,16 +692,16 @@ impl ToUnicodeMap {
         // First check explicit codespacerange declarations.
         if !self.codespaces.is_empty() {
             for cs in &self.codespaces {
-                if pos + cs.byte_len <= bytes.len() {
-                    if let Some(slice) = bytes.get(pos..pos + cs.byte_len) {
-                        let code = bytes_to_u32(slice);
-                        if code >= cs.lo && code <= cs.hi {
-                            if let Some(mapped) =
-                                self.maps.get(cs.byte_len - 1).and_then(|m| m.get(&code))
-                            {
-                                return Some((code, cs.byte_len, mapped.as_str()));
-                            }
-                        }
+                if pos + cs.byte_len <= bytes.len()
+                    && let Some(slice) = bytes.get(pos..pos + cs.byte_len)
+                {
+                    let code = bytes_to_u32(slice);
+                    if code >= cs.lo
+                        && code <= cs.hi
+                        && let Some(mapped) =
+                            self.maps.get(cs.byte_len - 1).and_then(|m| m.get(&code))
+                    {
+                        return Some((code, cs.byte_len, mapped.as_str()));
                     }
                 }
             }
@@ -715,23 +710,23 @@ impl ToUnicodeMap {
         // Fallback: try active code lengths (prefer 2-byte first for composite fonts).
         if prefer_two_byte {
             for &len in self.active_lengths.iter().rev() {
-                if pos + len <= bytes.len() {
-                    if let Some(slice) = bytes.get(pos..pos + len) {
-                        let code = bytes_to_u32(slice);
-                        if let Some(mapped) = self.maps.get(len - 1).and_then(|m| m.get(&code)) {
-                            return Some((code, len, mapped.as_str()));
-                        }
+                if pos + len <= bytes.len()
+                    && let Some(slice) = bytes.get(pos..pos + len)
+                {
+                    let code = bytes_to_u32(slice);
+                    if let Some(mapped) = self.maps.get(len - 1).and_then(|m| m.get(&code)) {
+                        return Some((code, len, mapped.as_str()));
                     }
                 }
             }
         } else {
             for &len in &self.active_lengths {
-                if pos + len <= bytes.len() {
-                    if let Some(slice) = bytes.get(pos..pos + len) {
-                        let code = bytes_to_u32(slice);
-                        if let Some(mapped) = self.maps.get(len - 1).and_then(|m| m.get(&code)) {
-                            return Some((code, len, mapped.as_str()));
-                        }
+                if pos + len <= bytes.len()
+                    && let Some(slice) = bytes.get(pos..pos + len)
+                {
+                    let code = bytes_to_u32(slice);
+                    if let Some(mapped) = self.maps.get(len - 1).and_then(|m| m.get(&code)) {
+                        return Some((code, len, mapped.as_str()));
                     }
                 }
             }
@@ -840,10 +835,10 @@ fn tokenize_cmap(data: &[u8]) -> Vec<CMapToken> {
             }
             i += 1;
         }
-        if let Some(slice) = data.get(start..i) {
-            if !slice.is_empty() {
-                tokens.push(CMapToken::Word(String::from_utf8_lossy(slice).into_owned()));
-            }
+        if let Some(slice) = data.get(start..i)
+            && !slice.is_empty()
+        {
+            tokens.push(CMapToken::Word(String::from_utf8_lossy(slice).into_owned()));
         }
     }
 
@@ -980,12 +975,10 @@ fn build_single_byte_encoding(
     if !base_lower.contains("symbol")
         && !base_lower.contains("cmmi")
         && !base_lower.contains("cmsy")
+        && let Some(slot) = table.get_mut(0x20)
+        && slot.is_none()
     {
-        if let Some(slot) = table.get_mut(0x20) {
-            if slot.is_none() {
-                *slot = Some(" ".to_string());
-            }
-        }
+        *slot = Some(" ".to_string());
     }
 
     table
@@ -1316,11 +1309,11 @@ fn parse_type1_fontfile_encoding(
         let Some(glyph_name) = glyph_tok.strip_prefix('/') else {
             continue;
         };
-        if let Some(mapped) = glyph_name_to_unicode(glyph_name) {
-            if let Some(slot) = table.get_mut(code) {
-                *slot = Some(mapped);
-                found += 1;
-            }
+        if let Some(mapped) = glyph_name_to_unicode(glyph_name)
+            && let Some(slot) = table.get_mut(code)
+        {
+            *slot = Some(mapped);
+            found += 1;
         }
     }
 
@@ -1358,43 +1351,43 @@ pub(crate) fn glyph_name_to_unicode(name: &str) -> Option<String> {
     }
 
     // Strip glyph variant suffix after `.` (e.g. `one.oldstyle`, `A.sc`, `f.alt`).
-    if let Some((base, _)) = name.split_once('.') {
-        if !base.is_empty() {
-            if let Some(resolved) = glyph_name_to_unicode(base) {
-                return Some(resolved);
-            }
-        }
+    if let Some((base, _)) = name.split_once('.')
+        && !base.is_empty()
+        && let Some(resolved) = glyph_name_to_unicode(base)
+    {
+        return Some(resolved);
     }
 
     // Dynamic `uniXXXX` / `uniXXXXYYYY` glyph names (AGL specification).
-    if let Some(hex) = name.strip_prefix("uni") {
-        if hex.len() >= 4 && hex.len() % 4 == 0 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            let mut units = Vec::with_capacity(hex.len() / 4);
-            let mut pos = 0usize;
-            while pos + 4 <= hex.len() {
-                if let Some(chunk) = hex.get(pos..pos + 4) {
-                    if let Ok(u) = u16::from_str_radix(chunk, 16) {
-                        units.push(u);
-                    }
-                }
-                pos += 4;
+    if let Some(hex) = name.strip_prefix("uni")
+        && hex.len() >= 4
+        && hex.len() % 4 == 0
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        let mut units = Vec::with_capacity(hex.len() / 4);
+        let mut pos = 0usize;
+        while pos + 4 <= hex.len() {
+            if let Some(chunk) = hex.get(pos..pos + 4)
+                && let Ok(u) = u16::from_str_radix(chunk, 16)
+            {
+                units.push(u);
             }
-            let decoded: String = char::decode_utf16(units).filter_map(Result::ok).collect();
-            if !decoded.is_empty() {
-                return Some(decoded);
-            }
+            pos += 4;
+        }
+        let decoded: String = char::decode_utf16(units).filter_map(Result::ok).collect();
+        if !decoded.is_empty() {
+            return Some(decoded);
         }
     }
 
     // Dynamic `uXXXX` / `uXXXXX` glyph names.
-    if let Some(hex) = name.strip_prefix('u') {
-        if (4..=6).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            if let Ok(cp) = u32::from_str_radix(hex, 16) {
-                if let Some(ch) = char::from_u32(cp) {
-                    return Some(ch.to_string());
-                }
-            }
-        }
+    if let Some(hex) = name.strip_prefix('u')
+        && (4..=6).contains(&hex.len())
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+        && let Ok(cp) = u32::from_str_radix(hex, 16)
+        && let Some(ch) = char::from_u32(cp)
+    {
+        return Some(ch.to_string());
     }
 
     // Underscore-joined ligature glyph names (e.g. `f_i`, `f_f_l`, `T_h`).
@@ -1813,12 +1806,11 @@ fn parse_cid_widths(doc: &Document, w_arr: &[Object], out: &mut HashMap<u16, f64
         match second {
             Object::Array(widths) => {
                 for (offset, item) in widths.iter().enumerate() {
-                    if let Ok(off_u16) = u16::try_from(offset) {
-                        if let Some(cid) = first.checked_add(off_u16) {
-                            if let Some(w) = resolve_obj(doc, item).and_then(obj_as_f64) {
-                                out.insert(cid, w);
-                            }
-                        }
+                    if let Ok(off_u16) = u16::try_from(offset)
+                        && let Some(cid) = first.checked_add(off_u16)
+                        && let Some(w) = resolve_obj(doc, item).and_then(obj_as_f64)
+                    {
+                        out.insert(cid, w);
                     }
                 }
                 i += 2;
@@ -1830,11 +1822,11 @@ fn parse_cid_widths(doc: &Document, w_arr: &[Object], out: &mut HashMap<u16, f64
                         .get(i + 2)
                         .and_then(|o| resolve_obj(doc, o))
                         .and_then(obj_as_f64),
-                ) {
-                    if first <= last && u32::from(last - first) < MAX_BFRANGE_SPAN {
-                        for cid in first..=last {
-                            out.insert(cid, w);
-                        }
+                ) && first <= last
+                    && u32::from(last - first) < MAX_BFRANGE_SPAN
+                {
+                    for cid in first..=last {
+                        out.insert(cid, w);
                     }
                 }
                 i += 3;

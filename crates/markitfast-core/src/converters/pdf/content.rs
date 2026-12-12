@@ -442,7 +442,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                         operands.clear();
                     } else {
                         self.op_count += 1;
-                        if self.op_count % TIMEOUT_CHECK_INTERVAL == 0 {
+                        if self.op_count.is_multiple_of(TIMEOUT_CHECK_INTERVAL) {
                             self.budget.ctx.check_timeout()?;
                         }
                         self.execute_operator(
@@ -547,14 +547,14 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                 self.in_text = false;
             }
             b"Tf" => {
-                if operands.len() >= 2 {
-                    if let (Some(Operand::Name(name)), Some(size)) = (
+                if operands.len() >= 2
+                    && let (Some(Operand::Name(name)), Some(size)) = (
                         operands.get(operands.len() - 2),
                         operands.last().and_then(Operand::as_f64),
-                    ) {
-                        self.gstate.font_name = Some(name.clone());
-                        self.gstate.font_size = size;
-                    }
+                    )
+                {
+                    self.gstate.font_name = Some(name.clone());
+                    self.gstate.font_size = size;
                 }
             }
             b"Tc" => {
@@ -628,19 +628,19 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                 }
             }
             b"\"" => {
-                if operands.len() >= 3 {
-                    if let (Some(aw), Some(ac), Some(Operand::Str(bytes))) = (
+                if operands.len() >= 3
+                    && let (Some(aw), Some(ac), Some(Operand::Str(bytes))) = (
                         operands.get(operands.len() - 3).and_then(Operand::as_f64),
                         operands.get(operands.len() - 2).and_then(Operand::as_f64),
                         operands.last(),
-                    ) {
-                        self.gstate.word_space = aw;
-                        self.gstate.char_space = ac;
-                        self.tlm = Matrix::translate(0.0, -self.gstate.leading).mul(self.tlm);
-                        self.tm = self.tlm;
-                        let font = self.active_font(font_scope, default_font);
-                        self.emit_text_bytes(bytes, font)?;
-                    }
+                    )
+                {
+                    self.gstate.word_space = aw;
+                    self.gstate.char_space = ac;
+                    self.tlm = Matrix::translate(0.0, -self.gstate.leading).mul(self.tlm);
+                    self.tm = self.tlm;
+                    let font = self.active_font(font_scope, default_font);
+                    self.emit_text_bytes(bytes, font)?;
                 }
             }
 
@@ -979,10 +979,10 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                 limit: self.budget.max_xobject_depth,
             });
         }
-        if let Some(id) = obj_id {
-            if !self.visited_xobjects.insert(id) {
-                return Ok(());
-            }
+        if let Some(id) = obj_id
+            && !self.visited_xobjects.insert(id)
+        {
+            return Ok(());
         }
 
         let form_bytes = decompress_stream_bounded(self.doc, stream, self.budget)?;
@@ -997,10 +997,9 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
             .ok()
             .and_then(|o| resolve_obj(self.doc, o))
             .and_then(|o| o.as_array().ok())
+            && let Some(form_mat) = pdf_array_to_matrix(self.doc, mat_arr)
         {
-            if let Some(form_mat) = pdf_array_to_matrix(self.doc, mat_arr) {
-                self.gstate.ctm = form_mat.mul(self.gstate.ctm);
-            }
+            self.gstate.ctm = form_mat.mul(self.gstate.ctm);
         }
 
         let mut child_chain: Vec<&'doc Dictionary> = Vec::with_capacity(resources_chain.len() + 1);
@@ -1060,10 +1059,8 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
     }
 
     fn flush_path(&mut self, stroke: bool, fill: bool, close: bool) {
-        if close {
-            if let (Some((cx, cy)), Some((sx, sy))) = (self.cur_pt, self.subpath_start) {
-                self.path_segs.push(PathSeg::Line(cx, cy, sx, sy));
-            }
+        if close && let (Some((cx, cy)), Some((sx, sy))) = (self.cur_pt, self.subpath_start) {
+            self.path_segs.push(PathSeg::Line(cx, cy, sx, sy));
         }
 
         let allow_stroke = stroke && !self.gstate.stroke_white;
@@ -1340,10 +1337,10 @@ fn decode_ascii_hex(input: &[u8], limit: usize) -> Result<Vec<u8>> {
             high = Some(val);
         }
     }
-    if let Some(hi) = high {
-        if out.len() < limit {
-            out.push(hi << 4);
-        }
+    if let Some(hi) = high
+        && out.len() < limit
+    {
+        out.push(hi << 4);
     }
     Ok(out)
 }
@@ -1636,12 +1633,12 @@ fn read_literal_string(data: &[u8], pos: &mut usize) -> Vec<u8> {
                     b'0'..=b'7' => {
                         let mut val = u16::from(esc - b'0');
                         for _ in 0..2 {
-                            if let Some(&oct) = data.get(*pos) {
-                                if (b'0'..=b'7').contains(&oct) {
-                                    val = val * 8 + u16::from(oct - b'0');
-                                    *pos += 1;
-                                    continue;
-                                }
+                            if let Some(&oct) = data.get(*pos)
+                                && (b'0'..=b'7').contains(&oct)
+                            {
+                                val = val * 8 + u16::from(oct - b'0');
+                                *pos += 1;
+                                continue;
                             }
                             break;
                         }
@@ -1697,14 +1694,13 @@ fn read_name(data: &[u8], pos: &mut usize) -> Vec<u8> {
         if is_pdf_ws(b) || is_pdf_delim(b) {
             break;
         }
-        if b == b'#' {
-            if let (Some(&h1), Some(&h2)) = (data.get(*pos + 1), data.get(*pos + 2)) {
-                if let (Some(n1), Some(n2)) = (hex_nibble(h1), hex_nibble(h2)) {
-                    out.push((n1 << 4) | n2);
-                    *pos += 3;
-                    continue;
-                }
-            }
+        if b == b'#'
+            && let (Some(&h1), Some(&h2)) = (data.get(*pos + 1), data.get(*pos + 2))
+            && let (Some(n1), Some(n2)) = (hex_nibble(h1), hex_nibble(h2))
+        {
+            out.push((n1 << 4) | n2);
+            *pos += 3;
+            continue;
         }
         out.push(b);
         *pos += 1;
@@ -1744,10 +1740,11 @@ fn read_number(data: &[u8], pos: &mut usize) -> Option<f64> {
         return None;
     }
     // Ensure token ends at whitespace or delimiter.
-    if let Some(&next) = data.get(i) {
-        if !is_pdf_ws(next) && !is_pdf_delim(next) {
-            return None;
-        }
+    if let Some(&next) = data.get(i)
+        && !is_pdf_ws(next)
+        && !is_pdf_delim(next)
+    {
+        return None;
     }
     let slice = data.get(start..i)?;
     let s = std::str::from_utf8(slice).ok()?;

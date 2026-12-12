@@ -459,10 +459,10 @@ impl MarkItFast {
         if let Some(result) = try_guess(&primary)? {
             return Ok(result);
         }
-        if let Some(fallback) = detect::fallback_guess(bytes, info, &primary) {
-            if let Some(result) = try_guess(&fallback)? {
-                return Ok(result);
-            }
+        if let Some(fallback) = detect::fallback_guess(bytes, info, &primary)
+            && let Some(result) = try_guess(&fallback)?
+        {
+            return Ok(result);
         }
         if let Some(result) = try_guess(&StreamInfo::default())? {
             return Ok(result);

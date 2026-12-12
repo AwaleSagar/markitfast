@@ -551,12 +551,11 @@ fn find_prose_vertical_gutter(lines: &[VisualLine], geom: PageGeometry) -> Optio
             .count();
 
         // Allow at most 1 stray segment crossing the gutter (e.g. a lone equation or caption).
-        if crossing <= 1 {
-            if let Some(score) = evaluate_prose_gutter(lines, x) {
-                if best_gutter.is_none_or(|(best_s, _)| score > best_s) {
-                    best_gutter = Some((score, x));
-                }
-            }
+        if crossing <= 1
+            && let Some(score) = evaluate_prose_gutter(lines, x)
+            && best_gutter.is_none_or(|(best_s, _)| score > best_s)
+        {
+            best_gutter = Some((score, x));
         }
         x += step;
     }

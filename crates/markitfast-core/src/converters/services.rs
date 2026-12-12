@@ -366,35 +366,22 @@ impl Converter for YouTubeConverter {
                 if text.is_empty() {
                     continue;
                 }
-                if text.contains("ytInitialData") {
-                    if let Some(json_slice) = extract_assigned_json_object(&text, "ytInitialData") {
-                        if let Ok(data) = serde_json::from_str::<serde_json::Value>(json_slice) {
-                            if let Some(desc_obj) =
-                                find_json_key(&data, "attributedDescriptionBodyText", 0)
-                            {
-                                if let Some(content) =
-                                    desc_obj.get("content").and_then(serde_json::Value::as_str)
-                                {
-                                    if !content.is_empty() {
-                                        metadata.insert("description".into(), content.to_string());
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if text.contains("ytInitialData")
+                    && let Some(json_slice) = extract_assigned_json_object(&text, "ytInitialData")
+                    && let Ok(data) = serde_json::from_str::<serde_json::Value>(json_slice)
+                    && let Some(desc_obj) = find_json_key(&data, "attributedDescriptionBodyText", 0)
+                    && let Some(content) =
+                        desc_obj.get("content").and_then(serde_json::Value::as_str)
+                    && !content.is_empty()
+                {
+                    metadata.insert("description".into(), content.to_string());
                 }
-                if text.contains("ytInitialPlayerResponse") {
-                    if let Some(json_slice) =
+                if text.contains("ytInitialPlayerResponse")
+                    && let Some(json_slice) =
                         extract_assigned_json_object(&text, "ytInitialPlayerResponse")
-                    {
-                        if let Ok(data) = serde_json::from_str::<serde_json::Value>(json_slice) {
-                            extract_player_response_metadata(
-                                &data,
-                                &mut metadata,
-                                &mut caption_tracks,
-                            );
-                        }
-                    }
+                    && let Ok(data) = serde_json::from_str::<serde_json::Value>(json_slice)
+                {
+                    extract_player_response_metadata(&data, &mut metadata, &mut caption_tracks);
                 }
             }
         }
@@ -426,14 +413,12 @@ impl Converter for YouTubeConverter {
         if let (Some(fetcher), Some(video_id)) = (
             self.transcript_fetcher.as_deref(),
             info.url.as_deref().and_then(extract_youtube_video_id),
-        ) {
-            if let Ok(Some(transcript)) =
-                fetcher.fetch_transcript(&video_id, &caption_tracks, options.language.as_deref())
-            {
-                let trimmed = transcript.trim();
-                if !trimmed.is_empty() {
-                    let _ = write!(webpage_text, "\n### Transcript\n{trimmed}\n");
-                }
+        ) && let Ok(Some(transcript)) =
+            fetcher.fetch_transcript(&video_id, &caption_tracks, options.language.as_deref())
+        {
+            let trimmed = transcript.trim();
+            if !trimmed.is_empty() {
+                let _ = write!(webpage_text, "\n### Transcript\n{trimmed}\n");
             }
         }
 
@@ -665,14 +650,12 @@ fn extract_player_response_metadata(
         if let Some(secs_str) = details
             .get("lengthSeconds")
             .and_then(serde_json::Value::as_str)
+            && let Ok(total_secs) = secs_str.parse::<u64>()
+            && total_secs > 0
         {
-            if let Ok(total_secs) = secs_str.parse::<u64>() {
-                if total_secs > 0 {
-                    metadata
-                        .entry("duration".into())
-                        .or_insert_with(|| format_iso8601_duration(total_secs));
-                }
-            }
+            metadata
+                .entry("duration".into())
+                .or_insert_with(|| format_iso8601_duration(total_secs));
         }
     }
 
@@ -798,10 +781,10 @@ fn find_json_key<'a>(
 
 fn first_meta(metadata: &HashMap<String, String>, keys: &[&str]) -> Option<String> {
     for &key in keys {
-        if let Some(val) = metadata.get(key) {
-            if !val.is_empty() {
-                return Some(val.clone());
-            }
+        if let Some(val) = metadata.get(key)
+            && !val.is_empty()
+        {
+            return Some(val.clone());
         }
     }
     None
@@ -1233,12 +1216,12 @@ fn poll_docintel_operation(
     const MAX_POLLS: usize = 60;
 
     for attempt in 0..MAX_POLLS {
-        if let Some(dl) = deadline {
-            if std::time::Instant::now() >= dl {
-                return Err(Error::Timeout {
-                    limit: timeout.unwrap_or(Duration::ZERO),
-                });
-            }
+        if let Some(dl) = deadline
+            && std::time::Instant::now() >= dl
+        {
+            return Err(Error::Timeout {
+                limit: timeout.unwrap_or(Duration::ZERO),
+            });
         }
         let mut req = agent.get(poll_url).header("User-Agent", user_agent);
         if let Some(key) = cfg.api_key.as_deref().filter(|k| !k.trim().is_empty()) {
@@ -1477,10 +1460,10 @@ fn extract_docintel_field_value(field: &serde_json::Value, depth: usize) -> Yaml
         "valueSignature",
         "value_signature",
     ] {
-        if let Some(val) = obj.get(key) {
-            if !val.is_null() {
-                return json_to_yaml(val, depth + 1);
-            }
+        if let Some(val) = obj.get(key)
+            && !val.is_null()
+        {
+            return json_to_yaml(val, depth + 1);
         }
     }
 
@@ -1488,31 +1471,30 @@ fn extract_docintel_field_value(field: &serde_json::Value, depth: usize) -> Yaml
         .get("valueCurrency")
         .or_else(|| obj.get("value_currency"))
         .and_then(serde_json::Value::as_object)
+        && let Some(amount) = cur.get("amount").filter(|v| !v.is_null())
     {
-        if let Some(amount) = cur.get("amount").filter(|v| !v.is_null()) {
-            let code = cur
-                .get("currencyCode")
-                .or_else(|| cur.get("currency_code"))
-                .or_else(|| cur.get("currencySymbol"))
-                .or_else(|| cur.get("currency_symbol"))
-                .and_then(serde_json::Value::as_str)
-                .filter(|s| !s.is_empty());
-            if let Some(c) = code {
-                return YamlValue::String(format!("{amount} {c}"));
-            }
-            return json_to_yaml(amount, depth + 1);
+        let code = cur
+            .get("currencyCode")
+            .or_else(|| cur.get("currency_code"))
+            .or_else(|| cur.get("currencySymbol"))
+            .or_else(|| cur.get("currency_symbol"))
+            .and_then(serde_json::Value::as_str)
+            .filter(|s| !s.is_empty());
+        if let Some(c) = code {
+            return YamlValue::String(format!("{amount} {c}"));
         }
+        return json_to_yaml(amount, depth + 1);
     }
 
-    if let Some(addr) = obj.get("valueAddress").or_else(|| obj.get("value_address")) {
-        if !addr.is_null() {
-            if let Some(content) = obj.get("content").and_then(serde_json::Value::as_str) {
-                if !content.is_empty() {
-                    return YamlValue::String(content.to_string());
-                }
-            }
-            return YamlValue::String(addr.to_string());
+    if let Some(addr) = obj.get("valueAddress").or_else(|| obj.get("value_address"))
+        && !addr.is_null()
+    {
+        if let Some(content) = obj.get("content").and_then(serde_json::Value::as_str)
+            && !content.is_empty()
+        {
+            return YamlValue::String(content.to_string());
         }
+        return YamlValue::String(addr.to_string());
     }
 
     if let Some(group) = obj
@@ -1551,10 +1533,10 @@ fn extract_docintel_field_value(field: &serde_json::Value, depth: usize) -> Yaml
         return YamlValue::Map(entries);
     }
 
-    if let Some(content) = obj.get("content") {
-        if !content.is_null() {
-            return json_to_yaml(content, depth + 1);
-        }
+    if let Some(content) = obj.get("content")
+        && !content.is_null()
+    {
+        return json_to_yaml(content, depth + 1);
     }
 
     YamlValue::Null
@@ -1648,10 +1630,10 @@ fn format_yaml_float(value: f64) -> String {
     } else {
         format!("{value}")
     };
-    if let Some((mantissa, exp)) = rendered.split_once('e') {
-        if !mantissa.contains('.') {
-            return format!("{mantissa}.0e{exp}");
-        }
+    if let Some((mantissa, exp)) = rendered.split_once('e')
+        && !mantissa.contains('.')
+    {
+        return format!("{mantissa}.0e{exp}");
     }
     rendered
 }
@@ -2392,10 +2374,10 @@ impl ContentUnderstandingConverter {
         if config.endpoint.trim().is_empty() {
             return Self::unconfigured();
         }
-        if config.analyzer_modality.is_none() {
-            if let Some(id) = config.analyzer_id.as_deref() {
-                config.analyzer_modality = known_prebuilt_cu_modality(id);
-            }
+        if config.analyzer_modality.is_none()
+            && let Some(id) = config.analyzer_id.as_deref()
+        {
+            config.analyzer_modality = known_prebuilt_cu_modality(id);
         }
         Self {
             config: Some(config),
@@ -2418,11 +2400,11 @@ impl ContentUnderstandingConverter {
         if config.endpoint.trim().is_empty() {
             return Ok(Self::unconfigured());
         }
-        if config.analyzer_modality.is_none() {
-            if let Some(id) = config.analyzer_id.as_deref() {
-                let resolved = resolve_cu_analyzer_modality(Some(client.as_ref()), id)?;
-                config.analyzer_modality = Some(resolved);
-            }
+        if config.analyzer_modality.is_none()
+            && let Some(id) = config.analyzer_id.as_deref()
+        {
+            let resolved = resolve_cu_analyzer_modality(Some(client.as_ref()), id)?;
+            config.analyzer_modality = Some(resolved);
         }
         Ok(Self {
             config: Some(config),
@@ -2454,14 +2436,12 @@ impl ContentUnderstandingConverter {
     /// Select the analyzer ID for `file_type` using modality-aware routing.
     pub fn select_analyzer_id(&self, file_type: ContentUnderstandingFileType) -> String {
         let file_modality = file_type.modality();
-        if let Some(cfg) = &self.config {
-            if let (Some(custom_id), Some(analyzer_mod)) =
+        if let Some(cfg) = &self.config
+            && let (Some(custom_id), Some(analyzer_mod)) =
                 (cfg.analyzer_id.as_deref(), cfg.analyzer_modality)
-            {
-                if analyzer_mod.is_compatible_with_file(file_modality) {
-                    return custom_id.to_string();
-                }
-            }
+            && analyzer_mod.is_compatible_with_file(file_modality)
+        {
+            return custom_id.to_string();
         }
         file_modality.default_prebuilt_analyzer().to_string()
     }
@@ -2591,12 +2571,12 @@ fn poll_cu_operation(
     const MAX_POLLS: usize = 60;
 
     for attempt in 0..MAX_POLLS {
-        if let Some(dl) = deadline {
-            if std::time::Instant::now() >= dl {
-                return Err(Error::Timeout {
-                    limit: timeout.unwrap_or(Duration::ZERO),
-                });
-            }
+        if let Some(dl) = deadline
+            && std::time::Instant::now() >= dl
+        {
+            return Err(Error::Timeout {
+                limit: timeout.unwrap_or(Duration::ZERO),
+            });
         }
         let mut req = agent.get(poll_url).header("User-Agent", user_agent);
         if let Some(key) = cfg.api_key.as_deref().filter(|k| !k.trim().is_empty()) {
@@ -2795,11 +2775,11 @@ fn render_html_document(document: &Html, options: &ConversionOptions) -> String 
         list_depth: 0,
     };
 
-    if let Ok(body_sel) = Selector::parse("body") {
-        if let Some(body) = document.select(&body_sel).next() {
-            render_children(body, &mut out, &mut ctx, 0);
-            return markdown::normalize_output(out.trim());
-        }
+    if let Ok(body_sel) = Selector::parse("body")
+        && let Some(body) = document.select(&body_sel).next()
+    {
+        render_children(body, &mut out, &mut ctx, 0);
+        return markdown::normalize_output(out.trim());
     }
     render_children(document.root_element(), &mut out, &mut ctx, 0);
     markdown::normalize_output(out.trim())
@@ -2968,23 +2948,23 @@ fn render_element(elem: ElementRef<'_>, out: &mut String, ctx: &mut HtmlRenderCt
             ensure_newline(out);
             let mut idx = 1usize;
             for child in elem.children() {
-                if let Some(li) = ElementRef::wrap(child) {
-                    if li.value().name().eq_ignore_ascii_case("li") {
-                        let mut item_text = String::new();
-                        ctx.list_depth += 1;
-                        render_children(li, &mut item_text, ctx, depth + 1);
-                        ctx.list_depth = ctx.list_depth.saturating_sub(1);
-                        let trimmed = item_text.trim();
-                        if !trimmed.is_empty() {
-                            let marker = if ordered {
-                                markdown::ListMarker::Ordered(idx)
-                            } else {
-                                markdown::ListMarker::Unordered
-                            };
-                            out.push_str(&markdown::list_item(ctx.list_depth, marker, trimmed));
-                            out.push('\n');
-                            idx += 1;
-                        }
+                if let Some(li) = ElementRef::wrap(child)
+                    && li.value().name().eq_ignore_ascii_case("li")
+                {
+                    let mut item_text = String::new();
+                    ctx.list_depth += 1;
+                    render_children(li, &mut item_text, ctx, depth + 1);
+                    ctx.list_depth = ctx.list_depth.saturating_sub(1);
+                    let trimmed = item_text.trim();
+                    if !trimmed.is_empty() {
+                        let marker = if ordered {
+                            markdown::ListMarker::Ordered(idx)
+                        } else {
+                            markdown::ListMarker::Unordered
+                        };
+                        out.push_str(&markdown::list_item(ctx.list_depth, marker, trimmed));
+                        out.push('\n');
+                        idx += 1;
                     }
                 }
             }

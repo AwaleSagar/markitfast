@@ -239,12 +239,11 @@ fn parse_feed(xml: &str, initial_url: Option<&str>) -> Result<ParsedFeed> {
                     });
                 }
 
-                if let Some(xml_base) = get_attr_value(e, b"xml:base", decoder) {
-                    if let Some(url) =
+                if let Some(xml_base) = get_attr_value(e, b"xml:base", decoder)
+                    && let Some(url) =
                         resolve_xml_base(&xml_base, base_stack.last().map(|(_, u)| u.as_str()))
-                    {
-                        base_stack.push((depth, url));
-                    }
+                {
+                    base_stack.push((depth, url));
                 }
                 let current_base = base_stack.last().map(|(_, u)| u.clone());
                 let ns_bytes = resolve_ns_bytes(&ns);
@@ -527,15 +526,17 @@ fn parse_feed(xml: &str, initial_url: Option<&str>) -> Result<ParsedFeed> {
                 if matches!(kind, Some(FeedKind::Rss | FeedKind::Rdf)) {
                     if local == "channel" && closing_depth == 2 {
                         in_channel = false;
-                    } else if local == "item" {
-                        if let Some(item) = current_item.take() {
-                            items.push(item);
-                        }
-                    }
-                } else if kind == Some(FeedKind::Atom) && local == "entry" && closing_depth == 2 {
-                    if let Some(item) = current_item.take() {
+                    } else if local == "item"
+                        && let Some(item) = current_item.take()
+                    {
                         items.push(item);
                     }
+                } else if kind == Some(FeedKind::Atom)
+                    && local == "entry"
+                    && closing_depth == 2
+                    && let Some(item) = current_item.take()
+                {
+                    items.push(item);
                 }
             }
             Ok((_, Event::Eof)) => break,
@@ -666,10 +667,10 @@ fn commit_capture(
             }
         }
         CaptureTarget::ItemTitle => {
-            if let Some(item) = current_item {
-                if item.title.is_none() {
-                    item.title = Some(construct);
-                }
+            if let Some(item) = current_item
+                && item.title.is_none()
+            {
+                item.title = Some(construct);
             }
         }
         CaptureTarget::ItemDate => {
@@ -681,17 +682,17 @@ fn commit_capture(
             }
         }
         CaptureTarget::ItemSummary => {
-            if let Some(item) = current_item {
-                if item.summary.is_none() {
-                    item.summary = Some(construct);
-                }
+            if let Some(item) = current_item
+                && item.summary.is_none()
+            {
+                item.summary = Some(construct);
             }
         }
         CaptureTarget::ItemContent => {
-            if let Some(item) = current_item {
-                if item.content.is_none() {
-                    item.content = Some(construct);
-                }
+            if let Some(item) = current_item
+                && item.content.is_none()
+            {
+                item.content = Some(construct);
             }
         }
     }
@@ -949,12 +950,11 @@ fn resolve_xml_base(xml_base: &str, current: Option<&str>) -> Option<String> {
     if let Ok(abs) = url::Url::parse(trimmed) {
         return Some(abs.into());
     }
-    if let Some(parent) = current {
-        if let Ok(base) = url::Url::parse(parent) {
-            if let Ok(joined) = base.join(trimmed) {
-                return Some(joined.into());
-            }
-        }
+    if let Some(parent) = current
+        && let Ok(base) = url::Url::parse(parent)
+        && let Ok(joined) = base.join(trimmed)
+    {
+        return Some(joined.into());
     }
     Some(trimmed.to_string())
 }

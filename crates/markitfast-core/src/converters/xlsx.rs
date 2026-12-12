@@ -56,10 +56,10 @@ pub struct XlsConverter;
 
 impl Converter for XlsxConverter {
     fn accepts(&self, info: &StreamInfo) -> bool {
-        if let Some(ext) = info.extension.as_deref() {
-            if XLSX_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)) {
-                return true;
-            }
+        if let Some(ext) = info.extension.as_deref()
+            && XLSX_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e))
+        {
+            return true;
         }
         if let Some(mime) = info.mimetype_essence() {
             let lower = mime.to_ascii_lowercase();

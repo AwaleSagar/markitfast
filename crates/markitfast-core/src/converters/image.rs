@@ -775,11 +775,11 @@ fn parse_jpeg(bytes: &[u8], meta: &mut ImageMetadata) -> Result<Option<String>> 
             0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF
         ) {
             if let (Some(height), Some(width)) = (read_u16_be(payload, 1), read_u16_be(payload, 3))
+                && width > 0
+                && height > 0
             {
-                if width > 0 && height > 0 {
-                    meta.image_size = Some(format!("{width}x{height}"));
-                    found_sof = true;
-                }
+                meta.image_size = Some(format!("{width}x{height}"));
+                found_sof = true;
             }
         } else if marker == 0xE1 {
             // APP1 XMP packet ("http://ns.adobe.com/xap/1.0/\0").
@@ -1008,10 +1008,11 @@ fn apply_exif_fields(exif: &exif::Exif, meta: &mut ImageMetadata) {
             .or_else(|| {
                 exif_uint(exif, Tag::PixelXDimension).zip(exif_uint(exif, Tag::PixelYDimension))
             });
-        if let Some((w, h)) = dims {
-            if w > 0 && h > 0 {
-                meta.image_size = Some(format!("{w}x{h}"));
-            }
+        if let Some((w, h)) = dims
+            && w > 0
+            && h > 0
+        {
+            meta.image_size = Some(format!("{w}x{h}"));
         }
     }
 
@@ -1045,10 +1046,10 @@ fn apply_exif_fields(exif: &exif::Exif, meta: &mut ImageMetadata) {
         set_if_none(&mut meta.caption, subject);
     }
 
-    if meta.gps_position.is_none() {
-        if let Some(gps) = format_gps_position(exif) {
-            meta.gps_position = Some(gps);
-        }
+    if meta.gps_position.is_none()
+        && let Some(gps) = format_gps_position(exif)
+    {
+        meta.gps_position = Some(gps);
     }
 }
 
@@ -1090,7 +1091,7 @@ fn exif_xp_utf16(exif: &exif::Exif, tag_number: u16) -> Option<String> {
         _ => return None,
     };
     let mut units = Vec::with_capacity(raw.len() / 2);
-    for pair in raw.chunks_exact(2) {
+    for pair in raw.as_chunks::<2>().0 {
         if let (Some(&lo), Some(&hi)) = (pair.first(), pair.get(1)) {
             let code = u16::from_le_bytes([lo, hi]);
             if code == 0 {

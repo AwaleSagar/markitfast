@@ -278,10 +278,9 @@ fn read_string_property(
 ) -> Result<Option<String>> {
     let unicode_name = format!("__substg1.0_{tag_hex}001f");
     if let Some(raw) = read_stream_bytes(comp, root_streams, &unicode_name, max_stream_bytes, ctx)?
+        && let Some(decoded) = decode_unicode_stream(&raw)
     {
-        if let Some(decoded) = decode_unicode_stream(&raw) {
-            return Ok(Some(decoded));
-        }
+        return Ok(Some(decoded));
     }
 
     let ansi_name = format!("__substg1.0_{tag_hex}001e");
@@ -355,7 +354,7 @@ fn decode_unicode_stream(raw: &[u8]) -> Option<String> {
     if raw.is_empty() {
         return None;
     }
-    if raw.len() % 2 == 0 {
+    if raw.len().is_multiple_of(2) {
         let (cow, had_errors) = encoding_rs::UTF_16LE.decode_without_bom_handling(raw);
         if !had_errors {
             let cleaned = cow.trim_end_matches('\0').trim();
@@ -385,14 +384,14 @@ fn decode_ansi_stream(raw: &[u8], codepage: Option<u32>) -> Option<String> {
         return None;
     }
 
-    if let Some(cp) = codepage {
-        if let Some(decoded) = try_decode_with_codepage(data, cp) {
-            let cleaned = decoded.trim_end_matches('\0').trim();
-            if !cleaned.is_empty() {
-                return Some(cleaned.to_string());
-            }
-            return None;
+    if let Some(cp) = codepage
+        && let Some(decoded) = try_decode_with_codepage(data, cp)
+    {
+        let cleaned = decoded.trim_end_matches('\0').trim();
+        if !cleaned.is_empty() {
+            return Some(cleaned.to_string());
         }
+        return None;
     }
 
     // Fallback when code page is absent, unknown, or contradicted by the bytes:

@@ -683,16 +683,16 @@ fn parse_wav(bytes: &[u8], meta: &mut AudioMetadata) -> Result<()> {
         ));
     }
 
-    if data_bytes > 0 {
-        if let Some(bps) = meta.avg_bytes_per_sec.filter(|&b| b > 0) {
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "audio duration formatting only requires floating-point precision"
-            )]
-            let secs = (data_bytes as f64) / f64::from(bps);
-            if secs.is_finite() && secs > 0.0 {
-                meta.duration = Some(format_duration_secs(secs));
-            }
+    if data_bytes > 0
+        && let Some(bps) = meta.avg_bytes_per_sec.filter(|&b| b > 0)
+    {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "audio duration formatting only requires floating-point precision"
+        )]
+        let secs = (data_bytes as f64) / f64::from(bps);
+        if secs.is_finite() && secs > 0.0 {
+            meta.duration = Some(format_duration_secs(secs));
         }
     }
 
@@ -757,10 +757,10 @@ fn parse_with_lofty(bytes: &[u8], info: &StreamInfo, meta: &mut AudioMetadata) -
         .guess_file_type()
         .map_err(|e| Error::Conversion(format!("failed to probe audio stream: {e}")))?;
 
-    if probe.file_type().is_none() {
-        if let Some(ft) = file_type_from_info(info) {
-            probe = probe.set_file_type(ft);
-        }
+    if probe.file_type().is_none()
+        && let Some(ft) = file_type_from_info(info)
+    {
+        probe = probe.set_file_type(ft);
     }
 
     let tagged_file = probe
@@ -775,20 +775,20 @@ fn parse_with_lofty(bytes: &[u8], info: &StreamInfo, meta: &mut AudioMetadata) -
     }
 
     let props = tagged_file.properties();
-    if meta.num_channels.is_none() {
-        if let Some(ch) = props.channels().filter(|&c| c > 0) {
-            meta.num_channels = Some(u32::from(ch));
-        }
+    if meta.num_channels.is_none()
+        && let Some(ch) = props.channels().filter(|&c| c > 0)
+    {
+        meta.num_channels = Some(u32::from(ch));
     }
-    if meta.sample_rate.is_none() {
-        if let Some(sr) = props.sample_rate().filter(|&r| r > 0) {
-            meta.sample_rate = Some(sr);
-        }
+    if meta.sample_rate.is_none()
+        && let Some(sr) = props.sample_rate().filter(|&r| r > 0)
+    {
+        meta.sample_rate = Some(sr);
     }
-    if meta.bits_per_sample.is_none() {
-        if let Some(bd) = props.bit_depth().filter(|&b| b > 0) {
-            meta.bits_per_sample = Some(u32::from(bd));
-        }
+    if meta.bits_per_sample.is_none()
+        && let Some(bd) = props.bit_depth().filter(|&b| b > 0)
+    {
+        meta.bits_per_sample = Some(u32::from(bd));
     }
     if meta.duration.is_none() {
         let dur = props.duration();

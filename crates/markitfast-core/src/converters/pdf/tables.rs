@@ -503,10 +503,10 @@ pub(crate) fn build_page_blocks(page: &PageElements) -> Vec<LayoutBlock> {
         }
     }
 
-    if line_idx < remaining_lines.len() {
-        if let Some(tail) = remaining_lines.get(line_idx..) {
-            blocks.extend(process_unbordered_band(tail, page.geom, body_fs));
-        }
+    if line_idx < remaining_lines.len()
+        && let Some(tail) = remaining_lines.get(line_idx..)
+    {
+        blocks.extend(process_unbordered_band(tail, page.geom, body_fs));
     }
 
     blocks
@@ -709,11 +709,11 @@ fn cluster_band_into_table(band: &[VisualLine], body_fs: f64) -> Option<Vec<Vec<
     let mut col_bands: Vec<(f64, f64)> = Vec::new();
 
     for (sx0, sx1) in intervals {
-        if let Some(last) = col_bands.last_mut() {
-            if sx0 <= last.1 + merge_tol {
-                last.1 = last.1.max(sx1);
-                continue;
-            }
+        if let Some(last) = col_bands.last_mut()
+            && sx0 <= last.1 + merge_tol
+        {
+            last.1 = last.1.max(sx1);
+            continue;
         }
         col_bands.push((sx0, sx1));
     }

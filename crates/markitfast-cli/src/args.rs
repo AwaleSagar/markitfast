@@ -254,10 +254,10 @@ fn classify(arg: &str) -> Token<'_> {
     if arg.len() == 1 {
         return Token::Positional;
     }
-    if let Some((name, value)) = arg.split_once('=') {
-        if let Some(spec) = find_exact(name) {
-            return Token::Option(spec, name, Some(value.to_owned()));
-        }
+    if let Some((name, value)) = arg.split_once('=')
+        && let Some(spec) = find_exact(name)
+    {
+        return Token::Option(spec, name, Some(value.to_owned()));
     }
 
     // Abbreviations and attached short values (`-oFILE`).
@@ -454,14 +454,12 @@ fn apply_option(
         // A flag with an attached value: either more clustered short flags or an error.
         let is_short = name.len() == 2 && !name.starts_with("--");
         let next_short = rest.chars().next().map(|c| format!("-{c}"));
-        if is_short {
-            if let Some(next_spec) = next_short.as_deref().and_then(find_exact) {
-                let tail: String = rest.chars().skip(1).collect();
-                spec = next_spec;
-                name = next_spec.names.first().copied().unwrap_or("");
-                explicit = (!tail.is_empty()).then(|| tail.trim_start_matches('=').to_owned());
-                continue;
-            }
+        if is_short && let Some(next_spec) = next_short.as_deref().and_then(find_exact) {
+            let tail: String = rest.chars().skip(1).collect();
+            spec = next_spec;
+            name = next_spec.names.first().copied().unwrap_or("");
+            explicit = (!tail.is_empty()).then(|| tail.trim_start_matches('=').to_owned());
+            continue;
         }
         // `argparse` reports the unconsumed text and abandons the cluster.
         return Some(Parsed::Error(format!(

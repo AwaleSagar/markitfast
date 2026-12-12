@@ -83,13 +83,13 @@ pub(crate) fn is_wikipedia_url(raw_url: &str) -> bool {
 
 fn extract_wikipedia_title(doc: &Html) -> Option<String> {
     for selector_str in ["span.mw-page-title-main", "h1#firstHeading"] {
-        if let Ok(sel) = Selector::parse(selector_str) {
-            if let Some(el) = doc.select(&sel).next() {
-                let text: String = el.text().collect();
-                let trimmed = text.trim();
-                if !trimmed.is_empty() {
-                    return Some(trimmed.to_string());
-                }
+        if let Ok(sel) = Selector::parse(selector_str)
+            && let Some(el) = doc.select(&sel).next()
+        {
+            let text: String = el.text().collect();
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
             }
         }
     }

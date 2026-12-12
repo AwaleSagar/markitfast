@@ -380,28 +380,26 @@ pub fn encode_link_destination(href: &str) -> String {
         if bytes.get(i) == Some(&b'%') {
             let is_valid_pct = bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit)
                 && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit);
-            if is_valid_pct {
-                if let Some(seq) = trimmed.get(i..i + 3) {
-                    out.push_str(seq);
-                    i += 3;
-                    continue;
-                }
-            }
-        }
-        if let Some(rest) = trimmed.get(i..) {
-            if let Some(ch) = rest.chars().next() {
-                let mut buf = [0u8; 4];
-                let ch_str = ch.encode_utf8(&mut buf);
-                if ch == '%' {
-                    out.push_str("%25");
-                } else {
-                    for encoded in utf8_percent_encode(ch_str, LINK_ENCODE_SET) {
-                        out.push_str(encoded);
-                    }
-                }
-                i += ch.len_utf8();
+            if is_valid_pct && let Some(seq) = trimmed.get(i..i + 3) {
+                out.push_str(seq);
+                i += 3;
                 continue;
             }
+        }
+        if let Some(rest) = trimmed.get(i..)
+            && let Some(ch) = rest.chars().next()
+        {
+            let mut buf = [0u8; 4];
+            let ch_str = ch.encode_utf8(&mut buf);
+            if ch == '%' {
+                out.push_str("%25");
+            } else {
+                for encoded in utf8_percent_encode(ch_str, LINK_ENCODE_SET) {
+                    out.push_str(encoded);
+                }
+            }
+            i += ch.len_utf8();
+            continue;
         }
         break;
     }
@@ -468,10 +466,9 @@ pub fn truncate_data_uri(uri: &str, keep_data_uris: bool) -> String {
         && trimmed
             .get(..5)
             .is_some_and(|p| p.eq_ignore_ascii_case("data:"))
+        && let Some((prefix, _)) = trimmed.split_once(',')
     {
-        if let Some((prefix, _)) = trimmed.split_once(',') {
-            return format!("{prefix}...");
-        }
+        return format!("{prefix}...");
     }
     trimmed.to_string()
 }

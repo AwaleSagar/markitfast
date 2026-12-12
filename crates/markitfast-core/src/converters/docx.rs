@@ -51,10 +51,10 @@ impl Converter for DocxConverter {
         {
             return true;
         }
-        if let Some(mime) = info.mimetype_essence() {
-            if mime.to_ascii_lowercase().starts_with(DOCX_MIME) {
-                return true;
-            }
+        if let Some(mime) = info.mimetype_essence()
+            && mime.to_ascii_lowercase().starts_with(DOCX_MIME)
+        {
+            return true;
         }
         false
     }
@@ -164,23 +164,24 @@ impl Converter for DocxConverter {
         render_document_xml(doc_bytes, &mut state, &mut out)?;
 
         // Append referenced footnotes, endnotes, and comments (if enabled).
-        if !state.footnotes_cited.is_empty() {
-            if let Some(fn_bytes) = footnotes_bytes {
-                let fn_map = parse_notes_map(fn_bytes, b"footnote", &mut state)?;
-                append_notes_section(&state.footnotes_cited, &fn_map, "footnote", &mut out);
-            }
+        if !state.footnotes_cited.is_empty()
+            && let Some(fn_bytes) = footnotes_bytes
+        {
+            let fn_map = parse_notes_map(fn_bytes, b"footnote", &mut state)?;
+            append_notes_section(&state.footnotes_cited, &fn_map, "footnote", &mut out);
         }
-        if !state.endnotes_cited.is_empty() {
-            if let Some(en_bytes) = endnotes_bytes {
-                let en_map = parse_notes_map(en_bytes, b"endnote", &mut state)?;
-                append_notes_section(&state.endnotes_cited, &en_map, "endnote", &mut out);
-            }
+        if !state.endnotes_cited.is_empty()
+            && let Some(en_bytes) = endnotes_bytes
+        {
+            let en_map = parse_notes_map(en_bytes, b"endnote", &mut state)?;
+            append_notes_section(&state.endnotes_cited, &en_map, "endnote", &mut out);
         }
-        if style_map.include_comments && !state.comments_cited.is_empty() {
-            if let Some(cm_bytes) = comments_bytes {
-                let cm_map = parse_notes_map(cm_bytes, b"comment", &mut state)?;
-                append_comments_section(&state.comments_cited, &cm_map, &mut out);
-            }
+        if style_map.include_comments
+            && !state.comments_cited.is_empty()
+            && let Some(cm_bytes) = comments_bytes
+        {
+            let cm_map = parse_notes_map(cm_bytes, b"comment", &mut state)?;
+            append_comments_section(&state.comments_cited, &cm_map, &mut out);
         }
 
         Ok(DocumentConverterResult::new(out.trim()))
@@ -204,10 +205,9 @@ impl DocxPackage {
             if let Some(rel) = rels
                 .values()
                 .find(|r| !r.is_external && r.rel_type.ends_with("/officeDocument"))
+                && let Some(clean) = sanitize_archive_path(&rel.target)
             {
-                if let Some(clean) = sanitize_archive_path(&rel.target) {
-                    return clean;
-                }
+                return clean;
             }
         }
         "word/document.xml".into()
@@ -266,12 +266,10 @@ fn resolve_related_part<'a>(
     if let Some(rel) = rels
         .values()
         .find(|r| !r.is_external && r.rel_type.ends_with(rel_suffix))
+        && let Some(resolved) = resolve_ooxml_target(doc_path, &rel.target)
+        && let Some(bytes) = package.get_part(&resolved)
     {
-        if let Some(resolved) = resolve_ooxml_target(doc_path, &rel.target) {
-            if let Some(bytes) = package.get_part(&resolved) {
-                return Some(bytes);
-            }
-        }
+        return Some(bytes);
     }
     package.get_part(fallback_path)
 }
@@ -487,20 +485,19 @@ struct NumMapping {
 
 impl NumberingDefs {
     fn level_info(&self, num_id: &str, ilvl: usize) -> LevelDef {
-        if let Some(mapping) = self.nums.get(num_id) {
-            if let Some(levels) = self.abstract_nums.get(&mapping.abstract_id) {
-                if let Some(lvl) = levels.get(&ilvl) {
-                    let start = mapping
-                        .start_overrides
-                        .get(&ilvl)
-                        .copied()
-                        .unwrap_or(lvl.start);
-                    return LevelDef {
-                        is_ordered: lvl.is_ordered,
-                        start,
-                    };
-                }
-            }
+        if let Some(mapping) = self.nums.get(num_id)
+            && let Some(levels) = self.abstract_nums.get(&mapping.abstract_id)
+            && let Some(lvl) = levels.get(&ilvl)
+        {
+            let start = mapping
+                .start_overrides
+                .get(&ilvl)
+                .copied()
+                .unwrap_or(lvl.start);
+            return LevelDef {
+                is_ordered: lvl.is_ordered,
+                start,
+            };
         }
         LevelDef {
             is_ordered: false,
@@ -589,10 +586,10 @@ impl RenderState<'_> {
                 return ParagraphTarget::Heading(lvl);
             }
         }
-        if let Some(outline) = direct_outline {
-            if outline < 6 {
-                return ParagraphTarget::Heading(outline + 1);
-            }
+        if let Some(outline) = direct_outline
+            && outline < 6
+        {
+            return ParagraphTarget::Heading(outline + 1);
         }
         ParagraphTarget::Paragraph
     }
@@ -609,14 +606,13 @@ impl RenderState<'_> {
                 return Some(*target);
             }
             let def = self.styles.get(sid)?;
-            if !def.name.is_empty() {
-                if let Some(target) = self
+            if !def.name.is_empty()
+                && let Some(target) = self
                     .style_map
                     .paragraph_rules
                     .get(&def.name.to_ascii_lowercase())
-                {
-                    return Some(*target);
-                }
+            {
+                return Some(*target);
             }
             current = def.based_on.as_deref();
         }
@@ -634,10 +630,10 @@ impl RenderState<'_> {
                 if let Some(lvl) = heading_level_from_name(&def.name) {
                     return Some(lvl);
                 }
-                if let Some(outline) = def.outline_lvl {
-                    if outline < 6 {
-                        return Some(outline + 1);
-                    }
+                if let Some(outline) = def.outline_lvl
+                    && outline < 6
+                {
+                    return Some(outline + 1);
                 }
                 current = def.based_on.as_deref();
             } else {
@@ -795,11 +791,10 @@ fn push_inline_text(pieces: &mut Vec<InlinePiece>, style: RunStyle, text: &str) 
         style: prev_style,
         text: prev_text,
     }) = pieces.last_mut()
+        && *prev_style == style
     {
-        if *prev_style == style {
-            prev_text.push_str(text);
-            return;
-        }
+        prev_text.push_str(text);
+        return;
     }
     pieces.push(InlinePiece::StyledText {
         style,
@@ -1323,11 +1318,11 @@ fn handle_footnote_ref(
     state: &mut RenderState<'_>,
     pieces: &mut Vec<InlinePiece>,
 ) {
-    if let Some(id) = attr_by_local(e, b"id") {
-        if id.parse::<i64>().is_ok_and(|n| n > 0) {
-            let num = state.cite_footnote(&id);
-            pieces.push(InlinePiece::Raw(format!("[[{num}]](#footnote-{id})")));
-        }
+    if let Some(id) = attr_by_local(e, b"id")
+        && id.parse::<i64>().is_ok_and(|n| n > 0)
+    {
+        let num = state.cite_footnote(&id);
+        pieces.push(InlinePiece::Raw(format!("[[{num}]](#footnote-{id})")));
     }
 }
 
@@ -1336,11 +1331,11 @@ fn handle_endnote_ref(
     state: &mut RenderState<'_>,
     pieces: &mut Vec<InlinePiece>,
 ) {
-    if let Some(id) = attr_by_local(e, b"id") {
-        if id.parse::<i64>().is_ok_and(|n| n > 0) {
-            let num = state.cite_endnote(&id);
-            pieces.push(InlinePiece::Raw(format!("[[{num}]](#endnote-{id})")));
-        }
+    if let Some(id) = attr_by_local(e, b"id")
+        && id.parse::<i64>().is_ok_and(|n| n > 0)
+    {
+        let num = state.cite_endnote(&id);
+        pieces.push(InlinePiece::Raw(format!("[[{num}]](#endnote-{id})")));
     }
 }
 
@@ -1452,17 +1447,17 @@ fn read_hyperlink(
         .map(|rel| rel.target.clone())
         .or_else(|| anchor.filter(|a| !a.is_empty()).map(|a| format!("#{a}")));
 
-    if let Some(url) = href {
-        if markdown::is_allowed_link_scheme(&url) {
-            let (lead, core, trail) = split_outer_whitespace(&inner_text);
-            if core.is_empty() {
-                pieces.push(InlinePiece::Raw(inner_text));
-            } else {
-                let link = markdown::format_link(core, &url, None);
-                pieces.push(InlinePiece::Raw(format!("{lead}{link}{trail}")));
-            }
-            return Ok(());
+    if let Some(url) = href
+        && markdown::is_allowed_link_scheme(&url)
+    {
+        let (lead, core, trail) = split_outer_whitespace(&inner_text);
+        if core.is_empty() {
+            pieces.push(InlinePiece::Raw(inner_text));
+        } else {
+            let link = markdown::format_link(core, &url, None);
+            pieces.push(InlinePiece::Raw(format!("{lead}{link}{trail}")));
         }
+        return Ok(());
     }
 
     pieces.push(InlinePiece::Raw(inner_text));
@@ -1490,15 +1485,15 @@ fn read_drawing_image(
                 let local = e.local_name();
                 match local.as_ref() {
                     b"docPr" | b"cNvPr" => {
-                        if descr.is_empty() {
-                            if let Some(d) = attr_str(e, b"descr") {
-                                descr = d;
-                            }
+                        if descr.is_empty()
+                            && let Some(d) = attr_str(e, b"descr")
+                        {
+                            descr = d;
                         }
-                        if title.is_empty() {
-                            if let Some(t) = attr_str(e, b"title") {
-                                title = t;
-                            }
+                        if title.is_empty()
+                            && let Some(t) = attr_str(e, b"title")
+                        {
+                            title = t;
                         }
                     }
                     b"blip" | b"svgBlip" => {
@@ -1510,10 +1505,10 @@ fn read_drawing_image(
                         if embed_rid.is_none() {
                             embed_rid = attr_rel_id(e);
                         }
-                        if title.is_empty() {
-                            if let Some(t) = attr_by_local(e, b"title") {
-                                title = t;
-                            }
+                        if title.is_empty()
+                            && let Some(t) = attr_by_local(e, b"title")
+                        {
+                            title = t;
                         }
                     }
                     _ => {}
@@ -1586,21 +1581,19 @@ fn emit_paragraph(para: &ParsedParagraph, state: &mut RenderState<'_>, out: &mut
             .as_deref()
             .is_some_and(|id| !id.is_empty() && id != "0");
 
-    if is_list_item {
-        if let Some(num_id) = resolved_num_id.as_deref() {
-            let depth = resolved_ilvl.unwrap_or(0).min(16);
-            let (marker, switched) = state
-                .list_tracker
-                .next_marker(num_id, depth, state.numbering);
-            if switched {
-                ensure_blank_line(out);
-            } else if !out.is_empty() && !out.ends_with('\n') {
-                out.push('\n');
-            }
-            out.push_str(&markdown::list_item(depth, marker, trimmed));
+    if is_list_item && let Some(num_id) = resolved_num_id.as_deref() {
+        let depth = resolved_ilvl.unwrap_or(0).min(16);
+        let (marker, switched) = state
+            .list_tracker
+            .next_marker(num_id, depth, state.numbering);
+        if switched {
+            ensure_blank_line(out);
+        } else if !out.is_empty() && !out.ends_with('\n') {
             out.push('\n');
-            return;
         }
+        out.push_str(&markdown::list_item(depth, marker, trimmed));
+        out.push('\n');
+        return;
     }
 
     state.list_tracker.end_list();
@@ -2225,10 +2218,10 @@ fn read_omml_nary(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
                 _ => {}
             },
             Ok(Event::Empty(ref e)) if in_pr => {
-                if e.local_name().as_ref() == b"chr" {
-                    if let Some(v) = attr_by_local(e, b"val") {
-                        op = v;
-                    }
+                if e.local_name().as_ref() == b"chr"
+                    && let Some(v) = attr_by_local(e, b"val")
+                {
+                    op = v;
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -2328,10 +2321,10 @@ fn read_omml_accent(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String>
                 _ => {}
             },
             Ok(Event::Empty(ref e)) if in_pr => {
-                if e.local_name().as_ref() == b"chr" {
-                    if let Some(v) = attr_by_local(e, b"val") {
-                        chr = v;
-                    }
+                if e.local_name().as_ref() == b"chr"
+                    && let Some(v) = attr_by_local(e, b"val")
+                {
+                    chr = v;
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -2550,10 +2543,10 @@ fn parse_notes_map(
                     let mut note_text = String::new();
                     render_block_container(&mut reader, item_tag, state, &mut note_text, 0)?;
                     let trimmed = note_text.trim();
-                    if let Some(note_id) = id {
-                        if !trimmed.is_empty() {
-                            map.insert(note_id, trimmed.to_string());
-                        }
+                    if let Some(note_id) = id
+                        && !trimmed.is_empty()
+                    {
+                        map.insert(note_id, trimmed.to_string());
                     }
                 }
             }
@@ -2613,10 +2606,10 @@ fn parse_styles(bytes: &[u8]) -> HashMap<String, StyleDef> {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"style" {
                     let style_id = attr_by_local(e, b"styleId");
-                    if let Ok(def) = read_style_def(&mut reader) {
-                        if let Some(sid) = style_id.filter(|s| !s.is_empty()) {
-                            map.insert(sid, def);
-                        }
+                    if let Ok(def) = read_style_def(&mut reader)
+                        && let Some(sid) = style_id.filter(|s| !s.is_empty())
+                    {
+                        map.insert(sid, def);
                     }
                 }
             }
@@ -2844,12 +2837,11 @@ fn parse_content_types(bytes: &[u8]) -> ContentTypes {
                     {
                         ct.defaults.insert(ext.to_ascii_lowercase(), mime);
                     }
-                } else if local.as_ref() == b"Override" {
-                    if let (Some(part), Some(mime)) =
+                } else if local.as_ref() == b"Override"
+                    && let (Some(part), Some(mime)) =
                         (attr_str(e, b"PartName"), attr_str(e, b"ContentType"))
-                    {
-                        ct.overrides.insert(part.to_ascii_lowercase(), mime);
-                    }
+                {
+                    ct.overrides.insert(part.to_ascii_lowercase(), mime);
                 }
             }
             Ok(Event::Eof) | Err(_) => break,

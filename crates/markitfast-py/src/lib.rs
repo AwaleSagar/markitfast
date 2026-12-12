@@ -348,10 +348,11 @@ impl Session {
         let result = py.detach(|| {
             let file = File::open(path)?;
             let limit = self.options.max_input_bytes;
-            if let Ok(meta) = file.metadata() {
-                if meta.is_file() && meta.len() > u64::try_from(limit).unwrap_or(u64::MAX) {
-                    return Err(Error::InputTooLarge { limit });
-                }
+            if let Ok(meta) = file.metadata()
+                && meta.is_file()
+                && meta.len() > u64::try_from(limit).unwrap_or(u64::MAX)
+            {
+                return Err(Error::InputTooLarge { limit });
             }
             let bytes = read_bounded(file, limit)?;
             let ctx = ConversionContext::new(&self.options, &self.tracker, Some(&self.dispatcher));

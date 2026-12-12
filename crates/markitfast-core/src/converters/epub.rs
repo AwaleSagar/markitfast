@@ -200,20 +200,19 @@ fn parse_container_opf_path(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Re
 
     loop {
         events += 1;
-        if events % TIMEOUT_POLL_INTERVAL == 0 {
+        if events.is_multiple_of(TIMEOUT_POLL_INTERVAL) {
             ctx.check_timeout()?;
         }
         buf.clear();
         match reader.read_event_into(&mut buf) {
             Ok(XmlEvent::Start(ref e)) | Ok(XmlEvent::Empty(ref e)) => {
-                if local_name_eq_ignore_ascii_case(e, b"rootfile") {
-                    if let Some(full_path) =
+                if local_name_eq_ignore_ascii_case(e, b"rootfile")
+                    && let Some(full_path) =
                         get_attr_ignore_case(e, b"full-path", reader.decoder())?
-                    {
-                        let trimmed = full_path.trim();
-                        if !trimmed.is_empty() {
-                            return Ok(trimmed.to_string());
-                        }
+                {
+                    let trimmed = full_path.trim();
+                    if !trimmed.is_empty() {
+                        return Ok(trimmed.to_string());
                     }
                 }
             }
@@ -246,7 +245,7 @@ fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<Op
 
     loop {
         events += 1;
-        if events % TIMEOUT_POLL_INTERVAL == 0 {
+        if events.is_multiple_of(TIMEOUT_POLL_INTERVAL) {
             ctx.check_timeout()?;
         }
         buf.clear();
@@ -391,10 +390,11 @@ fn record_manifest_item(
 ) -> Result<()> {
     let id = get_attr_ignore_case(e, b"id", decoder)?;
     let href = get_attr_ignore_case(e, b"href", decoder)?;
-    if let (Some(id), Some(href)) = (id, href) {
-        if !id.is_empty() && !href.is_empty() {
-            manifest.insert(id, href);
-        }
+    if let (Some(id), Some(href)) = (id, href)
+        && !id.is_empty()
+        && !href.is_empty()
+    {
+        manifest.insert(id, href);
     }
     Ok(())
 }
@@ -404,10 +404,10 @@ fn record_spine_itemref(
     spine: &mut Vec<String>,
     decoder: quick_xml::Decoder,
 ) -> Result<()> {
-    if let Some(idref) = get_attr_ignore_case(e, b"idref", decoder)? {
-        if !idref.is_empty() {
-            spine.push(idref);
-        }
+    if let Some(idref) = get_attr_ignore_case(e, b"idref", decoder)?
+        && !idref.is_empty()
+    {
+        spine.push(idref);
     }
     Ok(())
 }
@@ -491,12 +491,11 @@ fn resolve_manifest_href<R: std::io::Read + std::io::Seek>(
     if let Some(norm) = normalize_relative_archive_path(base_dir, &decoded) {
         candidates.push(norm);
     }
-    if decoded != without_query {
-        if let Some(norm) = normalize_relative_archive_path(base_dir, without_query) {
-            if !candidates.contains(&norm) {
-                candidates.push(norm);
-            }
-        }
+    if decoded != without_query
+        && let Some(norm) = normalize_relative_archive_path(base_dir, without_query)
+        && !candidates.contains(&norm)
+    {
+        candidates.push(norm);
     }
 
     for candidate in &candidates {

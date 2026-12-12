@@ -1315,12 +1315,11 @@ fn resolve_url<'a>(raw: &'a str, base_url: Option<&str>) -> Cow<'a, str> {
     if trimmed.is_empty() {
         return Cow::Borrowed("");
     }
-    if let Some(base) = base_url.map(str::trim).filter(|b| !b.is_empty()) {
-        if let Ok(parsed_base) = url::Url::parse(base) {
-            if let Ok(joined) = parsed_base.join(trimmed) {
-                return Cow::Owned(joined.into());
-            }
-        }
+    if let Some(base) = base_url.map(str::trim).filter(|b| !b.is_empty())
+        && let Ok(parsed_base) = url::Url::parse(base)
+        && let Ok(joined) = parsed_base.join(trimmed)
+    {
+        return Cow::Owned(joined.into());
     }
     Cow::Borrowed(trimmed)
 }

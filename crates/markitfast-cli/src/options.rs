@@ -112,12 +112,10 @@ pub fn canonical_charset(name: &str) -> Option<String> {
     if let Some(digits) = key
         .strip_prefix("cp")
         .or_else(|| key.strip_prefix("windows_"))
+        && let Ok(page) = digits.parse::<u16>()
+        && codepage::to_encoding(page).is_some()
     {
-        if let Ok(page) = digits.parse::<u16>() {
-            if codepage::to_encoding(page).is_some() {
-                return Some(format!("cp{page}"));
-            }
-        }
+        return Some(format!("cp{page}"));
     }
     let encoding = encoding_rs::Encoding::for_label(name.trim().as_bytes())
         .or_else(|| encoding_rs::Encoding::for_label(key.replace('_', "-").as_bytes()))?;

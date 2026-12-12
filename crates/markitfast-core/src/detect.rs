@@ -38,10 +38,10 @@ pub fn detect(bytes: &[u8], info: &StreamInfo) -> StreamInfo {
 
     // 2. If extension is still missing and mimetype was given, map MIME -> extension
     //    (with content refinement for XML feeds and Jupyter JSON).
-    if out.extension.is_none() {
-        if let Some(mime) = out.mimetype_essence().map(str::to_string) {
-            out.extension = extension_from_mimetype(&mime, bytes).map(str::to_string);
-        }
+    if out.extension.is_none()
+        && let Some(mime) = out.mimetype_essence().map(str::to_string)
+    {
+        out.extension = extension_from_mimetype(&mime, bytes).map(str::to_string);
     }
 
     // 3. If extension is already known (from explicit hint, filename, or MIME), fill
@@ -145,26 +145,24 @@ fn extension_from_hints(info: &StreamInfo) -> Option<String> {
         .into_iter()
         .flatten()
     {
-        if let Some(ext) = Path::new(path_str).extension() {
-            if let Some(norm) = normalize_extension(&ext.to_string_lossy()) {
-                return Some(norm);
-            }
+        if let Some(ext) = Path::new(path_str).extension()
+            && let Some(norm) = normalize_extension(&ext.to_string_lossy())
+        {
+            return Some(norm);
         }
     }
-    if let Some(url_str) = info.url.as_deref() {
-        if let Ok(parsed) = url::Url::parse(url_str) {
-            if let Some(seg) = parsed
-                .path_segments()
-                .and_then(|mut s| s.next_back())
-                .filter(|s| !s.is_empty())
-            {
-                let decoded = percent_encoding::percent_decode_str(seg).decode_utf8_lossy();
-                if let Some(ext) = Path::new(decoded.as_ref()).extension() {
-                    if let Some(norm) = normalize_extension(&ext.to_string_lossy()) {
-                        return Some(norm);
-                    }
-                }
-            }
+    if let Some(url_str) = info.url.as_deref()
+        && let Ok(parsed) = url::Url::parse(url_str)
+        && let Some(seg) = parsed
+            .path_segments()
+            .and_then(|mut s| s.next_back())
+            .filter(|s| !s.is_empty())
+    {
+        let decoded = percent_encoding::percent_decode_str(seg).decode_utf8_lossy();
+        if let Some(ext) = Path::new(decoded.as_ref()).extension()
+            && let Some(norm) = normalize_extension(&ext.to_string_lossy())
+        {
+            return Some(norm);
         }
     }
     None
@@ -188,10 +186,10 @@ fn extension_from_mimetype(mime: &str, bytes: &[u8]) -> Option<&'static str> {
         "application/rss+xml" | "application/rss" => Some(".rss"),
         "application/atom+xml" | "application/atom" => Some(".atom"),
         "application/xml" | "text/xml" => {
-            if let Some((sample, _)) = decode_text_sample(bytes, None) {
-                if let Some((xml_ext, _)) = sniff_xml_root(&sample) {
-                    return Some(xml_ext);
-                }
+            if let Some((sample, _)) = decode_text_sample(bytes, None)
+                && let Some((xml_ext, _)) = sniff_xml_root(&sample)
+            {
+                return Some(xml_ext);
             }
             Some(".xml")
         }
@@ -505,14 +503,14 @@ fn decode_text_sample(bytes: &[u8], charset_hint: Option<&str>) -> Option<(Strin
         return Some((String::new(), "utf-8"));
     }
 
-    if let Some(hint) = charset_hint {
-        if let Some(enc) = encoding_rs::Encoding::for_label(hint.as_bytes()) {
-            let slice = bytes
-                .get(..bytes.len().min(MAX_TEXT_SNIFF_BYTES))
-                .unwrap_or(bytes);
-            let (cow, _, _) = enc.decode(slice);
-            return Some((cow.into_owned(), enc.name()));
-        }
+    if let Some(hint) = charset_hint
+        && let Some(enc) = encoding_rs::Encoding::for_label(hint.as_bytes())
+    {
+        let slice = bytes
+            .get(..bytes.len().min(MAX_TEXT_SNIFF_BYTES))
+            .unwrap_or(bytes);
+        let (cow, _, _) = enc.decode(slice);
+        return Some((cow.into_owned(), enc.name()));
     }
 
     if bytes.starts_with(&[0xFF, 0xFE]) {
@@ -575,10 +573,10 @@ fn sniff_text_format(
     }
 
     // XML / RSS / Atom sniffing.
-    if trimmed.starts_with('<') {
-        if let Some((ext, mime)) = sniff_xml_root(trimmed) {
-            return Some((ext, mime, charset));
-        }
+    if trimmed.starts_with('<')
+        && let Some((ext, mime)) = sniff_xml_root(trimmed)
+    {
+        return Some((ext, mime, charset));
     }
 
     // JSON / Jupyter Notebook sniffing.

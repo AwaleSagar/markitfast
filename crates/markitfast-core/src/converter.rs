@@ -72,21 +72,20 @@ impl StreamInfo {
             url: Some(url_str.to_string()),
             ..Default::default()
         };
-        if let Ok(parsed) = url::Url::parse(url_str) {
-            if let Some(segment) = parsed
+        if let Ok(parsed) = url::Url::parse(url_str)
+            && let Some(segment) = parsed
                 .path_segments()
                 .and_then(|mut segments| segments.next_back())
                 .filter(|s| !s.is_empty())
-            {
-                let decoded = percent_encoding::percent_decode_str(segment)
-                    .decode_utf8_lossy()
-                    .into_owned();
-                let path = Path::new(&decoded);
-                info.extension = path
-                    .extension()
-                    .map(|e| format!(".{}", e.to_string_lossy().to_lowercase()));
-                info.filename = Some(decoded);
-            }
+        {
+            let decoded = percent_encoding::percent_decode_str(segment)
+                .decode_utf8_lossy()
+                .into_owned();
+            let path = Path::new(&decoded);
+            info.extension = path
+                .extension()
+                .map(|e| format!(".{}", e.to_string_lossy().to_lowercase()));
+            info.filename = Some(decoded);
         }
         info
     }
@@ -137,12 +136,12 @@ pub(crate) fn parse_mimetype_and_charset(raw: &str) -> (Option<String>, Option<S
         .filter(|s| !s.is_empty());
     let mut charset = None;
     for param in parts {
-        if let Some((k, v)) = param.split_once('=') {
-            if k.trim().eq_ignore_ascii_case("charset") {
-                let value = v.trim().trim_matches('"').trim_matches('\'');
-                if !value.is_empty() {
-                    charset = Some(value.to_lowercase());
-                }
+        if let Some((k, v)) = param.split_once('=')
+            && k.trim().eq_ignore_ascii_case("charset")
+        {
+            let value = v.trim().trim_matches('"').trim_matches('\'');
+            if !value.is_empty() {
+                charset = Some(value.to_lowercase());
             }
         }
     }

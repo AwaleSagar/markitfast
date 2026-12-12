@@ -295,12 +295,12 @@ impl LazyLoader<'_> {
     fn load_contents_obj(&mut self, obj: &Object) {
         match obj {
             Object::Reference(id) => {
-                if self.load_object(*id, true).is_some() {
-                    if let Some(Object::Array(arr)) = self.doc.objects.get(id).cloned() {
-                        for item in arr {
-                            if let Ok(sid) = item.as_reference() {
-                                let _ = self.load_object(sid, true);
-                            }
+                if self.load_object(*id, true).is_some()
+                    && let Some(Object::Array(arr)) = self.doc.objects.get(id).cloned()
+                {
+                    for item in arr {
+                        if let Ok(sid) = item.as_reference() {
+                            let _ = self.load_object(sid, true);
                         }
                     }
                 }
@@ -358,24 +358,24 @@ impl LazyLoader<'_> {
 
         // Load /XObject entries (Images: metadata only unless OCR enabled; Forms: skip pure
         // graphic transparency groups that declare explicit Resources with no Font or XObject!).
-        if xobj_depth <= max_depth {
-            if let Ok(xobj_obj) = res.get(b"XObject") {
-                let xmap = match xobj_obj {
-                    Object::Dictionary(d) => Some(d.clone()),
-                    Object::Reference(id) => {
-                        let _ = self.load_object(*id, false);
-                        self.doc
-                            .objects
-                            .get(id)
-                            .and_then(|o| o.as_dict().ok())
-                            .cloned()
-                    }
-                    _ => None,
-                };
-                if let Some(xm) = xmap {
-                    for (_, xval) in xm.iter() {
-                        self.load_xobject_entry(xval, xobj_depth, max_depth);
-                    }
+        if xobj_depth <= max_depth
+            && let Ok(xobj_obj) = res.get(b"XObject")
+        {
+            let xmap = match xobj_obj {
+                Object::Dictionary(d) => Some(d.clone()),
+                Object::Reference(id) => {
+                    let _ = self.load_object(*id, false);
+                    self.doc
+                        .objects
+                        .get(id)
+                        .and_then(|o| o.as_dict().ok())
+                        .cloned()
+                }
+                _ => None,
+            };
+            if let Some(xm) = xmap {
+                for (_, xval) in xm.iter() {
+                    self.load_xobject_entry(xval, xobj_depth, max_depth);
                 }
             }
         }
@@ -446,19 +446,18 @@ impl LazyLoader<'_> {
             let _ = self.load_object(*wid, false);
         }
 
-        if let Ok(Object::Reference(fd_id)) = fd.get(b"FontDescriptor") {
-            if self.load_object(*fd_id, false).is_some() && needs_type1_fontfile {
-                if let Some(Object::Reference(ff_id)) = self
-                    .doc
-                    .objects
-                    .get(fd_id)
-                    .and_then(|o| o.as_dict().ok())
-                    .and_then(|d| d.get(b"FontFile").ok())
-                    .cloned()
-                {
-                    let _ = self.load_object(ff_id, true);
-                }
-            }
+        if let Ok(Object::Reference(fd_id)) = fd.get(b"FontDescriptor")
+            && self.load_object(*fd_id, false).is_some()
+            && needs_type1_fontfile
+            && let Some(Object::Reference(ff_id)) = self
+                .doc
+                .objects
+                .get(fd_id)
+                .and_then(|o| o.as_dict().ok())
+                .and_then(|d| d.get(b"FontFile").ok())
+                .cloned()
+        {
+            let _ = self.load_object(ff_id, true);
         }
 
         // Composite Type0 -> DescendantFonts -> CIDFont (/W, /DW, /FontDescriptor).
@@ -477,24 +476,20 @@ impl LazyLoader<'_> {
             };
             if let Some(arr) = desc_arr {
                 for item in arr {
-                    if let Ok(cid_id) = item.as_reference() {
-                        if self.load_object(cid_id, false).is_some() {
-                            if let Some(cid_dict) = self
-                                .doc
-                                .objects
-                                .get(&cid_id)
-                                .and_then(|o| o.as_dict().ok())
-                                .cloned()
-                            {
-                                if let Ok(Object::Reference(wid)) = cid_dict.get(b"W") {
-                                    let _ = self.load_object(*wid, false);
-                                }
-                                if let Ok(Object::Reference(fd_id)) =
-                                    cid_dict.get(b"FontDescriptor")
-                                {
-                                    let _ = self.load_object(*fd_id, false);
-                                }
-                            }
+                    if let Ok(cid_id) = item.as_reference()
+                        && self.load_object(cid_id, false).is_some()
+                        && let Some(cid_dict) = self
+                            .doc
+                            .objects
+                            .get(&cid_id)
+                            .and_then(|o| o.as_dict().ok())
+                            .cloned()
+                    {
+                        if let Ok(Object::Reference(wid)) = cid_dict.get(b"W") {
+                            let _ = self.load_object(*wid, false);
+                        }
+                        if let Ok(Object::Reference(fd_id)) = cid_dict.get(b"FontDescriptor") {
+                            let _ = self.load_object(*fd_id, false);
                         }
                     }
                 }
@@ -513,12 +508,12 @@ impl LazyLoader<'_> {
         let Some(&loc) = self.xref.get(&xid.0) else {
             return;
         };
-        if let XrefLoc::Normal(off) = loc {
-            if is_non_text_graphic_form(self.bytes, off) {
-                // Pure graphic/transparency Form XObject (like 2,555 attention heatmap rects):
-                // skip completely without loading its stream or /Group objects!
-                return;
-            }
+        if let XrefLoc::Normal(off) = loc
+            && is_non_text_graphic_form(self.bytes, off)
+        {
+            // Pure graphic/transparency Form XObject (like 2,555 attention heatmap rects):
+            // skip completely without loading its stream or /Group objects!
+            return;
         }
         if self.load_object(xid, true).is_none() {
             return;
@@ -537,10 +532,8 @@ impl LazyLoader<'_> {
             .ok()
             .and_then(|o| o.as_name().ok())
             == Some(b"Form");
-        if is_form {
-            if let Ok(res_obj) = stream_dict.get(b"Resources") {
-                self.load_resources_obj(res_obj, xobj_depth + 1, max_depth);
-            }
+        if is_form && let Ok(res_obj) = stream_dict.get(b"Resources") {
+            self.load_resources_obj(res_obj, xobj_depth + 1, max_depth);
         }
     }
 }
@@ -644,15 +637,15 @@ fn parse_xref_chain(
             parse_xref_stream_section(bytes, off, &mut xref)?
         };
 
-        if let Ok(prev) = trailer.get(b"Prev").and_then(Object::as_i64) {
-            if let Ok(prev_off) = usize::try_from(prev) {
-                pending.push(prev_off);
-            }
+        if let Ok(prev) = trailer.get(b"Prev").and_then(Object::as_i64)
+            && let Ok(prev_off) = usize::try_from(prev)
+        {
+            pending.push(prev_off);
         }
-        if let Ok(xstm) = trailer.get(b"XRefStm").and_then(Object::as_i64) {
-            if let Ok(xstm_off) = usize::try_from(xstm) {
-                pending.push(xstm_off);
-            }
+        if let Ok(xstm) = trailer.get(b"XRefStm").and_then(Object::as_i64)
+            && let Ok(xstm_off) = usize::try_from(xstm)
+        {
+            pending.push(xstm_off);
         }
         if primary_trailer.is_none() {
             primary_trailer = Some(trailer);
@@ -695,13 +688,12 @@ fn parse_ascii_xref_section(
             skip_ws(bytes, pos);
             let kind = bytes.get(*pos).copied()?;
             *pos += 1;
-            if kind == b'n' {
-                if let Ok(i_u32) = u32::try_from(i) {
-                    if let Some(id) = first_id.checked_add(i_u32) {
-                        // Newer xref sections (parsed first) take precedence over /Prev sections.
-                        xref.entry(id).or_insert(XrefLoc::Normal(entry_off));
-                    }
-                }
+            if kind == b'n'
+                && let Ok(i_u32) = u32::try_from(i)
+                && let Some(id) = first_id.checked_add(i_u32)
+            {
+                // Newer xref sections (parsed first) take precedence over /Prev sections.
+                xref.entry(id).or_insert(XrefLoc::Normal(entry_off));
             }
         }
     }
@@ -1080,13 +1072,12 @@ fn parse_number_or_ref(bytes: &[u8], pos: &mut usize) -> Option<Object> {
                     .get(*pos + 1)
                     .copied()
                     .is_none_or(|c| is_ws(c) || is_delim(c));
-                if next_delim {
-                    if let (Ok(id_num), Ok(id_gen)) =
+                if next_delim
+                    && let (Ok(id_num), Ok(id_gen)) =
                         (u32::try_from(first_int), u16::try_from(gen_num))
-                    {
-                        *pos += 1;
-                        return Some(Object::Reference((id_num, id_gen)));
-                    }
+                {
+                    *pos += 1;
+                    return Some(Object::Reference((id_num, id_gen)));
                 }
             }
         }
@@ -1102,14 +1093,13 @@ fn parse_name(bytes: &[u8], pos: &mut usize) -> Vec<u8> {
         if is_ws(b) || is_delim(b) {
             break;
         }
-        if b == b'#' {
-            if let (Some(&h1), Some(&h2)) = (bytes.get(*pos + 1), bytes.get(*pos + 2)) {
-                if let (Some(n1), Some(n2)) = (hex_nibble(h1), hex_nibble(h2)) {
-                    out.push((n1 << 4) | n2);
-                    *pos += 3;
-                    continue;
-                }
-            }
+        if b == b'#'
+            && let (Some(&h1), Some(&h2)) = (bytes.get(*pos + 1), bytes.get(*pos + 2))
+            && let (Some(n1), Some(n2)) = (hex_nibble(h1), hex_nibble(h2))
+        {
+            out.push((n1 << 4) | n2);
+            *pos += 3;
+            continue;
         }
         out.push(b);
         *pos += 1;
@@ -1156,12 +1146,12 @@ fn parse_literal_string(bytes: &[u8], pos: &mut usize) -> Vec<u8> {
                     b'0'..=b'7' => {
                         let mut val = u16::from(esc - b'0');
                         for _ in 0..2 {
-                            if let Some(&oct) = bytes.get(*pos) {
-                                if (b'0'..=b'7').contains(&oct) {
-                                    val = val * 8 + u16::from(oct - b'0');
-                                    *pos += 1;
-                                    continue;
-                                }
+                            if let Some(&oct) = bytes.get(*pos)
+                                && (b'0'..=b'7').contains(&oct)
+                            {
+                                val = val * 8 + u16::from(oct - b'0');
+                                *pos += 1;
+                                continue;
                             }
                             break;
                         }

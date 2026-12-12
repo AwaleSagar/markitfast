@@ -224,10 +224,10 @@ impl ResourceTracker {
     ///
     /// Returns [`Error::Timeout`] if the configured deadline has passed.
     pub fn check_timeout(&self) -> Result<()> {
-        if let (Some(deadline), Some(limit)) = (self.deadline, self.timeout) {
-            if Instant::now() >= deadline {
-                return Err(Error::Timeout { limit });
-            }
+        if let (Some(deadline), Some(limit)) = (self.deadline, self.timeout)
+            && Instant::now() >= deadline
+        {
+            return Err(Error::Timeout { limit });
         }
         Ok(())
     }
@@ -452,10 +452,10 @@ pub(crate) fn read_bounded_with_deadline(
     let mut chunk = [0u8; READ_CHUNK_BYTES];
 
     loop {
-        if let (Some(dl), Some(limit)) = (deadline, timeout) {
-            if Instant::now() >= dl {
-                return Err(Error::Timeout { limit });
-            }
+        if let (Some(dl), Some(limit)) = (deadline, timeout)
+            && Instant::now() >= dl
+        {
+            return Err(Error::Timeout { limit });
         }
 
         let n = limited.read(&mut chunk)?;
