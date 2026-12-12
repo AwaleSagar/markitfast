@@ -1,39 +1,44 @@
-"""markitfast: a fast Rust drop-in replacement for MarkItDown.
+# Adapted from Microsoft MarkItDown v0.1.10 (https://github.com/microsoft/markitdown),
+# MIT License, Copyright (c) Microsoft Corporation.
+# SPDX-FileCopyrightText: 2024-present Adam Fourney <adamfo@microsoft.com>
+#
+# SPDX-License-Identifier: MIT
 
-Usage matches MarkItDown:
+from .__about__ import __version__
+from ._markitdown import (
+    MarkItDown,
+    PRIORITY_SPECIFIC_FILE_FORMAT,
+    PRIORITY_GENERIC_FILE_FORMAT,
+)
+from ._base_converter import DocumentConverterResult, DocumentConverter
+from ._stream_info import StreamInfo
+from ._archive import ArchiveLimits
+from ._pdf_limits import PdfLimits
+from ._exceptions import (
+    ResourceLimitExceeded,
+    ArchiveLimitExceeded,
+    MarkItDownException,
+    MissingDependencyException,
+    FailedConversionAttempt,
+    FileConversionException,
+    UnsupportedFormatException,
+)
 
-    from markitfast import MarkItDown
-    result = MarkItDown().convert("report.csv")
-    print(result.markdown)
-"""
-
-import os
-from typing import BinaryIO, Optional, Union
-
-from ._markitfast import DocumentConverterResult, convert_bytes, convert_local
-
-__all__ = ["MarkItDown", "DocumentConverterResult"]
-
-
-class MarkItDown:
-    """Same interface as markitdown.MarkItDown (work in progress)."""
-
-    def __init__(self, enable_plugins: bool = False, **kwargs) -> None:
-        self.enable_plugins = enable_plugins
-
-    def convert(
-        self, source: Union[str, os.PathLike, BinaryIO], **kwargs
-    ) -> DocumentConverterResult:
-        if hasattr(source, "read"):
-            return self.convert_stream(source, **kwargs)
-        return self.convert_local(source, **kwargs)
-
-    def convert_local(
-        self, path: Union[str, os.PathLike], **kwargs
-    ) -> DocumentConverterResult:
-        return convert_local(os.fspath(path))
-
-    def convert_stream(
-        self, stream: BinaryIO, file_extension: Optional[str] = None, **kwargs
-    ) -> DocumentConverterResult:
-        return convert_bytes(stream.read(), file_extension)
+__all__ = [
+    "__version__",
+    "MarkItDown",
+    "DocumentConverter",
+    "DocumentConverterResult",
+    "MarkItDownException",
+    "ResourceLimitExceeded",
+    "ArchiveLimits",
+    "PdfLimits",
+    "ArchiveLimitExceeded",
+    "MissingDependencyException",
+    "FailedConversionAttempt",
+    "FileConversionException",
+    "UnsupportedFormatException",
+    "StreamInfo",
+    "PRIORITY_SPECIFIC_FILE_FORMAT",
+    "PRIORITY_GENERIC_FILE_FORMAT",
+]

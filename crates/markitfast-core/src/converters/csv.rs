@@ -30,7 +30,9 @@ impl Converter for CsvConverter {
         }
 
         if let Some(markdown) = render_simple_table(&text) {
-            return Ok(DocumentConverterResult::new(markdown));
+            return Ok(DocumentConverterResult::new(without_final_newline(
+                markdown,
+            )));
         }
 
         let mut rows = parse_csv_rows(&text);
@@ -65,8 +67,16 @@ impl Converter for CsvConverter {
             }
         }
 
-        Ok(DocumentConverterResult::new(out))
+        Ok(DocumentConverterResult::new(without_final_newline(out)))
     }
+}
+
+/// MarkItDown joins table rows with `\n`, so the table ends without a line break.
+fn without_final_newline(mut table: String) -> String {
+    if table.ends_with('\n') {
+        table.pop();
+    }
+    table
 }
 
 /// Write rectangular CSV directly from borrowed fields. Leave embedded delimiters,
@@ -273,7 +283,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 out.markdown,
-                "| name | notes |\n| --- | --- |\n| Alice | first second |\n| Bob | plain |\n"
+                "| name | notes |\n| --- | --- |\n| Alice | first second |\n| Bob | plain |"
             );
         }
     }
@@ -291,7 +301,7 @@ mod tests {
              | --- | --- | --- |\n\
              | Alice | 30 |  |\n\
              |  |  |  |\n\
-             | Bob | 40 | Seattle |\n"
+             | Bob | 40 | Seattle |"
         );
     }
 
@@ -304,7 +314,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             out.markdown,
-            "| a | b |\n| --- | --- |\n| left\\\\\\|right | left\\\\\\\\\\|right |\n"
+            "| a | b |\n| --- | --- |\n| left\\\\\\|right | left\\\\\\\\\\|right |"
         );
 
         let all_blank = CsvConverter

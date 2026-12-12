@@ -1,0 +1,86 @@
+usage: SYNTAX:
+
+    {prog} <OPTIONAL: FILENAME>
+    If FILENAME is empty, {prog} reads from stdin.
+
+EXAMPLE:
+
+    {prog} example.pdf
+
+    OR
+
+    cat example.pdf | {prog}
+
+    OR
+
+    {prog} < example.pdf
+
+    OR to save to a file use
+
+    {prog} example.pdf -o example.md
+
+    OR
+
+    {prog} example.pdf > example.md
+
+Convert various file formats to markdown.
+
+positional arguments:
+  filename
+
+options:
+  -h, --help            show this help message and exit
+  -v, --version         show the version number and exit
+  -o OUTPUT, --output OUTPUT
+                        Output file name. If not provided, output is written
+                        to stdout.
+  -x EXTENSION, --extension EXTENSION
+                        Provide a hint about the file extension (e.g., when
+                        reading from stdin).
+  -m MIME_TYPE, --mime-type MIME_TYPE
+                        Provide a hint about the file's MIME type.
+  -c CHARSET, --charset CHARSET
+                        Provide a hint about the file's charset (e.g., UTF-8).
+  -d, --use-docintel    Use Document Intelligence to extract text instead of
+                        offline conversion. Requires a valid Document
+                        Intelligence Endpoint.
+  --use-cu, --use-content-understanding
+                        Use Azure Content Understanding to extract text.
+                        Requires --cu-endpoint.
+  -e ENDPOINT, --endpoint ENDPOINT
+                        Document Intelligence Endpoint. Required if using
+                        Document Intelligence. Defaults to the
+                        MARKITDOWN_DOCINTEL_ENDPOINT environment variable.
+  --cu-endpoint CU_ENDPOINT
+                        Content Understanding Endpoint. Required if using
+                        --use-cu. Defaults to the MARKITDOWN_CU_ENDPOINT
+                        environment variable.
+  --cu-analyzer CU_ANALYZER
+                        Content Understanding analyzer ID. If not specified,
+                        auto-selects by file type.
+  --cu-file-types CU_FILE_TYPES
+                        Comma-separated list of file types to route to Content
+                        Understanding (e.g., pdf,jpeg,mp4). If omitted, all
+                        supported types are routed.
+  --docintel-model-id DOCINTEL_MODEL_ID
+                        Document Intelligence model ID (e.g., 'prebuilt-
+                        layout', 'prebuilt-invoice', or a custom model ID).
+                        Defaults to 'prebuilt-layout'.
+  --docintel-query-fields DOCINTEL_QUERY_FIELDS
+                        Comma-separated list of field names to extract via the
+                        billable Document Intelligence queryFields add-on (OCR
+                        file types only).
+  --docintel-features DOCINTEL_FEATURES
+                        Comma-separated Document Intelligence analysis add-ons
+                        for OCR file types. Available values: barcodes,
+                        formulas, keyValuePairs, languages, ocrHighResolution,
+                        and styleFont. The formulas, ocrHighResolution, and
+                        styleFont incur additional charges. No add-ons are
+                        enabled by default; use 'none' to explicitly request
+                        none.
+  -p, --use-plugins     Use 3rd-party plugins to convert files. Use --list-
+                        plugins to see installed plugins.
+  --list-plugins        List installed 3rd-party plugins. Plugins are loaded
+                        when using the -p or --use-plugins option.
+  --keep-data-uris      Keep data URIs (like base64-encoded images) in the
+                        output. By default, data URIs are truncated.

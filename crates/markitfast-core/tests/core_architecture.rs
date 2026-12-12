@@ -60,7 +60,7 @@ fn convert_reader_converts_csv_within_limit() {
             &StreamInfo::with_extension("csv"),
         )
         .unwrap();
-    assert_eq!(res.markdown, "| a | b |\n| --- | --- |\n| 1 | 2 |\n");
+    assert_eq!(res.markdown, "| a | b |\n| --- | --- |\n| 1 | 2 |");
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn recursive_zip_shares_cumulative_budget_and_depth() {
     let mut md = MarkItFast::with_options(opts);
     md.register_first_with_priority(Box::new(MiniZipConverter), PRIORITY_SPECIFIC_FILE_FORMAT);
     let res = md.convert_bytes(&outer, &StreamInfo::default()).unwrap();
-    assert_eq!(res.markdown, "| k | v |\n| --- | --- |\n| 1 | 2 |\n");
+    assert_eq!(res.markdown, "| k | v |\n| --- | --- |\n| 1 | 2 |");
 
     // Depth 1 blocks outer (1) -> inner (2).
     let strict_opts = ConversionOptions {

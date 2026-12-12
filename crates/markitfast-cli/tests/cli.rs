@@ -1,0 +1,407 @@
+//! Black-box tests of the `markitfast` binary against the `markitdown` CLI contract.
+
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers outside #[test] functions may panic"
+)]
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures")
+        .join(name)
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("markitfast-cli-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.join(name)
+}
+
+fn command(args: &[&str]) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_markitfast"));
+    cmd.args(args)
+        .env_remove("MARKITDOWN_DOCINTEL_ENDPOINT")
+        .env_remove("MARKITDOWN_CU_ENDPOINT");
+    cmd
+}
+
+fn run(args: &[&str]) -> Output {
+    command(args).stdin(Stdio::null()).output().unwrap()
+}
+
+fn run_stdin(args: &[&str], input: &[u8]) -> Output {
+    let mut child = command(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8(o.stdout.clone()).unwrap()
+}
+
+fn err(o: &Output) -> String {
+    String::from_utf8(o.stderr.clone()).unwrap()
+}
+
+const PEOPLE_MD: &str = "| name | city |\n| --- | --- |\n| Ada | London |\n| Linus | Helsinki |";
+
+#[test]
+fn version_prints_program_and_version() {
+    for flag in ["-v", "--version"] {
+        let o = run(&[flag]);
+        assert_eq!(o.status.code(), Some(0));
+        assert_eq!(
+            out(&o),
+            format!("markitfast {}\n", env!("CARGO_PKG_VERSION"))
+        );
+        assert_eq!(err(&o), "");
+    }
+}
+
+#[test]
+fn help_lists_every_option_and_docintel_charges() {
+    let o = run(&["--help"]);
+    assert_eq!(o.status.code(), Some(0));
+    let text = out(&o);
+    for needle in [
+        "usage: SYNTAX:",
+        "-o OUTPUT, --output OUTPUT",
+        "-x EXTENSION, --extension EXTENSION",
+        "-m MIME_TYPE, --mime-type MIME_TYPE",
+        "-c CHARSET, --charset CHARSET",
+        "-d, --use-docintel",
+        "--use-cu, --use-content-understanding",
+        "-e ENDPOINT, --endpoint ENDPOINT",
+        "--cu-endpoint CU_ENDPOINT",
+        "--cu-analyzer CU_ANALYZER",
+        "--cu-file-types CU_FILE_TYPES",
+        "--docintel-model-id DOCINTEL_MODEL_ID",
+        "-p, --use-plugins",
+        "--list-plugins",
+        "--keep-data-uris",
+    ] {
+        assert!(text.contains(needle), "missing {needle:?}");
+    }
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for needle in [
+        "barcodes, formulas, keyValuePairs, languages, ocrHighResolution, and styleFont",
+        "incur additional charges",
+        "No add-ons are enabled by default",
+        "billable Document Intelligence queryFields add-on",
+    ] {
+        assert!(flat.contains(needle), "missing {needle:?}");
+    }
+    assert_eq!(out(&run(&["-h"])), text);
+}
+
+#[test]
+fn invalid_flag_reports_usage_on_stderr_with_status_2() {
+    let o = run(&["--foobar"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert_eq!(out(&o), "");
+    let e = err(&o);
+    assert!(e.starts_with("usage: SYNTAX:"));
+    assert!(e.ends_with("markitfast: error: unrecognized arguments: --foobar\n"));
+}
+
+#[test]
+fn missing_option_value_is_a_parse_error() {
+    let o = run(&["-o"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(err(&o).ends_with("markitfast: error: argument -o/--output: expected one argument\n"));
+}
+
+#[test]
+fn docintel_and_cu_are_mutually_exclusive() {
+    let o = run(&[
+        "--use-cu",
+        "--cu-endpoint",
+        "https://fake",
+        "--use-docintel",
+        "-e",
+        "https://fake-di",
+        "fake.pdf",
+    ]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(err(&o).contains(
+        "argument -d/--use-docintel: not allowed with argument --use-cu/--use-content-understanding"
+    ));
+}
+
+#[test]
+fn list_plugins_reports_none_and_exits_zero() {
+    let o = run(&["--list-plugins"]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(
+        out(&o),
+        "Installed MarkItDown 3rd-party Plugins:\n\n  * No 3rd-party plugins installed.\n\nFind plugins by searching for the hashtag #markitdown-plugin on GitHub.\n\n"
+    );
+}
+
+#[test]
+fn use_plugins_is_accepted() {
+    let people = fixture("people.csv");
+    let o = run(&["-p", people.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(out(&o), format!("{PEOPLE_MD}\n"));
+}
+
+#[test]
+fn file_to_stdout_adds_one_newline_like_print() {
+    let people = fixture("people.csv");
+    let o = run(&[people.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(out(&o), format!("{PEOPLE_MD}\n"));
+    assert_eq!(err(&o), "");
+}
+
+#[test]
+fn output_file_has_exact_utf8_bytes_without_extra_newline() {
+    let people = fixture("people.csv");
+    let target = scratch("people.md");
+    let _ = std::fs::remove_file(&target);
+    let o = run(&["-o", target.to_str().unwrap(), people.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(out(&o), "");
+    assert_eq!(std::fs::read(&target).unwrap(), PEOPLE_MD.as_bytes());
+
+    let unicode = scratch("unicode.csv");
+    std::fs::write(&unicode, "name,city\nZoë,Köln\n").unwrap();
+    let target = scratch("unicode.md");
+    let o = run(&["-o", target.to_str().unwrap(), unicode.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(
+        std::fs::read(&target).unwrap(),
+        "| name | city |\n| --- | --- |\n| Zoë | Köln |".as_bytes()
+    );
+}
+
+#[test]
+fn empty_output_name_means_stdout() {
+    let people = fixture("people.csv");
+    let o = run(&["-o", "", people.to_str().unwrap()]);
+    assert_eq!(out(&o), format!("{PEOPLE_MD}\n"));
+}
+
+#[test]
+fn stdin_extension_hint_is_normalised() {
+    let data = std::fs::read(fixture("people.csv")).unwrap();
+    for hint in ["csv", ".csv", " CSV "] {
+        let o = run_stdin(&["-x", hint], &data);
+        assert_eq!(o.status.code(), Some(0), "{hint}");
+        assert_eq!(out(&o), format!("{PEOPLE_MD}\n"), "{hint}");
+    }
+    // Without a hint the same bytes are plain text.
+    let o = run_stdin(&[], &data);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(out(&o), "name,city\nAda,London\nLinus,Helsinki\n\n");
+}
+
+#[test]
+fn stdin_mime_and_charset_hints_apply() {
+    let latin1 = b"name,city\nZo\xe9,K\xf6ln\n";
+    let o = run_stdin(&["-m", "text/csv", "-c", "latin-1"], latin1);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(out(&o), "| name | city |\n| --- | --- |\n| Zoé | Köln |\n");
+}
+
+#[test]
+fn hints_apply_to_files_too() {
+    let latin1 = scratch("latin1.dat");
+    std::fs::write(&latin1, b"name,city\nZo\xe9,K\xf6ln\n").unwrap();
+    let path = latin1.to_str().unwrap();
+    let o = run(&["-x", "csv", "-c", "ISO-8859-1", path]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(out(&o), "| name | city |\n| --- | --- |\n| Zoé | Köln |\n");
+    let o = run(&["-m", "text/csv", "-c", "latin1", path]);
+    assert_eq!(out(&o), "| name | city |\n| --- | --- |\n| Zoé | Köln |\n");
+}
+
+#[test]
+fn invalid_hints_print_to_stdout_and_exit_one() {
+    let people = fixture("people.csv");
+    let p = people.to_str().unwrap();
+    for (args, message) in [
+        (vec!["-m", "text", p], "Invalid MIME type: text\n"),
+        (vec!["-m", "a/b/c", p], "Invalid MIME type: a/b/c\n"),
+        (
+            vec!["-c", "no-such-codec", p],
+            "Invalid charset: no-such-codec\n",
+        ),
+    ] {
+        let o = run(&args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        assert_eq!(out(&o), message);
+        assert_eq!(err(&o), "");
+    }
+    // Blank hints are ignored.
+    let o = run(&["-x", " ", "-m", "", "-c", " ", p]);
+    assert_eq!(o.status.code(), Some(0));
+}
+
+#[test]
+fn keep_data_uris_controls_truncation() {
+    let html = scratch("img.html");
+    let uri = format!("data:image/png;base64,{}", "QUJD".repeat(40));
+    std::fs::write(
+        &html,
+        format!("<html><body><img alt=\"x\" src=\"{uri}\"></body></html>"),
+    )
+    .unwrap();
+    let path = html.to_str().unwrap();
+    let truncated = out(&run(&[path]));
+    assert!(
+        truncated.contains("data:image/png;base64..."),
+        "{truncated}"
+    );
+    assert!(!truncated.contains(&uri));
+    let kept = out(&run(&["--keep-data-uris", path]));
+    assert!(kept.contains(&uri), "{kept}");
+}
+
+#[test]
+fn docintel_requires_endpoint_then_filename() {
+    let o = run(&["-d", "fake.pdf"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        out(&o),
+        "Document Intelligence Endpoint is required when using Document Intelligence. Pass -e/--endpoint or set MARKITDOWN_DOCINTEL_ENDPOINT.\n"
+    );
+    let o = run(&["-d", "-e", "https://fake-di"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        out(&o),
+        "Filename is required when using Document Intelligence.\n"
+    );
+}
+
+#[test]
+fn docintel_endpoint_falls_back_to_environment() {
+    let people = fixture("people.csv");
+    let mut cmd = command(&["-d", people.to_str().unwrap()]);
+    let o = cmd
+        .env("MARKITDOWN_DOCINTEL_ENDPOINT", "https://from-env")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    // CSV is not a Document Intelligence type, so the offline converter handles it.
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    assert_eq!(out(&o), format!("{PEOPLE_MD}\n"));
+    // An empty variable counts as unset.
+    let o = command(&["-d", people.to_str().unwrap()])
+        .env("MARKITDOWN_DOCINTEL_ENDPOINT", "")
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+}
+
+#[test]
+fn docintel_flags_are_accepted_without_a_service_call() {
+    let people = fixture("people.csv");
+    let o = run(&[
+        "--use-docintel",
+        "--endpoint",
+        "https://fake-di",
+        "--docintel-model-id",
+        "prebuilt-read",
+        "--docintel-features",
+        "none",
+        "--docintel-query-fields",
+        "Title,Author",
+        people.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+}
+
+#[test]
+fn use_cu_requires_endpoint_and_valid_file_types() {
+    let o = run(&["--use-cu", "fake.pdf"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(out(&o).contains("--cu-endpoint"));
+    assert!(out(&o).contains("MARKITDOWN_CU_ENDPOINT"));
+
+    for raw in ["nonsense", "pdf,nonsense"] {
+        let o = run(&[
+            "--use-content-understanding",
+            "--cu-endpoint",
+            "https://fake-cu",
+            "--cu-file-types",
+            raw,
+            "unused.pdf",
+        ]);
+        assert_eq!(o.status.code(), Some(1));
+        assert_eq!(out(&o), "Unknown file type: nonsense\n");
+    }
+}
+
+#[test]
+fn cu_file_types_exclude_other_formats_from_the_service() {
+    let people = fixture("people.csv");
+    let o = run(&[
+        "--use-cu",
+        "--cu-endpoint",
+        "https://fake-cu",
+        "--cu-file-types",
+        " , PDF, JPEG,, WAV, ",
+        people.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(out(&o), format!("{PEOPLE_MD}\n"));
+}
+
+#[test]
+fn cu_endpoint_environment_default_and_flag_override() {
+    let people = fixture("people.csv");
+    let o = command(&["--use-cu", people.to_str().unwrap()])
+        .env("MARKITDOWN_CU_ENDPOINT", "https://from-env")
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", out(&o));
+    let o = command(&[
+        "--use-cu",
+        "--cu-endpoint",
+        "https://flag",
+        people.to_str().unwrap(),
+    ])
+    .env("MARKITDOWN_CU_ENDPOINT", "")
+    .output()
+    .unwrap();
+    assert_eq!(o.status.code(), Some(0));
+}
+
+#[test]
+fn conversion_errors_go_to_stderr_with_status_one() {
+    let o = run(&["definitely-missing-file.csv"]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(out(&o), "");
+    assert!(err(&o).starts_with("markitfast: "));
+}
+
+#[test]
+fn data_and_file_uris_are_sources() {
+    let o = run(&[
+        "-x",
+        "csv",
+        "data:text/csv;base64,bmFtZSxjaXR5CkFkYSxMb25kb24K",
+    ]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(
+        out(&o),
+        "| name | city |\n| --- | --- |\n| Ada | London |\n"
+    );
+    let uri = format!(
+        "file://{}",
+        fixture("people.csv").canonicalize().unwrap().display()
+    );
+    let o = run(&[&uri]);
+    assert_eq!(out(&o), format!("{PEOPLE_MD}\n"));
+}
