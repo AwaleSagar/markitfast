@@ -12,14 +12,35 @@ categories.workspace = true
 [dependencies]
 thiserror.workspace = true
 csv.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+quick-xml.workspace = true
+scraper.workspace = true
+zip.workspace = true
+flate2.workspace = true
+calamine.workspace = true
+cfb.workspace = true
+encoding_rs.workspace = true
+codepage.workspace = true
+kamadak-exif.workspace = true
+lofty.workspace = true
+base64.workspace = true
+url.workspace = true
+percent-encoding.workspace = true
+lopdf = { workspace = true, optional = true }
+ureq = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 
 [features]
-default = []
-# Planned optional converters (see docs/PLAN.md, phase 3).
-pdf = []
+default = ["pdf"]
+# Pure-Rust local PDF conversion (enabled by default; disable with --no-default-features).
+pdf = ["dep:lopdf"]
+# Optional audio transcription hook/backends (metadata extraction works without this feature).
 audio = []
+# Optional OCR hook/backends for scanned PDFs and images.
 ocr = []
-llm = []
+# Optional HTTP/LLM clients for image captions and cloud converters.
+llm = ["dep:ureq", "dep:rustls"]
 
 [lints]
 workspace = true
