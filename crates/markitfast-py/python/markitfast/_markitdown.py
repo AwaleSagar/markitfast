@@ -16,7 +16,7 @@ from email.message import Message
 from email.utils import collapse_rfc2231_value
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import Any, BinaryIO, Dict, List, Optional, Union
+from typing import Any, BinaryIO, Dict, Iterable, List, Optional, Union
 from urllib.parse import urlparse
 from warnings import warn
 
@@ -74,6 +74,18 @@ _NATIVE_KWARGS = {
     "archive_limits",
     "pdf_limits",
 }
+
+
+def _buffer_input(buffer: io.BytesIO, chunks: Iterable[bytes], guard: PdfInputGuard) -> None:
+    """Apply both the general input cap and PDF limits before retaining each chunk."""
+    for chunk in chunks:
+        if buffer.tell() + len(chunk) > _native.MAX_INPUT_BYTES:
+            raise ResourceLimitExceeded(
+                f"input is larger than the {_native.MAX_INPUT_BYTES}-byte limit"
+            )
+        guard.add(chunk)
+        buffer.write(chunk)
+    buffer.seek(0)
 
 
 def _get_content_disposition_filename(content_disposition: str) -> Optional[str]:
@@ -485,21 +497,12 @@ class MarkItDown:
 
         # Buffer nonseekable input in memory, checking recognized PDFs before
         # retaining each chunk so their input budget cannot be exceeded.
-        if not stream.seekable():
+        if not hasattr(stream, "seekable") or not stream.seekable():
             guard = PdfInputGuard(
                 base_guess or StreamInfo(), self._pdf_limits_for(kwargs)
             )
             with io.BytesIO() as buffer:
-                total = 0
-                while data := stream.read(65536):
-                    total += len(data)
-                    if total > _native.MAX_INPUT_BYTES:
-                        raise ResourceLimitExceeded(
-                            f"input is larger than the {_native.MAX_INPUT_BYTES}-byte limit"
-                        )
-                    guard.add(data)
-                    buffer.write(data)
-                buffer.seek(0)
+                _buffer_input(buffer, iter(lambda: stream.read(_native.CHUNK_SIZE), b""), guard)
                 return self.convert_stream(buffer, stream_info=base_guess, **kwargs)
 
         if self._native_dispatch_ok(kwargs):
@@ -577,10 +580,7 @@ class MarkItDown:
                 base_guess = base_guess.copy_and_update(extension=file_extension)
             guard = PdfInputGuard(base_guess, self._pdf_limits_for(kwargs))
             with io.BytesIO() as buffer:
-                for data in chunks:
-                    guard.add(data)
-                    buffer.write(data)
-                buffer.seek(0)
+                _buffer_input(buffer, chunks, guard)
                 return self.convert_stream(
                     buffer, stream_info=base_guess, url=mock_url, **kwargs
                 )
@@ -666,10 +666,7 @@ class MarkItDown:
 
         guard = PdfInputGuard(base_guess, self._pdf_limits_for(kwargs))
         with io.BytesIO() as buffer:
-            for chunk in response.iter_content(chunk_size=65536):
-                guard.add(chunk)
-                buffer.write(chunk)
-            buffer.seek(0)
+            _buffer_input(buffer, response.iter_content(chunk_size=_native.CHUNK_SIZE), guard)
             if self._native_dispatch_ok(kwargs):
                 result = self._convert_native(base_guess, kwargs, stream=buffer)
                 if result is not None:
@@ -703,9 +700,7 @@ class MarkItDown:
         if limits is not None and not isinstance(limits, ArchiveLimits):
             raise TypeError("archive_limits must be an ArchiveLimits instance")
         options: Dict[str, Any] = {
-            "archive_limits": _native.effective_archive_limits(
-                self._archive_limits if limits is None else limits
-            ),
+            "archive_limits": self._archive_limits if limits is None else limits,
             "pdf_limits": self._pdf_limits_for(kwargs),
             "keep_data_uris": kwargs.get("keep_data_uris", False),
             "strict": kwargs.get("strict", False),
@@ -730,16 +725,16 @@ class MarkItDown:
         Failures other than resource-limit violations are retried on the Python
         path, which reports them as upstream does (attempts, converter identity).
         """
-        session = _native.new_session(**self._session_options(kwargs))
         try:
-            if path is not None:
-                markdown, title = session.convert_path(
-                    path, _native.info_tuple(base_guess)
-                )
-            else:
-                assert stream is not None
-                data = _native.read_remaining(stream)
-                markdown, title = session.convert(data, _native.info_tuple(base_guess))
+            with _native.conversion_session(**self._session_options(kwargs)) as session:
+                if path is not None:
+                    markdown, title = session.convert_path(
+                        path, _native.info_tuple(base_guess)
+                    )
+                else:
+                    assert stream is not None
+                    data = _native.read_remaining(stream)
+                    markdown, title = session.convert(data, _native.info_tuple(base_guess))
         except _native.NativeError as error:
             kind = error.args[0] if error.args else ""
             if kind in ("archive_limit", "resource_limit"):
@@ -755,15 +750,14 @@ class MarkItDown:
         kwargs.pop("pdf_limits", None)
         archive = self._archive_limits if limits is None else limits
         with archive_context(archive), pdf_context(pdf_limits):
-            session = _native.new_session(
-                archive_limits=_native.effective_archive_limits(archive),
+            with _native.conversion_session(
+                archive_limits=archive,
                 pdf_limits=pdf_limits,
                 keep_data_uris=kwargs.get("keep_data_uris", False),
                 style_map=kwargs.get("style_map", self._style_map),
                 llm_prompt=kwargs.get("llm_prompt", self._llm_prompt),
                 strict=kwargs.get("strict", False),
-            )
-            with _native.session_scope(session):
+            ) as session, _native.session_scope(session):
                 return self._convert_with_context(
                     file_stream=file_stream,
                     stream_info_guesses=stream_info_guesses,

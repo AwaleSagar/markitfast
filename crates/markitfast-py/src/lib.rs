@@ -18,7 +18,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use pyo3::create_exception;
-use pyo3::exceptions::PyException;
+use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -218,7 +218,7 @@ impl Session {
     #[new]
     #[pyo3(signature = (archive=None, pdf=None, keep_data_uris=false, style_map=None,
                         llm_prompt=None, language=None, timeout=None, max_input_bytes=None,
-                        strict=false))]
+                        strict=false, archive_used=None))]
     #[expect(clippy::too_many_arguments, reason = "mirrors the Python keyword set")]
     fn new(
         archive: Option<(u64, u64, u64, u32, f64, u64)>,
@@ -230,6 +230,7 @@ impl Session {
         timeout: Option<f64>,
         max_input_bytes: Option<u64>,
         strict: bool,
+        archive_used: Option<(usize, usize, u32)>,
     ) -> PyResult<Self> {
         let mut options = ConversionOptions::default();
         if let Some((member, total, entries, depth, ratio, grace)) = archive {
@@ -243,6 +244,15 @@ impl Session {
             };
             limits.validate().map_err(|e| native_err(&e))?;
             options = options.with_archive_limits(limits);
+        }
+        // Public limits must be positive. A parent ZIP can legitimately leave
+        // zero for its children, which can still convert non-archive files.
+        if let Some((bytes, entries, depth)) = archive_used {
+            let mut remaining = options.archive_limits.clone();
+            remaining.max_total_bytes = remaining.max_total_bytes.saturating_sub(bytes);
+            remaining.max_entries = remaining.max_entries.saturating_sub(entries);
+            remaining.max_depth = remaining.max_depth.saturating_sub(depth);
+            options = options.with_archive_limits(remaining);
         }
         if let Some((input, per_page, total, output)) = pdf {
             let limits = PdfLimits {
@@ -263,7 +273,9 @@ impl Session {
             options.max_input_bytes = to_usize(limit);
         }
         if let Some(seconds) = timeout.filter(|s| s.is_finite() && *s > 0.0) {
-            options = options.with_timeout(Duration::from_secs_f64(seconds));
+            let timeout = Duration::try_from_secs_f64(seconds)
+                .map_err(|_| PyValueError::new_err("timeout is out of range"))?;
+            options = options.with_timeout(timeout);
         }
         let tracker = ResourceTracker::from_options(&options);
         let dispatcher = dispatcher(options.clone());
@@ -272,6 +284,11 @@ impl Session {
             tracker,
             dispatcher,
         })
+    }
+
+    /// Native archive consumption to charge to the enclosing Python conversion.
+    fn archive_usage(&self) -> (usize, usize) {
+        (self.tracker.unpacked_bytes(), self.tracker.entries_seen())
     }
 
     /// Whether the named built-in converter accepts `data` with `info`.

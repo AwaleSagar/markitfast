@@ -11,7 +11,6 @@ from __future__ import annotations
 import io
 import threading
 from contextlib import contextmanager
-from dataclasses import replace
 from contextvars import ContextVar
 from typing import Any, BinaryIO, Iterator, Optional, Tuple
 
@@ -98,32 +97,20 @@ def translate(error: "native.NativeError") -> Exception:
     return ValueError(message)
 
 
-def effective_archive_limits(explicit: Optional[ArchiveLimits] = None) -> ArchiveLimits:
-    """Limits for a conversion started now.
-
-    Inside an archive that is already being read, the enclosing conversion's
-    budget continues: only what remains of it is available to the nested one.
-    """
-    budget = _archive._current_budget.get()
-    if budget is None:
-        return explicit if explicit is not None else ArchiveLimits()
-    limits = budget.limits
-    return replace(
-        limits,
-        max_total_bytes=max(1, budget.remaining),
-        max_entries=max(1, limits.max_entries - budget.entries),
-        max_depth=max(1, limits.max_depth - budget.depth),
-    )
-
-
 def new_session(
     archive_limits: Optional[ArchiveLimits] = None,
     pdf_limits: Optional[PdfLimits] = None,
     **options: Any,
 ) -> "native.Session":
     """Create a Rust session. Unset limits follow the active Python budgets."""
-    if archive_limits is None:
-        archive_limits = effective_archive_limits()
+    budget = _archive._current_budget.get()
+    used = None
+    if budget is not None:
+        budget.check()
+        archive_limits = budget.limits
+        used = (budget.bytes_read, budget.entries, budget.depth)
+    elif archive_limits is None:
+        archive_limits = ArchiveLimits()
     if pdf_limits is None:
         pdf_budget = _pdf_limits._current_pdf_budget.get()
         pdf_limits = pdf_budget.limits if pdf_budget is not None else PdfLimits()
@@ -131,12 +118,33 @@ def new_session(
     llm_prompt = options.get("llm_prompt")
     return native.Session(
         archive=archive_tuple(archive_limits),
+        archive_used=used,
         pdf=pdf_tuple(pdf_limits),
         keep_data_uris=bool(options.get("keep_data_uris", False)),
         style_map=style_map if isinstance(style_map, str) else None,
         llm_prompt=llm_prompt if isinstance(llm_prompt, str) else None,
         strict=bool(options.get("strict", False)),
     )
+
+
+@contextmanager
+def conversion_session(**options: Any) -> Iterator["native.Session"]:
+    """Charge native reads, including failed attempts, before the next sibling."""
+    session = new_session(**options)
+    budget = _archive._current_budget.get()
+    try:
+        yield session
+    except NativeError as error:
+        if budget is not None and error.args[:1] == ("archive_limit",):
+            budget.fail(str(translate(error)))
+        raise
+    finally:
+        if budget is not None:
+            size, entries = session.archive_usage()
+            budget.bytes_read += size
+            budget.entries += entries
+            if budget.remaining < 0 or budget.entries > budget.limits.max_entries:
+                budget.fail("Cumulative archive limits exceeded")
 
 
 @contextmanager
