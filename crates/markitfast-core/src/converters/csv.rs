@@ -29,6 +29,10 @@ impl Converter for CsvConverter {
             return Ok(DocumentConverterResult::new(""));
         }
 
+        if let Some(markdown) = render_simple_table(&text) {
+            return Ok(DocumentConverterResult::new(markdown));
+        }
+
         let mut rows = parse_csv_rows(&text);
         trim_outer_blank_rows(&mut rows);
 
@@ -63,6 +67,56 @@ impl Converter for CsvConverter {
 
         Ok(DocumentConverterResult::new(out))
     }
+}
+
+/// Write rectangular CSV directly from borrowed fields. Leave embedded delimiters,
+/// escaped quotes, blank records, bare CR, pipes and padding to the general parser.
+fn render_simple_table(text: &str) -> Option<String> {
+    if text.contains('|') {
+        return None;
+    }
+    let has_quotes = text.contains('"');
+    let mut out = String::with_capacity(text.len());
+    let mut width = 0;
+    for (index, row) in text.lines().enumerate() {
+        if row.is_empty() || row.contains('\r') {
+            return None;
+        }
+        let mut columns = 0;
+        out.push('|');
+        for field in row.split(',') {
+            // A split inside a quoted field leaves an unmatched quote. Discard
+            // the tentative output and reparse the full input in that case.
+            let cell = if has_quotes {
+                let value = match field.strip_prefix('"') {
+                    Some(rest) => rest.strip_suffix('"')?,
+                    None => field,
+                };
+                if value.contains('"') {
+                    return None;
+                }
+                value
+            } else {
+                field
+            };
+            out.push(' ');
+            out.push_str(cell);
+            out.push_str(" |");
+            columns += 1;
+        }
+        out.push('\n');
+        if index == 0 {
+            width = columns;
+            out.push('|');
+            for _ in 0..width {
+                out.push_str(" --- |");
+            }
+            out.push('\n');
+        } else if columns != width {
+            return None;
+        }
+    }
+    Some(out)
 }
 
 /// Parse RFC 4180 CSV supporting `\n`, `\r\n`, and standalone `\r` record separators,
@@ -177,6 +231,29 @@ fn trim_outer_blank_rows(rows: &mut Vec<Vec<String>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simple_table_preserves_empty_cells_and_unicode_and_defers_special_cases() {
+        assert_eq!(
+            render_simple_table("a,b,c\r\n,東京,\r\n,Å,").as_deref(),
+            Some("| a | b | c |\n| --- | --- | --- |\n|  | 東京 |  |\n|  | Å |  |\n")
+        );
+        assert_eq!(
+            render_simple_table("a,b\n\"\",\"London\"\n").as_deref(),
+            Some("| a | b |\n| --- | --- |\n|  | London |\n")
+        );
+        for input in [
+            "\"x\"\"y\"",
+            "\"a\nb\"",
+            "a,b\nx",
+            "a,b\n\nc,d",
+            "x\ry",
+            "a|b",
+            "\"x,y\"",
+        ] {
+            assert_eq!(render_simple_table(input), None);
+        }
+    }
 
     #[test]
     fn accepts_csv_extension_and_mimetypes() {

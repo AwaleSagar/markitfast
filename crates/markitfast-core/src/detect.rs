@@ -89,30 +89,38 @@ pub fn detect(bytes: &[u8], info: &StreamInfo) -> StreamInfo {
 /// is appended so dispatch can recover when no converter accepts the first guess.
 pub fn detect_guesses(bytes: &[u8], info: &StreamInfo) -> Vec<StreamInfo> {
     let primary = detect(bytes, info);
-    let mut guesses = vec![primary.clone()];
+    let fallback = fallback_guess(bytes, info, &primary);
+    let mut guesses = vec![primary];
+    guesses.extend(fallback);
+    guesses
+}
 
-    // Check if caller supplied an explicit extension or MIME type that might differ
-    // from the underlying bytes (e.g., mislabelled file).
-    let had_explicit_format = info.extension.is_some()
-        || info.mimetype.is_some()
-        || info.filename.is_some()
-        || info.local_path.is_some()
-        || info.url.is_some();
-
-    if had_explicit_format {
-        let mut sniffed = detect(bytes, &StreamInfo::default());
-        sniffed.filename = primary.filename.clone();
-        sniffed.local_path = primary.local_path.clone();
-        sniffed.url = primary.url.clone();
-
-        let differs = sniffed.extension.is_some()
-            && (sniffed.extension != primary.extension || sniffed.mimetype != primary.mimetype);
-        if differs {
-            guesses.push(sniffed);
-        }
+/// Probe file contents only if the explicit format did not select a converter.
+/// For JSON and Office files this can otherwise parse the input twice.
+pub(crate) fn fallback_guess(
+    bytes: &[u8],
+    info: &StreamInfo,
+    primary: &StreamInfo,
+) -> Option<StreamInfo> {
+    if info.extension.is_none()
+        && info.mimetype.is_none()
+        && info.filename.is_none()
+        && info.local_path.is_none()
+        && info.url.is_none()
+    {
+        return None;
     }
 
-    guesses
+    let mut sniffed = detect(bytes, &StreamInfo::default());
+    if sniffed.extension.is_none()
+        || (sniffed.extension == primary.extension && sniffed.mimetype == primary.mimetype)
+    {
+        return None;
+    }
+    sniffed.filename.clone_from(&primary.filename);
+    sniffed.local_path.clone_from(&primary.local_path);
+    sniffed.url.clone_from(&primary.url);
+    Some(sniffed)
 }
 
 fn normalize_hints(info: &StreamInfo) -> StreamInfo {
@@ -812,6 +820,22 @@ mod tests {
         let utf16_info = detect(utf16, &none);
         assert_eq!(utf16_info.extension.as_deref(), Some(".txt"));
         assert_eq!(utf16_info.charset.as_deref(), Some("utf-16le"));
+    }
+
+    #[test]
+    fn dispatch_preserves_content_fallback_for_unknown_extensions() {
+        let bytes = b"<html><body><h1>Title</h1></body></html>";
+        let info = StreamInfo::from_path(Path::new("page.unknown"));
+        let guesses = detect_guesses(bytes, &info);
+        assert_eq!(guesses.len(), 2);
+        assert_eq!(guesses[0].extension.as_deref(), Some(".unknown"));
+        assert_eq!(guesses[1].extension.as_deref(), Some(".html"));
+        assert_eq!(guesses[1].local_path, info.local_path);
+        let result = crate::MarkItFast::new()
+            .convert_bytes(bytes, &info)
+            .unwrap();
+        assert_eq!(result.markdown, "# Title");
+        assert_eq!(detect_guesses(bytes, &guesses[1]).len(), 1);
     }
 
     #[test]

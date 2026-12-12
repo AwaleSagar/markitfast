@@ -3,6 +3,7 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 
 use markitfast_core::{MarkItFast, StreamInfo};
 
@@ -48,14 +49,23 @@ fn convert_local(py: Python<'_>, path: String) -> PyResult<PyResult_> {
 #[pyo3(signature = (data, file_extension=None))]
 fn convert_bytes(
     py: Python<'_>,
-    data: Vec<u8>,
+    data: &Bound<'_, PyAny>,
     file_extension: Option<String>,
 ) -> PyResult<PyResult_> {
     let info = file_extension
         .as_deref()
         .map(StreamInfo::with_extension)
         .unwrap_or_default();
-    wrap(py.allow_threads(|| MarkItFast::new().convert_bytes(&data, &info)))
+    // Python bytes are immutable and the bound reference lives through allow_threads.
+    // Snapshot other inputs before releasing the GIL, as they may be mutable.
+    let owned;
+    let bytes = if let Ok(buffer) = data.downcast::<PyBytes>() {
+        buffer.as_bytes()
+    } else {
+        owned = data.extract::<Vec<u8>>()?;
+        owned.as_slice()
+    };
+    wrap(py.allow_threads(|| MarkItFast::new().convert_bytes(bytes, &info)))
 }
 
 #[pymodule]
