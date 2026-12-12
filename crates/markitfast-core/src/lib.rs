@@ -416,19 +416,8 @@ impl MarkItFast {
             });
         }
 
-        let guesses = detect_guesses(bytes, info);
-        let primary_ext = guesses
-            .first()
-            .and_then(|g| g.extension.clone())
-            .unwrap_or_else(|| "unknown".into());
-        let primary_mime = guesses
-            .first()
-            .and_then(|g| g.mimetype_essence().map(str::to_string));
-
-        for guess in guesses
-            .iter()
-            .chain(std::iter::once(&StreamInfo::default()))
-        {
+        let primary = detect(bytes, info);
+        let try_guess = |guess: &StreamInfo| -> Result<Option<DocumentConverterResult>> {
             let mut first_error: Option<Error> = None;
 
             for entry in &self.converters {
@@ -437,7 +426,7 @@ impl MarkItFast {
                     match entry.converter.convert_with_context(bytes, guess, ctx) {
                         Ok(mut result) => {
                             result.markdown = markdown::normalize_output(&result.markdown);
-                            return Ok(result);
+                            return Ok(Some(result));
                         }
                         Err(err) if err.is_terminal() => return Err(err),
                         Err(err) => {
@@ -451,22 +440,36 @@ impl MarkItFast {
 
             // If at least one converter accepted this guess and none succeeded,
             // surface the conversion error instead of falling back to a conflicting guess.
-            if let Some(err) = first_error {
-                return Err(err);
+            match first_error {
+                Some(err) => Err(err),
+                None => Ok(None),
             }
+        };
+
+        if let Some(result) = try_guess(&primary)? {
+            return Ok(result);
+        }
+        if let Some(fallback) = detect::fallback_guess(bytes, info, &primary) {
+            if let Some(result) = try_guess(&fallback)? {
+                return Ok(result);
+            }
+        }
+        if let Some(result) = try_guess(&StreamInfo::default())? {
+            return Ok(result);
         }
 
         #[cfg(not(feature = "pdf"))]
-        if primary_ext == ".pdf" || primary_mime.as_deref() == Some("application/pdf") {
+        if primary.extension.as_deref() == Some(".pdf")
+            || primary.mimetype_essence() == Some("application/pdf")
+        {
             return Err(Error::FeatureDisabled {
                 feature: "pdf",
                 format: ".pdf".into(),
             });
         }
 
-        #[cfg(feature = "pdf")]
-        let _ = primary_mime;
-
-        Err(Error::UnsupportedFormat(primary_ext))
+        Err(Error::UnsupportedFormat(
+            primary.extension.unwrap_or_else(|| "unknown".into()),
+        ))
     }
 }
