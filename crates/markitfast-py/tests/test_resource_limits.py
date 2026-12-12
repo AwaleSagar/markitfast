@@ -73,6 +73,14 @@ def test_exhausted_zip_can_still_render_plain_member():
     assert "hello" in result.markdown
 
 
+def test_enclosing_session_preserves_archive_error():
+    bundle = pack(("nested.zip", pack(("note.txt", b"hello"))))
+    with pytest.raises(ArchiveLimitExceeded, match="entry count"):
+        MarkItDown(archive_limits=ArchiveLimits(max_entries=1)).convert_stream(
+            BytesIO(bundle), file_extension=".zip"
+        )
+
+
 def test_http_and_data_uris_apply_general_limit_before_buffering(monkeypatch):
     monkeypatch.setattr(_native, "MAX_INPUT_BYTES", 5)
     md = MarkItDown()

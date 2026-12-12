@@ -143,8 +143,12 @@ def conversion_session(**options: Any) -> Iterator["native.Session"]:
             size, entries = session.archive_usage()
             budget.bytes_read += size
             budget.entries += entries
-            if budget.remaining < 0 or budget.entries > budget.limits.max_entries:
-                budget.fail("Cumulative archive limits exceeded")
+            # Preserve a terminal failure already raised by a Python converter.
+            if budget.failure is None:
+                if budget.remaining < 0:
+                    budget.fail("Archive total expansion limit exceeded")
+                if budget.entries > budget.limits.max_entries:
+                    budget.fail("Archive entry count limit exceeded")
 
 
 @contextmanager
