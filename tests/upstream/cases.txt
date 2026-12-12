@@ -1,0 +1,1366 @@
+tests/test_cli_misc.py::TestCLIArgs::test_cu_file_types_invalid_value[nonsense]
+tests/test_cli_misc.py::TestCLIArgs::test_cu_file_types_invalid_value[pdf,nonsense]
+tests/test_cli_misc.py::TestCLIArgs::test_cu_file_types_parsing[test.jpg-image/jpeg-prebuilt-documentSearch- , PDF, JPEG,, WAV, ]
+tests/test_cli_misc.py::TestCLIArgs::test_cu_file_types_parsing[test.jpg-image/jpeg-prebuilt-documentSearch-pdf,jpeg,wav]
+tests/test_cli_misc.py::TestCLIArgs::test_cu_file_types_parsing[test.pdf-application/pdf-prebuilt-documentSearch- , PDF, JPEG,, WAV, ]
+tests/test_cli_misc.py::TestCLIArgs::test_cu_file_types_parsing[test.pdf-application/pdf-prebuilt-documentSearch-pdf,jpeg,wav]
+tests/test_cli_misc.py::TestCLIArgs::test_cu_file_types_parsing[test.wav-audio/wav-prebuilt-audioSearch- , PDF, JPEG,, WAV, ]
+tests/test_cli_misc.py::TestCLIArgs::test_cu_file_types_parsing[test.wav-audio/wav-prebuilt-audioSearch-pdf,jpeg,wav]
+tests/test_cli_misc.py::TestCLIArgs::test_cu_file_types_single_value
+tests/test_cli_misc.py::TestCLIArgs::test_use_cu_and_use_docintel_mutually_exclusive
+tests/test_cli_misc.py::TestCLIArgs::test_use_cu_reads_from_stdin
+tests/test_cli_misc.py::TestCLIArgs::test_use_cu_wires_kwargs_to_markitdown
+tests/test_cli_misc.py::TestCLIArgs::test_use_cu_without_endpoint_exits
+tests/test_cli_misc.py::TestCLIArgs::test_use_docintel_wires_configuration[formulas,ocrHighResolution-expected_features0]
+tests/test_cli_misc.py::TestCLIArgs::test_use_docintel_wires_configuration[none-expected_features1]
+tests/test_cli_misc.py::TestEndpointEnvVars::test_empty_environment_variable_is_treated_as_unset
+tests/test_cli_misc.py::TestEndpointEnvVars::test_endpoint_read_from_environment[MARKITDOWN_CU_ENDPOINT-argv0-cu_endpoint]
+tests/test_cli_misc.py::TestEndpointEnvVars::test_endpoint_read_from_environment[MARKITDOWN_DOCINTEL_ENDPOINT-argv1-docintel_endpoint]
+tests/test_cli_misc.py::TestEndpointEnvVars::test_flag_overrides_environment
+tests/test_cli_misc.py::test_cli_stdin_obeys_input_budget
+tests/test_cli_misc.py::test_docintel_help_lists_features_and_charges
+tests/test_cli_misc.py::test_invalid_flag
+tests/test_cli_misc.py::test_version
+tests/test_cli_misc.py::test_windows_pipe_input_is_buffered_before_conversion
+tests/test_cli_vectors.py::test_convert_url[test_vector0]
+tests/test_cli_vectors.py::test_convert_url[test_vector10]
+tests/test_cli_vectors.py::test_convert_url[test_vector11]
+tests/test_cli_vectors.py::test_convert_url[test_vector12]
+tests/test_cli_vectors.py::test_convert_url[test_vector13]
+tests/test_cli_vectors.py::test_convert_url[test_vector14]
+tests/test_cli_vectors.py::test_convert_url[test_vector15]
+tests/test_cli_vectors.py::test_convert_url[test_vector16]
+tests/test_cli_vectors.py::test_convert_url[test_vector17]
+tests/test_cli_vectors.py::test_convert_url[test_vector18]
+tests/test_cli_vectors.py::test_convert_url[test_vector19]
+tests/test_cli_vectors.py::test_convert_url[test_vector1]
+tests/test_cli_vectors.py::test_convert_url[test_vector2]
+tests/test_cli_vectors.py::test_convert_url[test_vector3]
+tests/test_cli_vectors.py::test_convert_url[test_vector4]
+tests/test_cli_vectors.py::test_convert_url[test_vector5]
+tests/test_cli_vectors.py::test_convert_url[test_vector6]
+tests/test_cli_vectors.py::test_convert_url[test_vector7]
+tests/test_cli_vectors.py::test_convert_url[test_vector8]
+tests/test_cli_vectors.py::test_convert_url[test_vector9]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector0]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector10]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector11]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector12]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector13]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector14]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector15]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector16]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector17]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector18]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector19]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector1]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector2]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector3]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector4]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector5]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector6]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector7]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector8]
+tests/test_cli_vectors.py::test_input_from_stdin_without_hints[test_vector9]
+tests/test_cli_vectors.py::test_output_to_file[test_vector0]
+tests/test_cli_vectors.py::test_output_to_file[test_vector10]
+tests/test_cli_vectors.py::test_output_to_file[test_vector11]
+tests/test_cli_vectors.py::test_output_to_file[test_vector12]
+tests/test_cli_vectors.py::test_output_to_file[test_vector13]
+tests/test_cli_vectors.py::test_output_to_file[test_vector14]
+tests/test_cli_vectors.py::test_output_to_file[test_vector15]
+tests/test_cli_vectors.py::test_output_to_file[test_vector16]
+tests/test_cli_vectors.py::test_output_to_file[test_vector17]
+tests/test_cli_vectors.py::test_output_to_file[test_vector18]
+tests/test_cli_vectors.py::test_output_to_file[test_vector19]
+tests/test_cli_vectors.py::test_output_to_file[test_vector1]
+tests/test_cli_vectors.py::test_output_to_file[test_vector2]
+tests/test_cli_vectors.py::test_output_to_file[test_vector3]
+tests/test_cli_vectors.py::test_output_to_file[test_vector4]
+tests/test_cli_vectors.py::test_output_to_file[test_vector5]
+tests/test_cli_vectors.py::test_output_to_file[test_vector6]
+tests/test_cli_vectors.py::test_output_to_file[test_vector7]
+tests/test_cli_vectors.py::test_output_to_file[test_vector8]
+tests/test_cli_vectors.py::test_output_to_file[test_vector9]
+tests/test_cli_vectors.py::test_output_to_file_with_data_uris[test_vector0]
+tests/test_cli_vectors.py::test_output_to_file_with_data_uris[test_vector1]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector0]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector10]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector11]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector12]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector13]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector14]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector15]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector16]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector17]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector18]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector19]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector1]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector2]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector3]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector4]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector5]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector6]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector7]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector8]
+tests/test_cli_vectors.py::test_output_to_stdout[test_vector9]
+tests/test_csv.py::test_csv_all_blank_input_returns_empty_markdown
+tests/test_csv.py::test_csv_backslash_without_a_pipe_is_left_alone
+tests/test_csv.py::test_csv_blank_lines_between_rows_are_kept
+tests/test_csv.py::test_csv_carriage_returns_in_quoted_cell_collapse_to_spaces
+tests/test_csv.py::test_csv_leading_blank_line_does_not_destroy_the_table
+tests/test_csv.py::test_csv_long_backslash_runs[-]
+tests/test_csv.py::test_csv_long_backslash_runs[x|-x\\|]
+tests/test_csv.py::test_csv_long_backslash_runs[|-\\|]
+tests/test_csv.py::test_csv_long_blank_runs[after_header]
+tests/test_csv.py::test_csv_long_blank_runs[all]
+tests/test_csv.py::test_csv_long_blank_runs[leading]
+tests/test_csv.py::test_csv_long_blank_runs[trailing]
+tests/test_csv.py::test_csv_newline_in_quoted_cell_does_not_split_the_row
+tests/test_csv.py::test_csv_pipe_in_cell_is_escaped
+tests/test_csv.py::test_csv_pipe_in_header_is_escaped
+tests/test_csv.py::test_csv_pipe_preceded_by_backslash_is_still_escaped
+tests/test_csv.py::test_csv_pipe_preceded_by_two_backslashes_is_still_escaped
+tests/test_csv.py::test_csv_plain_values_are_unchanged
+tests/test_csv.py::test_csv_quoted_line_break_stays_inside_its_cell[cell-CR-CRLF]
+tests/test_csv.py::test_csv_quoted_line_break_stays_inside_its_cell[cell-CR-CR]
+tests/test_csv.py::test_csv_quoted_line_break_stays_inside_its_cell[cell-CR-LF]
+tests/test_csv.py::test_csv_quoted_line_break_stays_inside_its_cell[cell-CRLF-CRLF]
+tests/test_csv.py::test_csv_quoted_line_break_stays_inside_its_cell[cell-CRLF-CR]
+tests/test_csv.py::test_csv_quoted_line_break_stays_inside_its_cell[cell-CRLF-LF]
+tests/test_csv.py::test_csv_quoted_line_break_stays_inside_its_cell[cell-LF-CRLF]
+tests/test_csv.py::test_csv_quoted_line_break_stays_inside_its_cell[cell-LF-CR]
+tests/test_csv.py::test_csv_quoted_line_break_stays_inside_its_cell[cell-LF-LF]
+tests/test_csv.py::test_csv_record_separators_produce_a_table[False-CRLF]
+tests/test_csv.py::test_csv_record_separators_produce_a_table[False-CR]
+tests/test_csv.py::test_csv_record_separators_produce_a_table[False-LF]
+tests/test_csv.py::test_csv_record_separators_produce_a_table[True-CRLF]
+tests/test_csv.py::test_csv_record_separators_produce_a_table[True-CR]
+tests/test_csv.py::test_csv_record_separators_produce_a_table[True-LF]
+tests/test_csv.py::test_csv_table_matches_widest_row[preamble]
+tests/test_csv.py::test_csv_table_matches_widest_row[trailing-empty-fields]
+tests/test_csv.py::test_csv_table_matches_widest_row[widest-header]
+tests/test_csv.py::test_csv_table_matches_widest_row[widest-row-late]
+tests/test_csv.py::test_csv_trailing_blank_lines_are_skipped
+tests/test_csv.py::test_csv_utf8_bom_is_stripped_from_the_header
+tests/test_csv.py::test_csv_utf8_bom_is_stripped_when_charset_is_known
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.aac]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.avi]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.bmp]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.docx]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.eml]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.flac]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.flv]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.heic]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.heif]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.html]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.jpe]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.jpeg]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.jpg]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.m4a]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.m4v]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.md]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.mkv]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.mov]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.mp3]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.mp4]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.msg]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.ogg]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.pdf]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.png]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.pptx]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.rtf]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.tiff]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.txt]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.wav]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.webm]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.wma]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.wmv]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.xlsx]
+tests/test_cu.py::TestAcceptsExtension::test_accepts_supported_extensions[.xml]
+tests/test_cu.py::TestAcceptsExtension::test_rejects_unsupported_extensions[.csv]
+tests/test_cu.py::TestAcceptsExtension::test_rejects_unsupported_extensions[.epub]
+tests/test_cu.py::TestAcceptsExtension::test_rejects_unsupported_extensions[.json]
+tests/test_cu.py::TestAcceptsExtension::test_rejects_unsupported_extensions[.py]
+tests/test_cu.py::TestAcceptsExtension::test_rejects_unsupported_extensions[.rs]
+tests/test_cu.py::TestAcceptsExtension::test_rejects_unsupported_extensions[.zip]
+tests/test_cu.py::TestAcceptsFileTypeRestriction::test_m4v_value_matches_cli_input
+tests/test_cu.py::TestAcceptsFileTypeRestriction::test_restricted_to_audio
+tests/test_cu.py::TestAcceptsFileTypeRestriction::test_restricted_to_pdf_only
+tests/test_cu.py::TestAcceptsFileTypeRestriction::test_webm_value_matches_cli_input
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[application/pdf]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[audio/aac]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[audio/mpeg]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[audio/wav]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[audio/x-flac]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[audio/x-m4a]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[audio/x-ms-wma]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[audio/x-wav]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[image/jpeg]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[text/html]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[video/mp4]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[video/quicktime]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[video/webm]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[video/x-flv]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[video/x-m4v]
+tests/test_cu.py::TestAcceptsMime::test_accepts_supported_mimetypes[video/x-ms-wmv]
+tests/test_cu.py::TestAcceptsMime::test_rejects_unsupported_mimetypes[application/json]
+tests/test_cu.py::TestAcceptsMime::test_rejects_unsupported_mimetypes[application/zip]
+tests/test_cu.py::TestAcceptsMime::test_rejects_unsupported_mimetypes[text/csv]
+tests/test_cu.py::TestConvert::test_empty_result
+tests/test_cu.py::TestConvert::test_jpeg_returns_markdown
+tests/test_cu.py::TestConvert::test_mp4_returns_markdown
+tests/test_cu.py::TestConvert::test_pdf_returns_markdown
+tests/test_cu.py::TestConvert::test_wav_returns_markdown
+tests/test_cu.py::TestDetectFileType::test_canonical_mime_type[None-application/octet-stream]
+tests/test_cu.py::TestDetectFileType::test_canonical_mime_type[audio/x-flac-audio/flac]
+tests/test_cu.py::TestDetectFileType::test_canonical_mime_type[audio/x-m4a-audio/mp4]
+tests/test_cu.py::TestDetectFileType::test_canonical_mime_type[audio/x-wav-audio/wav]
+tests/test_cu.py::TestDetectFileType::test_canonical_mime_type[video/mp4-video/mp4]
+tests/test_cu.py::TestDetectFileType::test_canonical_mime_type[video/x-m4v-video/mp4]
+tests/test_cu.py::TestDetectFileType::test_conflicting_extension_and_mimetype_in_convert
+tests/test_cu.py::TestDetectFileType::test_content_type_for[flac-audio/x-flac-audio/flac]
+tests/test_cu.py::TestDetectFileType::test_content_type_for[m4v-None-video/mp4]
+tests/test_cu.py::TestDetectFileType::test_content_type_for[pdf-None-application/pdf]
+tests/test_cu.py::TestDetectFileType::test_content_type_for_resolves_conflicts_to_file_type[heif-image/heic-image/heic]
+tests/test_cu.py::TestDetectFileType::test_content_type_for_resolves_conflicts_to_file_type[heif-image/heif-image/heif]
+tests/test_cu.py::TestDetectFileType::test_content_type_for_resolves_conflicts_to_file_type[jpeg-video/mp4-image/jpeg]
+tests/test_cu.py::TestDetectFileType::test_content_type_for_resolves_conflicts_to_file_type[mp3-application/pdf-audio/mpeg]
+tests/test_cu.py::TestDetectFileType::test_content_type_for_resolves_conflicts_to_file_type[mp4-image/jpeg-video/mp4]
+tests/test_cu.py::TestDetectFileType::test_content_type_for_resolves_conflicts_to_file_type[pdf-audio/mpeg-application/pdf]
+tests/test_cu.py::TestDetectFileType::test_detects_audio_alias_from_mime_without_extension
+tests/test_cu.py::TestDetectFileType::test_detects_audio_from_mime_without_extension
+tests/test_cu.py::TestDetectFileType::test_detects_video_alias_from_mime_without_extension
+tests/test_cu.py::TestDetectFileType::test_detects_video_from_mime_without_extension
+tests/test_cu.py::TestDetectFileType::test_file_type_restriction_applies_to_mime
+tests/test_cu.py::TestGetAnalyzerError::test_nonexistent_analyzer_raises_value_error
+tests/test_cu.py::TestGetModality::test_audio_types
+tests/test_cu.py::TestGetModality::test_document_types
+tests/test_cu.py::TestGetModality::test_image_types
+tests/test_cu.py::TestGetModality::test_video_types
+tests/test_cu.py::TestMissingDependency::test_missing_deps_message
+tests/test_cu.py::TestRegistrationPriority::test_cu_registered_before_docintel
+tests/test_cu.py::TestResolveAnalyzerModality::test_custom_analyzer_calls_get_analyzer
+tests/test_cu.py::TestResolveAnalyzerModality::test_custom_analyzer_no_base_defaults_to_document
+tests/test_cu.py::TestResolveAnalyzerModality::test_get_analyzer_failure_raises_value_error
+tests/test_cu.py::TestResolveAnalyzerModality::test_known_audio_prebuilts
+tests/test_cu.py::TestResolveAnalyzerModality::test_known_document_prebuilts
+tests/test_cu.py::TestResolveAnalyzerModality::test_known_image_prebuilts
+tests/test_cu.py::TestResolveAnalyzerModality::test_known_video_prebuilts
+tests/test_cu.py::TestResolveAnalyzerModality::test_unknown_prebuilt_falls_back_to_get_analyzer
+tests/test_cu.py::TestSmartRouting::test_document_analyzer_routes_image_to_custom
+tests/test_cu.py::TestSmartRouting::test_document_analyzer_routes_mp3_to_prebuilt
+tests/test_cu.py::TestSmartRouting::test_document_analyzer_routes_mp4_to_prebuilt
+tests/test_cu.py::TestSmartRouting::test_document_analyzer_routes_pdf_to_custom
+tests/test_cu.py::TestSmartRouting::test_extension_only_input_uses_file_type_content_type
+tests/test_cu.py::TestSmartRouting::test_image_analyzer_routes_jpeg_to_custom
+tests/test_cu.py::TestSmartRouting::test_image_analyzer_routes_pdf_to_document_prebuilt
+tests/test_cu.py::TestSmartRouting::test_mime_alias_input_uses_canonical_content_type
+tests/test_cu.py::TestSmartRouting::test_mime_only_input_uses_auto_routing[audio/mpeg-prebuilt-audioSearch]
+tests/test_cu.py::TestSmartRouting::test_mime_only_input_uses_auto_routing[audio/x-wav-prebuilt-audioSearch]
+tests/test_cu.py::TestSmartRouting::test_mime_only_input_uses_auto_routing[video/mp4-prebuilt-videoSearch]
+tests/test_cu.py::TestSmartRouting::test_mime_only_input_uses_auto_routing[video/x-m4v-prebuilt-videoSearch]
+tests/test_cu.py::TestSmartRouting::test_no_analyzer_id_routes_image_to_document_search
+tests/test_cu.py::TestSmartRouting::test_no_analyzer_id_uses_auto_routing
+tests/test_docintel.py::test_docintel_accepts_html_extension
+tests/test_docintel.py::test_docintel_accepts_html_mimetype
+tests/test_docintel.py::test_docintel_api_version_custom
+tests/test_docintel.py::test_docintel_api_version_default_none
+tests/test_docintel_converter.py::test_client_constructed_with_user_agent_and_sdk_default_api_version
+tests/test_docintel_converter.py::test_convert_no_front_matter_when_no_documents
+tests/test_docintel_converter.py::test_convert_prepends_front_matter_when_fields_present
+tests/test_docintel_converter.py::test_convert_uses_default_model_id
+tests/test_docintel_converter.py::test_convert_uses_overridden_model_id
+tests/test_docintel_converter.py::test_default_api_version_uses_sdk_default
+tests/test_docintel_converter.py::test_default_model_id
+tests/test_docintel_converter.py::test_empty_features_disable_all_addons
+tests/test_docintel_converter.py::test_empty_selection_group_does_not_fall_back_to_content
+tests/test_docintel_converter.py::test_explicit_features_are_copied
+tests/test_docintel_converter.py::test_explicit_features_are_not_sent_for_office_types
+tests/test_docintel_converter.py::test_field_value_array_of_scalars
+tests/test_docintel_converter.py::test_field_value_currency
+tests/test_docintel_converter.py::test_field_value_falls_back_to_content
+tests/test_docintel_converter.py::test_field_value_typed_scalars
+tests/test_docintel_converter.py::test_fields_to_front_matter_basic
+tests/test_docintel_converter.py::test_fields_to_front_matter_empty_when_no_documents
+tests/test_docintel_converter.py::test_fields_to_front_matter_empty_when_no_fields
+tests/test_docintel_converter.py::test_fields_to_front_matter_omits_model_id_when_not_provided
+tests/test_docintel_converter.py::test_fields_with_special_chars_are_quoted
+tests/test_docintel_converter.py::test_front_matter_floats_round_trip[-0.0]
+tests/test_docintel_converter.py::test_front_matter_floats_round_trip[-1e+20]
+tests/test_docintel_converter.py::test_front_matter_floats_round_trip[-1e-07]
+tests/test_docintel_converter.py::test_front_matter_floats_round_trip[0.0]
+tests/test_docintel_converter.py::test_front_matter_floats_round_trip[1.25]
+tests/test_docintel_converter.py::test_front_matter_floats_round_trip[1.25e-07]
+tests/test_docintel_converter.py::test_front_matter_floats_round_trip[1.7976931348623157e+308]
+tests/test_docintel_converter.py::test_front_matter_floats_round_trip[1e+20]
+tests/test_docintel_converter.py::test_front_matter_floats_round_trip[1e-07]
+tests/test_docintel_converter.py::test_front_matter_floats_round_trip[5e-324]
+tests/test_docintel_converter.py::test_front_matter_preserves_empty_document_positions
+tests/test_docintel_converter.py::test_front_matter_preserves_separate_documents
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[+12065550100]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[- pending]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[00123]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[1e-7]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[1e20]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[[1, 2]]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[back\x08space]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[caf\xe9 \U0001f600]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[control\x1fend]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[control\x9fend]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[delete\x7fcharacter]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[line\u2028separator]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[next\x85line]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[noncharacter\ufffe]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[noncharacter\uffff]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[null\x00byte]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[on]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[page one\x0cpage two]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[paragraph\u2029separator]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[quote"backslash\\]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[tab\tnewline\nreturn\r]
+tests/test_docintel_converter.py::test_front_matter_string_keys_and_values_round_trip[vertical\x0btab]
+tests/test_docintel_converter.py::test_markitdown_forwards_docintel_kwargs
+tests/test_docintel_converter.py::test_no_features_are_enabled_by_default
+tests/test_docintel_converter.py::test_query_fields_adds_feature_for_ocr_types
+tests/test_docintel_converter.py::test_query_fields_extend_explicit_features_without_mutating_them
+tests/test_docintel_converter.py::test_query_fields_not_passed_for_office_types
+tests/test_docintel_converter.py::test_query_fields_passed_to_begin_analyze_document_for_pdf
+tests/test_docintel_converter.py::test_query_fields_skipped_for_office_types
+tests/test_docintel_converter.py::test_selection_group_preserves_selected_values_in_front_matter[:selected: :unselected:]
+tests/test_docintel_converter.py::test_selection_group_preserves_selected_values_in_front_matter[None]
+tests/test_docintel_converter.py::test_user_agent_string_format
+tests/test_docintel_converter.py::test_yaml_dump_nested_dict
+tests/test_docx.py::test_accent_templates_are_formattable
+tests/test_docx.py::test_arrow_accents_are_consistent
+tests/test_docx.py::test_block_image_keeps_its_table_cell
+tests/test_docx.py::test_caron_and_ring_accents
+tests/test_docx.py::test_convert_docx_with_style_missing_type
+tests/test_docx.py::test_declining_hook_preserves_a_real_document[False]
+tests/test_docx.py::test_declining_hook_preserves_a_real_document[True]
+tests/test_docx.py::test_declining_hook_preserves_native_output[ \n\t-False]
+tests/test_docx.py::test_declining_hook_preserves_native_output[ \n\t-True]
+tests/test_docx.py::test_declining_hook_preserves_native_output[-False]
+tests/test_docx.py::test_declining_hook_preserves_native_output[-True]
+tests/test_docx.py::test_declining_hook_preserves_native_output[None-False]
+tests/test_docx.py::test_declining_hook_preserves_native_output[None-True]
+tests/test_docx.py::test_default_ratio_rejects_highly_compressed_member
+tests/test_docx.py::test_dispatcher_can_fall_back_to_native_docx_after_hook_error
+tests/test_docx.py::test_doc_rlink
+tests/test_docx.py::test_docx_caller_style_map_overrides_embedded_style_map
+tests/test_docx.py::test_docx_comments
+tests/test_docx.py::test_docx_embedded_style_map_overrides_underline_default
+tests/test_docx.py::test_docx_equations
+tests/test_docx.py::test_docx_malformed_equations
+tests/test_docx.py::test_docx_preprocessing_bounds_transformed_and_unused_members[unused.bin]
+tests/test_docx.py::test_docx_preprocessing_bounds_transformed_and_unused_members[word/document.xml]
+tests/test_docx.py::test_docx_preprocessing_rejects_unsupported_members[unused.bin-bzip2]
+tests/test_docx.py::test_docx_preprocessing_rejects_unsupported_members[unused.bin-lzma]
+tests/test_docx.py::test_docx_preprocessing_rejects_unsupported_members[word/document.xml-bzip2]
+tests/test_docx.py::test_docx_preprocessing_rejects_unsupported_members[word/document.xml-lzma]
+tests/test_docx.py::test_docx_styles_with_redundant_default_namespace[False-False]
+tests/test_docx.py::test_docx_styles_with_redundant_default_namespace[False-True]
+tests/test_docx.py::test_docx_styles_with_redundant_default_namespace[True-False]
+tests/test_docx.py::test_docx_styles_with_redundant_default_namespace[True-True]
+tests/test_docx.py::test_docx_underlined_text_is_preserved
+tests/test_docx.py::test_docx_underlined_whitespace_is_preserved[<w:br/>-First\nLast]
+tests/test_docx.py::test_docx_underlined_whitespace_is_preserved[<w:t xml:space="preserve"> </w:t>-First Last]
+tests/test_docx.py::test_docx_underlined_whitespace_is_preserved[<w:t>&#160;</w:t>-First\xa0Last]
+tests/test_docx.py::test_docx_underlined_whitespace_is_preserved[<w:tab/>-First Last]
+tests/test_docx.py::test_docx_zip_filename_casing_mismatch
+tests/test_docx.py::test_docx_zip_filename_non_casing_mismatch_still_rejected
+tests/test_docx.py::test_fragment_placement_precedes_shared_html_conversion[<details><summary>Title</summary><p>Body</p></details>-<p>Before</p><details><summary>Title</summary><p>Body</p></details><p>After</p>]
+tests/test_docx.py::test_fragment_placement_precedes_shared_html_conversion[<div><p>one</p><p>two</p></div>-<p>Before</p><div><p>one</p><p>two</p></div><p>After</p>]
+tests/test_docx.py::test_fragment_placement_precedes_shared_html_conversion[<p>one</p><p>two</p>-<p>Before</p><p>one</p><p>two</p><p>After</p>]
+tests/test_docx.py::test_fragment_placement_precedes_shared_html_conversion[<pre><code>a &lt; b\n  *literal*</code></pre>-<p>Before</p><pre><code>a &lt; b\n  *literal*</code></pre><p>After</p>]
+tests/test_docx.py::test_fragment_placement_precedes_shared_html_conversion[<strong>text</strong>-<p>Before<strong>text</strong>After</p>]
+tests/test_docx.py::test_fragment_placement_precedes_shared_html_conversion[<table><tr><th>Key</th></tr><tr><td>Value</td></tr></table>-<p>Before</p><table><tr><th>Key</th></tr><tr><td>Value</td></tr></table><p>After</p>]
+tests/test_docx.py::test_fragment_placement_precedes_shared_html_conversion[<ul><li>one</li><li>two</li></ul>-<p>Before</p><ul><li>one</li><li>two</li></ul><p>After</p>]
+tests/test_docx.py::test_fragment_placement_precedes_shared_html_conversion[A &amp; B &lt; C-<p>BeforeA &amp; B &lt; CAfter</p>]
+tests/test_docx.py::test_fragment_placement_precedes_shared_html_conversion[lead<p>block</p>tail-<p>Beforelead</p><p>block</p><p>tailAfter</p>]
+tests/test_docx.py::test_fragment_placement_precedes_shared_html_conversion[one<br>two-<p>Beforeone<br/>twoAfter</p>]
+tests/test_docx.py::test_full_document_is_not_a_valid_fragment[<!DOCTYPE html><p>content</p>]
+tests/test_docx.py::test_full_document_is_not_a_valid_fragment[<body>content</body>]
+tests/test_docx.py::test_full_document_is_not_a_valid_fragment[<head><title>title</title></head>]
+tests/test_docx.py::test_full_document_is_not_a_valid_fragment[<html><body>document</body></html>]
+tests/test_docx.py::test_hook_errors_propagate_and_close_the_image_stream[False]
+tests/test_docx.py::test_hook_errors_propagate_and_close_the_image_stream[True]
+tests/test_docx.py::test_hook_inherits_preprocessing_and_style_precedence
+tests/test_docx.py::test_hook_reads_images_from_the_preprocessed_archive
+tests/test_docx.py::test_image_hook_does_not_change_public_conversion_signature
+tests/test_docx.py::test_image_html_does_not_create_nested_links[<a href="https://example.test/new">new</a>]
+tests/test_docx.py::test_image_html_does_not_create_nested_links[<p><a href="https://example.test/new">new</a></p>]
+tests/test_docx.py::test_inherited_hook_receives_images_and_options_in_order[False]
+tests/test_docx.py::test_inherited_hook_receives_images_and_options_in_order[True]
+tests/test_docx.py::test_invalid_return_is_not_silent_native_fallback[123]
+tests/test_docx.py::test_invalid_return_is_not_silent_native_fallback[<p>not a string</p>]
+tests/test_docx.py::test_invalid_return_is_not_silent_native_fallback[False]
+tests/test_docx.py::test_mammoth_does_not_swallow_hook_file_reference_errors
+tests/test_docx.py::test_many_images_have_independent_replacements
+tests/test_docx.py::test_math_italic_expression_is_fully_normalized
+tests/test_docx.py::test_math_italic_latin_alphabet_is_complete
+tests/test_docx.py::test_missing_dependencies_fail_before_invoking_hook
+tests/test_docx.py::test_missing_type_repair_preserves_namespaces[w]
+tests/test_docx.py::test_missing_type_repair_preserves_namespaces[word]
+tests/test_docx.py::test_multiple_images_and_native_fallback_keep_their_own_positions
+tests/test_docx.py::test_native_converter_does_not_add_image_processing
+tests/test_docx.py::test_nested_run_formatting_is_preserved_around_blocks
+tests/test_docx.py::test_omml_function_name_split_across_runs
+tests/test_docx.py::test_omml_known_function
+tests/test_docx.py::test_omml_known_function_split_across_runs
+tests/test_docx.py::test_omml_unknown_function_fallback
+tests/test_docx.py::test_other_namespace_dstrike_is_unchanged[w]
+tests/test_docx.py::test_other_namespace_dstrike_is_unchanged[word]
+tests/test_docx.py::test_override_can_delegate_to_super
+tests/test_docx.py::test_per_call_options_and_fragments_do_not_leak_between_conversions
+tests/test_docx.py::test_returned_image_and_literal_text_use_normal_html_rendering
+tests/test_docx.py::test_run_with_text_still_converts
+tests/test_docx.py::test_run_without_text_child_does_not_crash
+tests/test_docx.py::test_standalone_block_image_does_not_leave_empty_wrappers[None-<p>one</p><p>two</p>]
+tests/test_docx.py::test_standalone_block_image_does_not_leave_empty_wrappers[p => blockquote > p:fresh-<blockquote><p>one</p><p>two</p></blockquote>]
+tests/test_docx.py::test_standalone_block_image_does_not_leave_empty_wrappers[p => h2:fresh > strong-<p>one</p><p>two</p>]
+tests/test_docx.py::test_standalone_block_image_does_not_leave_empty_wrappers[p => ul > li:fresh-<ul><li><p>one</p><p>two</p></li></ul>]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[w-False-0]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[w-False-1]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[w-False-None]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[w-True-0]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[w-True-1]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[w-True-None]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[word-False-0]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[word-False-1]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[word-False-None]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[word-True-0]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[word-True-1]
+tests/test_docx.py::test_style_strike_repair_preserves_namespaces[word-True-None]
+tests/test_docx.py::test_styles_without_ids_are_removed[w]
+tests/test_docx.py::test_styles_without_ids_are_removed[word]
+tests/test_docx.py::test_subscript_with_missing_text_run_does_not_crash
+tests/test_docx.py::test_unmodified_accent_still_converts
+tests/test_docx.py::test_unreferenced_media_does_not_invoke_the_hook
+tests/test_docx.py::test_valid_styles_are_returned_unchanged[w]
+tests/test_docx.py::test_valid_styles_are_returned_unchanged[word]
+tests/test_epub.py::test_all_epub_reads_are_bounded[False-META-INF/container.xml]
+tests/test_epub.py::test_all_epub_reads_are_bounded[False-book.opf]
+tests/test_epub.py::test_all_epub_reads_are_bounded[False-chapter.xhtml]
+tests/test_epub.py::test_all_epub_reads_are_bounded[True-META-INF/container.xml]
+tests/test_epub.py::test_all_epub_reads_are_bounded[True-book.opf]
+tests/test_epub.py::test_all_epub_reads_are_bounded[True-chapter.xhtml]
+tests/test_epub.py::test_epub_honors_keep_data_uris
+tests/test_epub.py::test_epub_metadata_and_text_are_unchanged
+tests/test_epub.py::test_epub_metadata_nodevalue
+tests/test_epub.py::test_epub_rejects_unsupported_members[bzip2]
+tests/test_epub.py::test_epub_rejects_unsupported_members[lzma]
+tests/test_epub.py::test_epub_truncates_data_uris_by_default
+tests/test_epub.py::test_literally_encoded_zip_entry_still_resolves
+tests/test_epub.py::test_non_ascii_percent_encoded_href_resolves
+tests/test_epub.py::test_parent_relative_href_resolves
+tests/test_epub.py::test_percent_encoded_href_resolves_to_zip_entry
+tests/test_html.py::test_deeply_nested_html_fallback
+tests/test_html.py::test_fully_italicised_title_keeps_its_text
+tests/test_html.py::test_html_href_does_not_quote_query_or_fragment
+tests/test_html.py::test_html_href_preserves_encoded_slash
+tests/test_html.py::test_html_href_quotes_literal_percent_sign
+tests/test_html.py::test_html_href_quotes_malformed_percent_escape
+tests/test_html.py::test_html_href_still_quotes_raw_unicode_and_spaces
+tests/test_html.py::test_html_strikethrough_variants
+tests/test_html.py::test_html_underlined_content_is_preserved[ -First Last]
+tests/test_html.py::test_html_underlined_content_is_preserved[ word -First <u>word</u> Last]
+tests/test_html.py::test_html_underlined_content_is_preserved[&#160;-First\xa0Last]
+tests/test_html.py::test_html_underlined_content_is_preserved[-FirstLast]
+tests/test_html.py::test_html_underlined_content_is_preserved[<br>-First\nLast]
+tests/test_html.py::test_html_underlined_content_is_preserved[\t-First Last]
+tests/test_html.py::test_html_underlined_content_is_preserved[word-First<u>word</u>Last]
+tests/test_html.py::test_img_falls_back_to_data_src_when_src_missing
+tests/test_html.py::test_img_keeps_embedded_data_uri_over_data_src_when_keeping_data_uris
+tests/test_html.py::test_img_keeps_truncated_data_uri_when_no_data_src
+tests/test_html.py::test_img_prefers_data_src_over_placeholder_data_uri
+tests/test_html.py::test_img_uses_real_src_over_data_src_when_both_present
+tests/test_html.py::test_plain_title_is_read_from_the_title_span
+tests/test_html.py::test_preserves_non_utf8_percent_encoded_href_path
+tests/test_html.py::test_title_mixing_markup_and_plain_text_keeps_both_parts
+tests/test_html.py::test_underline_preserves_whitespace_verbatim[  ]
+tests/test_html.py::test_underline_preserves_whitespace_verbatim[ \t\n\xa0 ]
+tests/test_html.py::test_underline_preserves_whitespace_verbatim[ ]
+tests/test_html.py::test_underline_preserves_whitespace_verbatim[\n]
+tests/test_html.py::test_underline_preserves_whitespace_verbatim[\r\n]
+tests/test_html.py::test_underline_preserves_whitespace_verbatim[\t]
+tests/test_html.py::test_underline_preserves_whitespace_verbatim[\xa0]
+tests/test_html.py::test_underline_preserves_whitespace_verbatim[]
+tests/test_html.py::test_uppercase_data_image_uri_is_truncated_by_default
+tests/test_html.py::test_wikipedia_converter_blank_title
+tests/test_html.py::test_wikipedia_converter_no_title
+tests/test_image.py::test_exiftool_metadata_invocation_oserror
+tests/test_image.py::test_exiftool_metadata_with_no_path
+tests/test_image.py::test_exiftool_metadata_with_nonexistent_binary
+tests/test_image.py::test_image_caption_error_allows_fallback
+tests/test_image.py::test_image_caption_errors_propagate[False-metadata0]
+tests/test_image.py::test_image_caption_errors_propagate[False-metadata1]
+tests/test_image.py::test_image_caption_errors_propagate[True-metadata0]
+tests/test_image.py::test_image_caption_errors_propagate[True-metadata1]
+tests/test_image.py::test_image_successful_caption_response_is_unchanged[  Image caption.  -metadata0]
+tests/test_image.py::test_image_successful_caption_response_is_unchanged[  Image caption.  -metadata1]
+tests/test_image.py::test_image_successful_caption_response_is_unchanged[None-metadata0]
+tests/test_image.py::test_image_successful_caption_response_is_unchanged[None-metadata1]
+tests/test_image.py::test_image_without_llm_is_unchanged[metadata0]
+tests/test_image.py::test_image_without_llm_is_unchanged[metadata1]
+tests/test_image.py::test_markitdown_exiftool
+tests/test_module_misc.py::test_a_declared_charset_still_wins
+tests/test_module_misc.py::test_binary_with_a_csv_extension_is_not_a_table_of_none
+tests/test_module_misc.py::test_binary_with_a_text_extension_is_not_the_word_none
+tests/test_module_misc.py::test_buffered_input_without_writable_disk[large-data_uri]
+tests/test_module_misc.py::test_buffered_input_without_writable_disk[large-response]
+tests/test_module_misc.py::test_buffered_input_without_writable_disk[large-stream]
+tests/test_module_misc.py::test_buffered_input_without_writable_disk[small-data_uri]
+tests/test_module_misc.py::test_buffered_input_without_writable_disk[small-response]
+tests/test_module_misc.py::test_buffered_input_without_writable_disk[small-stream]
+tests/test_module_misc.py::test_charset_guesses_restore_nonzero_stream_position
+tests/test_module_misc.py::test_charset_sample_completes_only_the_split_character[\U0001f600-1]
+tests/test_module_misc.py::test_charset_sample_completes_only_the_split_character[\U0001f600-2]
+tests/test_module_misc.py::test_charset_sample_completes_only_the_split_character[\U0001f600-3]
+tests/test_module_misc.py::test_charset_sample_completes_only_the_split_character[\u65e5-1]
+tests/test_module_misc.py::test_charset_sample_completes_only_the_split_character[\u65e5-2]
+tests/test_module_misc.py::test_charset_sample_completes_only_the_split_character[\xe9-1]
+tests/test_module_misc.py::test_convert_case_insensitive_uri_schemes
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[FILE:////server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[FILE:////server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:%2F%2Fserver.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:%2F%2Fserver.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:%5C%5Cserver.example%5Cshare%5Cx.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:%5C%5Cserver.example%5Cshare%5Cx.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%2Fserver.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%2Fserver.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%2fserver.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%2fserver.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5C%3F%5CC:%5CTemp%5Cx.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5C%3F%5CC:%5CTemp%5Cx.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5C%3F%5CUNC%5Cserver.example%5Cshare%5Cx.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5C%3F%5CUNC%5Cserver.example%5Cshare%5Cx.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5C.%5CPhysicalDrive0-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5C.%5CPhysicalDrive0-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5C.%5CUNC%5Cserver.example%5Cshare%5Cx.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5C.%5CUNC%5Cserver.example%5Cshare%5Cx.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5Cserver.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5Cserver.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5cserver.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///%5cserver.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://////server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://////server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://///server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://///server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:////C:/Temp/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:////C:/Temp/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:////server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:////server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///\\server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:///\\server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%2Fserver.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%2Fserver.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%2fserver.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%2fserver.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5C%3F%5CC:%5CTemp%5Cx.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5C%3F%5CC:%5CTemp%5Cx.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5C%3F%5CUNC%5Cserver.example%5Cshare%5Cx.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5C%3F%5CUNC%5Cserver.example%5Cshare%5Cx.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5C.%5CPhysicalDrive0-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5C.%5CPhysicalDrive0-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5C.%5CUNC%5Cserver.example%5Cshare%5Cx.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5C.%5CUNC%5Cserver.example%5Cshare%5Cx.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5Cserver.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5Cserver.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5cserver.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/%5cserver.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost////server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost////server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost///server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost///server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost//server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost//server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/\\server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://localhost/\\server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file://server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:\\/server.example/share/x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:\\/server.example/share/x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:\\\\server.example\\share\\x.txt-convert]
+tests/test_module_misc.py::test_convert_rejects_remote_file_uri_before_file_access[file:\\\\server.example\\share\\x.txt-convert_uri]
+tests/test_module_misc.py::test_convert_response_prefers_extended_content_disposition_filename
+tests/test_module_misc.py::test_convert_response_uses_rfc5987_content_disposition_filename
+tests/test_module_misc.py::test_corrupt_member_retries_across_fallbacks_share_budget
+tests/test_module_misc.py::test_data_uri_chunk_boundaries[False]
+tests/test_module_misc.py::test_data_uri_chunk_boundaries[True]
+tests/test_module_misc.py::test_data_uris
+tests/test_module_misc.py::test_dispatcher_does_not_fall_back_after_limit
+tests/test_module_misc.py::test_exceptions
+tests/test_module_misc.py::test_exiftool_found_in_windows_directory_of_any_case[C:/Program Files (x86)/exiftool.exe]
+tests/test_module_misc.py::test_exiftool_found_in_windows_directory_of_any_case[C:\\WINDOWS\\system32\\exiftool.exe]
+tests/test_module_misc.py::test_exiftool_found_in_windows_directory_of_any_case[C:\\Windows\\System32\\exiftool.exe]
+tests/test_module_misc.py::test_exiftool_found_in_windows_directory_of_any_case[c:\\program files\\exiftool.exe]
+tests/test_module_misc.py::test_exiftool_outside_trusted_directories_is_ignored[/home/user/bin/exiftool]
+tests/test_module_misc.py::test_exiftool_outside_trusted_directories_is_ignored[/usr/bin/tools/exiftool]
+tests/test_module_misc.py::test_exiftool_outside_trusted_directories_is_ignored[C:\\WINDOWS\\system32\\tools\\exiftool.exe]
+tests/test_module_misc.py::test_exiftool_outside_trusted_directories_is_ignored[C:\\Windows\\Temp\\exiftool.exe]
+tests/test_module_misc.py::test_exiftool_posix_directory_match_is_exact
+tests/test_module_misc.py::test_explicit_charset_still_takes_precedence
+tests/test_module_misc.py::test_file_uri_rejects_unc_after_conversion
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[FILE:////server.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:%2F%2Fserver.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:%5C%5Cserver.example%5Cshare%5Cx.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:///%2Fserver.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:///%2fserver.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:///%5C%3F%5CC:%5CTemp%5Cx.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:///%5C%3F%5CUNC%5Cserver.example%5Cshare%5Cx.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:///%5C.%5CPhysicalDrive0]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:///%5C.%5CUNC%5Cserver.example%5Cshare%5Cx.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:///%5Cserver.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:///%5cserver.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://////server.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://///server.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:////C:/Temp/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:////server.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:///\\server.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost/%2Fserver.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost/%2fserver.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost/%5C%3F%5CC:%5CTemp%5Cx.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost/%5C%3F%5CUNC%5Cserver.example%5Cshare%5Cx.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost/%5C.%5CPhysicalDrive0]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost/%5C.%5CUNC%5Cserver.example%5Cshare%5Cx.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost/%5Cserver.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost/%5cserver.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost////server.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost///server.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost//server.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file://localhost/\\server.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:\\/server.example/share/x.txt]
+tests/test_module_misc.py::test_file_uri_rejects_unc_or_device_path[file:\\\\server.example\\share\\x.txt]
+tests/test_module_misc.py::test_file_uri_with_percent_encoded_windows_drive
+tests/test_module_misc.py::test_file_uris
+tests/test_module_misc.py::test_get_content_disposition_filename_decodes_rfc5987
+tests/test_module_misc.py::test_independent_threads_have_separate_budgets
+tests/test_module_misc.py::test_input_as_strings
+tests/test_module_misc.py::test_instance_defaults_per_call_override_and_fresh_budget
+tests/test_module_misc.py::test_invalid_limits[options0]
+tests/test_module_misc.py::test_invalid_limits[options1]
+tests/test_module_misc.py::test_invalid_limits[options2]
+tests/test_module_misc.py::test_invalid_limits[options3]
+tests/test_module_misc.py::test_invalid_limits[options4]
+tests/test_module_misc.py::test_invalid_limits[options5]
+tests/test_module_misc.py::test_invalid_limits[options6]
+tests/test_module_misc.py::test_invalid_limits[options7]
+tests/test_module_misc.py::test_invalid_limits[options8]
+tests/test_module_misc.py::test_invalid_limits[options9]
+tests/test_module_misc.py::test_ipynb_accepts_non_ascii
+tests/test_module_misc.py::test_ipynb_heading_title_preserves_leading_hash
+tests/test_module_misc.py::test_ipynb_utf8_sig_charset_still_works
+tests/test_module_misc.py::test_ipynb_with_a_utf8_bom_is_not_emitted_as_raw_json
+tests/test_module_misc.py::test_ipynb_with_a_utf8_bom_is_still_converted
+tests/test_module_misc.py::test_ipynb_without_a_bom_is_unchanged
+tests/test_module_misc.py::test_json_fixture_has_late_non_ascii_character
+tests/test_module_misc.py::test_local_file_uri_conversion[-%5C%5Cx.txt]
+tests/test_module_misc.py::test_local_file_uri_conversion[-notes caf\xe9.txt]
+tests/test_module_misc.py::test_local_file_uri_conversion[-notes.txt]
+tests/test_module_misc.py::test_local_file_uri_conversion[localhost-%5C%5Cx.txt]
+tests/test_module_misc.py::test_local_file_uri_conversion[localhost-notes caf\xe9.txt]
+tests/test_module_misc.py::test_local_file_uri_conversion[localhost-notes.txt]
+tests/test_module_misc.py::test_markitdown_llm
+tests/test_module_misc.py::test_markitdown_llm_parameters
+tests/test_module_misc.py::test_ordinary_fallback_attempts_share_budget
+tests/test_module_misc.py::test_ordinary_text_is_unchanged
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[ascii]
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[complete-utf8]
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[empty]
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[incomplete-after-lookahead]
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[incomplete-at-eof]
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[invalid-continuation]
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[non-utf8-prefix]
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[overlong]
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[short-incomplete]
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[short]
+tests/test_module_misc.py::test_other_charset_samples_are_unchanged[surrogate]
+tests/test_module_misc.py::test_resolved_path_validation[//server/share/x.txt-True]
+tests/test_module_misc.py::test_resolved_path_validation[/\\server/share/x.txt-True]
+tests/test_module_misc.py::test_resolved_path_validation[/home/user/x.txt-False]
+tests/test_module_misc.py::test_resolved_path_validation[C:/Temp/x.txt-False]
+tests/test_module_misc.py::test_resolved_path_validation[C:\\Temp\\x.txt-False]
+tests/test_module_misc.py::test_resolved_path_validation[\\/server/share/x.txt-True]
+tests/test_module_misc.py::test_resolved_path_validation[\\\\.\\PhysicalDrive0-True]
+tests/test_module_misc.py::test_resolved_path_validation[\\\\?\\C:\\Temp\\x.txt-True]
+tests/test_module_misc.py::test_resolved_path_validation[\\\\?\\UNC\\server\\share\\x.txt-True]
+tests/test_module_misc.py::test_resolved_path_validation[\\\\server\\share\\x.txt-True]
+tests/test_module_misc.py::test_resolved_path_validation[relative.txt-False]
+tests/test_module_misc.py::test_speech_transcription
+tests/test_module_misc.py::test_speech_transcription_uses_https
+tests/test_module_misc.py::test_split_utf8_json_preserves_content[\U0001f600-1]
+tests/test_module_misc.py::test_split_utf8_json_preserves_content[\U0001f600-2]
+tests/test_module_misc.py::test_split_utf8_json_preserves_content[\U0001f600-3]
+tests/test_module_misc.py::test_split_utf8_json_preserves_content[\u65e5-1]
+tests/test_module_misc.py::test_split_utf8_json_preserves_content[\u65e5-2]
+tests/test_module_misc.py::test_split_utf8_json_preserves_content[\xe9-1]
+tests/test_module_misc.py::test_stream_info_operations
+tests/test_module_misc.py::test_text_containing_the_word_none_survives
+tests/test_module_misc.py::test_the_fixture_really_is_undecodable
+tests/test_module_misc.py::test_windows_local_drive_uri[/C%3A/Temp/notes.txt-C:\\Temp\\notes.txt-]
+tests/test_module_misc.py::test_windows_local_drive_uri[/C%3A/Temp/notes.txt-C:\\Temp\\notes.txt-localhost]
+tests/test_module_misc.py::test_windows_local_drive_uri[/C%3a/Temp/notes.txt-C:\\Temp\\notes.txt-]
+tests/test_module_misc.py::test_windows_local_drive_uri[/C%3a/Temp/notes.txt-C:\\Temp\\notes.txt-localhost]
+tests/test_module_misc.py::test_windows_local_drive_uri[/C:/Temp/%255C%255Cx.txt-C:\\Temp\\%5C%5Cx.txt-]
+tests/test_module_misc.py::test_windows_local_drive_uri[/C:/Temp/%255C%255Cx.txt-C:\\Temp\\%5C%5Cx.txt-localhost]
+tests/test_module_misc.py::test_windows_local_drive_uri[/C:/Temp/notes%20caf%C3%A9.txt-C:\\Temp\\notes caf\xe9.txt-]
+tests/test_module_misc.py::test_windows_local_drive_uri[/C:/Temp/notes%20caf%C3%A9.txt-C:\\Temp\\notes caf\xe9.txt-localhost]
+tests/test_module_misc.py::test_windows_local_drive_uri[/C:/Temp/notes.txt-C:\\Temp\\notes.txt-]
+tests/test_module_misc.py::test_windows_local_drive_uri[/C:/Temp/notes.txt-C:\\Temp\\notes.txt-localhost]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector0]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector10]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector11]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector12]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector13]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector14]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector15]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector16]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector17]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector18]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector19]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector1]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector20]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector21]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector22]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector2]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector3]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector4]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector5]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector6]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector7]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector8]
+tests/test_module_vectors.py::test_convert_data_uri[test_vector9]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector0]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector10]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector11]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector12]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector13]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector14]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector15]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector16]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector17]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector18]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector19]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector1]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector20]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector21]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector22]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector2]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector3]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector4]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector5]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector6]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector7]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector8]
+tests/test_module_vectors.py::test_convert_file_uri[test_vector9]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector0]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector10]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector11]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector12]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector13]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector14]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector15]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector16]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector17]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector18]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector19]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector1]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector20]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector21]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector22]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector2]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector3]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector4]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector5]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector6]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector7]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector8]
+tests/test_module_vectors.py::test_convert_http_uri[test_vector9]
+tests/test_module_vectors.py::test_convert_keep_data_uris[test_vector0]
+tests/test_module_vectors.py::test_convert_keep_data_uris[test_vector1]
+tests/test_module_vectors.py::test_convert_local[test_vector0]
+tests/test_module_vectors.py::test_convert_local[test_vector10]
+tests/test_module_vectors.py::test_convert_local[test_vector11]
+tests/test_module_vectors.py::test_convert_local[test_vector12]
+tests/test_module_vectors.py::test_convert_local[test_vector13]
+tests/test_module_vectors.py::test_convert_local[test_vector14]
+tests/test_module_vectors.py::test_convert_local[test_vector15]
+tests/test_module_vectors.py::test_convert_local[test_vector16]
+tests/test_module_vectors.py::test_convert_local[test_vector17]
+tests/test_module_vectors.py::test_convert_local[test_vector18]
+tests/test_module_vectors.py::test_convert_local[test_vector19]
+tests/test_module_vectors.py::test_convert_local[test_vector1]
+tests/test_module_vectors.py::test_convert_local[test_vector20]
+tests/test_module_vectors.py::test_convert_local[test_vector21]
+tests/test_module_vectors.py::test_convert_local[test_vector22]
+tests/test_module_vectors.py::test_convert_local[test_vector2]
+tests/test_module_vectors.py::test_convert_local[test_vector3]
+tests/test_module_vectors.py::test_convert_local[test_vector4]
+tests/test_module_vectors.py::test_convert_local[test_vector5]
+tests/test_module_vectors.py::test_convert_local[test_vector6]
+tests/test_module_vectors.py::test_convert_local[test_vector7]
+tests/test_module_vectors.py::test_convert_local[test_vector8]
+tests/test_module_vectors.py::test_convert_local[test_vector9]
+tests/test_module_vectors.py::test_convert_stream_keep_data_uris[test_vector0]
+tests/test_module_vectors.py::test_convert_stream_keep_data_uris[test_vector1]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector0]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector10]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector11]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector12]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector13]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector14]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector15]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector16]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector17]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector18]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector19]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector1]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector20]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector21]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector22]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector2]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector3]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector4]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector5]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector6]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector7]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector8]
+tests/test_module_vectors.py::test_convert_stream_with_hints[test_vector9]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector0]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector10]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector11]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector12]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector13]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector14]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector15]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector16]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector17]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector18]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector19]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector1]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector20]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector21]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector22]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector2]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector3]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector4]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector5]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector6]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector7]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector8]
+tests/test_module_vectors.py::test_convert_stream_without_hints[test_vector9]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector0]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector10]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector11]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector12]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector13]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector14]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector15]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector16]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector17]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector18]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector19]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector1]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector20]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector21]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector22]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector2]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector3]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector4]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector5]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector6]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector7]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector8]
+tests/test_module_vectors.py::test_guess_stream_info[test_vector9]
+tests/test_outlook_msg.py::test_ansi_message_is_not_silently_empty
+tests/test_outlook_msg.py::test_ansi_message_keeps_headers_and_body
+tests/test_outlook_msg.py::test_ansi_terminators_are_removed[\x00-0]
+tests/test_outlook_msg.py::test_ansi_terminators_are_removed[\x00-1252]
+tests/test_outlook_msg.py::test_ansi_terminators_are_removed[\x00-20127]
+tests/test_outlook_msg.py::test_ansi_terminators_are_removed[\x00-99999]
+tests/test_outlook_msg.py::test_ansi_terminators_are_removed[\x00\x00-0]
+tests/test_outlook_msg.py::test_ansi_terminators_are_removed[\x00\x00-1252]
+tests/test_outlook_msg.py::test_ansi_terminators_are_removed[\x00\x00-20127]
+tests/test_outlook_msg.py::test_ansi_terminators_are_removed[\x00\x00-99999]
+tests/test_outlook_msg.py::test_ansi_terminators_are_removed_without_a_detected_charset
+tests/test_outlook_msg.py::test_codepage_needing_a_codec_alias_is_honored
+tests/test_outlook_msg.py::test_declared_codepage_decodes_cyrillic_headers
+tests/test_outlook_msg.py::test_declared_codepage_decodes_short_latin_headers
+tests/test_outlook_msg.py::test_empty_ansi_properties_are_omitted[-0]
+tests/test_outlook_msg.py::test_empty_ansi_properties_are_omitted[-1252]
+tests/test_outlook_msg.py::test_empty_ansi_properties_are_omitted[\x00-0]
+tests/test_outlook_msg.py::test_empty_ansi_properties_are_omitted[\x00-1252]
+tests/test_outlook_msg.py::test_empty_ansi_properties_are_omitted[\x00\x00-0]
+tests/test_outlook_msg.py::test_empty_ansi_properties_are_omitted[\x00\x00-1252]
+tests/test_outlook_msg.py::test_greek_codepage_is_honored
+tests/test_outlook_msg.py::test_internet_codepage_decodes_the_body
+tests/test_outlook_msg.py::test_invalid_japanese_bytes_fall_back_to_detection[50221-\x1b(I~\x1b(B]
+tests/test_outlook_msg.py::test_invalid_japanese_bytes_fall_back_to_detection[50222-\x0e~\x0f]
+tests/test_outlook_msg.py::test_japanese_codepages_decode_without_detection[50220-\x1b$BF|K\8l\x1b(B-\u65e5\u672c\u8a9e]
+tests/test_outlook_msg.py::test_japanese_codepages_decode_without_detection[50221-\x1b$BF|K\\x1b(I6@6E\x1b(B ABC-\u65e5\u672c\uff76\uff80\uff76\uff85 ABC]
+tests/test_outlook_msg.py::test_japanese_codepages_decode_without_detection[50221-\x1b(I6@6E\x1b(B-\uff76\uff80\uff76\uff85]
+tests/test_outlook_msg.py::test_japanese_codepages_decode_without_detection[50222-ABC \x0e6@6E\x0f XYZ-ABC \uff76\uff80\uff76\uff85 XYZ]
+tests/test_outlook_msg.py::test_japanese_codepages_decode_without_detection[50222-Plain ASCII-Plain ASCII]
+tests/test_outlook_msg.py::test_japanese_codepages_decode_without_detection[50222-\x0e6@6E-\uff76\uff80\uff76\uff85]
+tests/test_outlook_msg.py::test_japanese_codepages_decode_without_detection[50222-\x0e6@6E\x0f-\uff76\uff80\uff76\uff85]
+tests/test_outlook_msg.py::test_japanese_codepages_decode_without_detection[50222-\x0e6@\x0f/\x0e6E\x0f-\uff76\uff80/\uff76\uff85]
+tests/test_outlook_msg.py::test_japanese_codepages_decode_without_detection[50222-\x1b$BF|\x0e6@6E\x0fK\\x1b(B-\u65e5\uff76\uff80\uff76\uff85\u672c]
+tests/test_outlook_msg.py::test_japanese_codepages_decode_without_detection[50222-\x1b(J\\x0e6@6E\x0f~\x1b(B-\xa5\uff76\uff80\uff76\uff85\u203e]
+tests/test_outlook_msg.py::test_japanese_internet_codepage_decodes_body[50221-\x1b(I6@6E\x1b(B]
+tests/test_outlook_msg.py::test_japanese_internet_codepage_decodes_body[50222-\x0e6@6E\x0f]
+tests/test_outlook_msg.py::test_missing_codepage_falls_back_to_detection
+tests/test_outlook_msg.py::test_real_unicode_fixture_still_converts
+tests/test_outlook_msg.py::test_undecodable_bytes_fall_back_to_detection
+tests/test_outlook_msg.py::test_unicode_message_is_unaffected
+tests/test_outlook_msg.py::test_unsupported_codepage_falls_back_to_detection
+tests/test_outlook_msg.py::test_utf8_codepage_is_honored
+tests/test_pdf.py::TestMasterFormatPartialNumbering::test_masterformat_content_preserved
+tests/test_pdf.py::TestMasterFormatPartialNumbering::test_masterformat_partial_numbering_not_split
+tests/test_pdf.py::TestMasterFormatPartialNumbering::test_merge_partial_numbering_with_empty_lines_between[multiple-blank-lines]
+tests/test_pdf.py::TestMasterFormatPartialNumbering::test_merge_partial_numbering_with_empty_lines_between[one-blank-line]
+tests/test_pdf.py::TestMasterFormatPartialNumbering::test_merge_partial_numbering_with_empty_lines_between[whitespace-only-lines]
+tests/test_pdf.py::TestMasterFormatPartialNumbering::test_multiple_partial_numberings_all_merged
+tests/test_pdf.py::TestMasterFormatPartialNumbering::test_partial_numbering_pattern_regex
+tests/test_pdf.py::TestPdfFullOutputComparison::test_academic_paper_full_output
+tests/test_pdf.py::TestPdfFullOutputComparison::test_medical_scan_full_output
+tests/test_pdf.py::TestPdfFullOutputComparison::test_movie_theater_full_output
+tests/test_pdf.py::TestPdfFullOutputComparison::test_receipt_full_output
+tests/test_pdf.py::TestPdfFullOutputComparison::test_repair_multipage_full_output
+tests/test_pdf.py::TestPdfFullOutputComparison::test_sparse_borderless_table_full_output
+tests/test_pdf.py::TestPdfMemoryOptimization::test_mixed_pdf_uses_form_extraction_per_page
+tests/test_pdf.py::TestPdfMemoryOptimization::test_only_one_pdfplumber_open_call
+tests/test_pdf.py::TestPdfMemoryOptimization::test_page_close_called_on_every_page
+tests/test_pdf.py::TestPdfMemoryOptimization::test_plain_text_pdf_falls_back_to_pdfminer
+tests/test_pdf.py::TestPdfMemoryOptimization::test_plain_text_pdf_still_closes_all_pages
+tests/test_pdf.py::TestPdfMemoryOptimization::test_real_pdf_page_cleanup
+tests/test_pdf.py::TestPdfTableExtraction::test_academic_pdf_extraction
+tests/test_pdf.py::TestPdfTableExtraction::test_borderless_table_correct_position
+tests/test_pdf.py::TestPdfTableExtraction::test_borderless_table_extraction
+tests/test_pdf.py::TestPdfTableExtraction::test_borderless_table_no_duplication
+tests/test_pdf.py::TestPdfTableExtraction::test_movie_theater_booking_pdf_extraction
+tests/test_pdf.py::TestPdfTableExtraction::test_multipage_invoice_extraction
+tests/test_pdf.py::TestPdfTableExtraction::test_receipt_pdf_extraction
+tests/test_pdf.py::TestPdfTableMarkdownFormat::test_markdown_table_columns_have_pipes
+tests/test_pdf.py::TestPdfTableMarkdownFormat::test_markdown_table_has_pipe_format
+tests/test_pdf.py::TestPdfTableStructureConsistency::test_all_pdfs_table_rows_consistent[RECEIPT-2024-TXN-98765_retail_purchase.pdf-0]
+tests/test_pdf.py::TestPdfTableStructureConsistency::test_all_pdfs_table_rows_consistent[REPAIR-2022-INV-001_multipage.pdf-6]
+tests/test_pdf.py::TestPdfTableStructureConsistency::test_all_pdfs_table_rows_consistent[SPARSE-2024-INV-1234_borderless_table.pdf-2]
+tests/test_pdf.py::TestPdfTableStructureConsistency::test_all_pdfs_table_rows_consistent[test.pdf-0]
+tests/test_pdf.py::TestPdfTableStructureConsistency::test_borderless_table_data_integrity
+tests/test_pdf.py::TestPdfTableStructureConsistency::test_borderless_table_structure
+tests/test_pdf.py::TestPdfTableStructureConsistency::test_multipage_invoice_table_structure
+tests/test_pdf.py::TestPdfTableStructureConsistency::test_receipt_has_no_tables
+tests/test_pdf.py::test_character_limit_precedes_allocation[False-miner]
+tests/test_pdf.py::test_character_limit_precedes_allocation[False-plumber]
+tests/test_pdf.py::test_character_limit_precedes_allocation[True-miner]
+tests/test_pdf.py::test_character_limit_precedes_allocation[True-plumber]
+tests/test_pdf.py::test_character_limit_precedes_allocation_terminal_context
+tests/test_pdf.py::test_concurrent_budgets_are_independent
+tests/test_pdf.py::test_fallback_shares_budget_and_limit_does_not_retry
+tests/test_pdf.py::test_input_limit_exact_boundary_and_short_reads
+tests/test_pdf.py::test_instance_limits_override_and_terminal_dispatch
+tests/test_pdf.py::test_invalid_limits[-1-max_chars_per_page]
+tests/test_pdf.py::test_invalid_limits[-1-max_input_bytes]
+tests/test_pdf.py::test_invalid_limits[-1-max_output_chars]
+tests/test_pdf.py::test_invalid_limits[-1-max_total_chars]
+tests/test_pdf.py::test_invalid_limits[0-max_chars_per_page]
+tests/test_pdf.py::test_invalid_limits[0-max_input_bytes]
+tests/test_pdf.py::test_invalid_limits[0-max_output_chars]
+tests/test_pdf.py::test_invalid_limits[0-max_total_chars]
+tests/test_pdf.py::test_invalid_limits[1.5-max_chars_per_page]
+tests/test_pdf.py::test_invalid_limits[1.5-max_input_bytes]
+tests/test_pdf.py::test_invalid_limits[1.5-max_output_chars]
+tests/test_pdf.py::test_invalid_limits[1.5-max_total_chars]
+tests/test_pdf.py::test_invalid_limits[None-max_chars_per_page]
+tests/test_pdf.py::test_invalid_limits[None-max_input_bytes]
+tests/test_pdf.py::test_invalid_limits[None-max_output_chars]
+tests/test_pdf.py::test_invalid_limits[None-max_total_chars]
+tests/test_pdf.py::test_invalid_limits[True-max_chars_per_page]
+tests/test_pdf.py::test_invalid_limits[True-max_input_bytes]
+tests/test_pdf.py::test_invalid_limits[True-max_output_chars]
+tests/test_pdf.py::test_invalid_limits[True-max_total_chars]
+tests/test_pdf.py::test_markitdown_remote
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[text-data]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[text-data_percent]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[text-http]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[text-seekable]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[text-stream]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip-data]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip-data_percent]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip-http]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip-seekable]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip-stream]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip_pdf_extension-data]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip_pdf_extension-data_percent]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip_pdf_extension-http]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip_pdf_extension-seekable]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip_pdf_extension-stream]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip_pdf_mimetype-data]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip_pdf_mimetype-data_percent]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip_pdf_mimetype-http]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip_pdf_mimetype-seekable]
+tests/test_pdf.py::test_non_pdf_acquisition_is_not_subject_to_pdf_input_limit[zip_pdf_mimetype-stream]
+tests/test_pdf.py::test_output_limit_during_pdfminer_writes
+tests/test_pdf.py::test_output_limit_stops_native_conversion_without_fallback
+tests/test_pdf.py::test_pdf_converter_rejects_zip_without_poisoning_budget[-PK\x03\x04]
+tests/test_pdf.py::test_pdf_converter_rejects_zip_without_poisoning_budget[-PK\x05\x06]
+tests/test_pdf.py::test_pdf_converter_rejects_zip_without_poisoning_budget[-PK\x07\x08]
+tests/test_pdf.py::test_pdf_converter_rejects_zip_without_poisoning_budget[prefix:-PK\x03\x04]
+tests/test_pdf.py::test_pdf_converter_rejects_zip_without_poisoning_budget[prefix:-PK\x05\x06]
+tests/test_pdf.py::test_pdf_converter_rejects_zip_without_poisoning_budget[prefix:-PK\x07\x08]
+tests/test_pdf.py::test_pdf_converter_uses_current_position[False]
+tests/test_pdf.py::test_pdf_converter_uses_current_position[True]
+tests/test_pdf.py::test_pdf_input_guard_excludes_zip_despite_pdf_hint[PK\x03\x04]
+tests/test_pdf.py::test_pdf_input_guard_excludes_zip_despite_pdf_hint[PK\x05\x06]
+tests/test_pdf.py::test_pdf_input_guard_excludes_zip_despite_pdf_hint[PK\x07\x08]
+tests/test_pdf.py::test_pdf_input_guard_ignores_header_mentions[%PDF- is a header prefix.\n]
+tests/test_pdf.py::test_pdf_input_guard_ignores_header_mentions[%PDF-1.7 is an example header.\n]
+tests/test_pdf.py::test_pdf_input_guard_ignores_header_mentions[An example header follows:\n%PDF-1.7\n]
+tests/test_pdf.py::test_pdf_input_guard_ignores_header_mentions[Text mentioning %PDF- in a sentence.\n]
+tests/test_pdf.py::test_pdf_input_guard_ignores_header_mentions[The header is %PDF-1.7\n]
+tests/test_pdf.py::test_pdf_input_guard_recognizes_split_header_despite_text_hint[%PDF-1.7\n]
+tests/test_pdf.py::test_pdf_input_guard_recognizes_split_header_despite_text_hint[%PDF-2.0\r\n]
+tests/test_pdf.py::test_pdf_input_limit_during_acquisition[False-data]
+tests/test_pdf.py::test_pdf_input_limit_during_acquisition[False-data_percent]
+tests/test_pdf.py::test_pdf_input_limit_during_acquisition[False-http]
+tests/test_pdf.py::test_pdf_input_limit_during_acquisition[False-stream]
+tests/test_pdf.py::test_pdf_input_limit_during_acquisition[True-data]
+tests/test_pdf.py::test_pdf_input_limit_during_acquisition[True-data_percent]
+tests/test_pdf.py::test_pdf_input_limit_during_acquisition[True-http]
+tests/test_pdf.py::test_pdf_input_limit_during_acquisition[True-stream]
+tests/test_pdf.py::test_per_page_reset_and_total_counts_all_pages
+tests/test_pdf.py::test_sparse_table_limit_precedes_cell_allocation
+tests/test_pdf.py::test_table_output_limit_exact_boundary[False-Introduction\n]
+tests/test_pdf.py::test_table_output_limit_exact_boundary[False-]
+tests/test_pdf.py::test_table_output_limit_exact_boundary[True-Introduction\n]
+tests/test_pdf.py::test_table_output_limit_exact_boundary[True-]
+tests/test_pdf.py::test_table_output_limit_precedes_padding
+tests/test_pdf.py::test_wrapped_character_failure_is_terminal
+tests/test_pptx.py::test_caption_failure_precedes_hook_with_fresh_image_stream[None]
+tests/test_pptx.py::test_caption_failure_precedes_hook_with_fresh_image_stream[]
+tests/test_pptx.py::test_caption_failure_precedes_hook_with_fresh_image_stream[caption_result2]
+tests/test_pptx.py::test_custom_fragment_uses_html_options_without_reprocessing_generated_images
+tests/test_pptx.py::test_declining_hook_preserves_native_output_and_metadata[ \r\n\t-False]
+tests/test_pptx.py::test_declining_hook_preserves_native_output_and_metadata[-True]
+tests/test_pptx.py::test_declining_hook_preserves_native_output_and_metadata[None-False]
+tests/test_pptx.py::test_declining_hook_preserves_real_presentation[False]
+tests/test_pptx.py::test_declining_hook_preserves_real_presentation[True]
+tests/test_pptx.py::test_empty_notes_slide_produces_no_notes_heading
+tests/test_pptx.py::test_empty_title_produces_no_heading
+tests/test_pptx.py::test_full_documents_fail_explicitly[<!DOCTYPE html><p>document</p>]
+tests/test_pptx.py::test_full_documents_fail_explicitly[<body>document</body>]
+tests/test_pptx.py::test_full_documents_fail_explicitly[<head><title>document</title></head>]
+tests/test_pptx.py::test_full_documents_fail_explicitly[<html><body>document</body></html>]
+tests/test_pptx.py::test_get_image_info_resolves_svg_blip_without_fallback
+tests/test_pptx.py::test_group_images_follow_native_negative_and_zero_coordinate_order
+tests/test_pptx.py::test_hook_does_not_change_public_signature
+tests/test_pptx.py::test_hook_errors_propagate_close_stream_and_use_dispatcher_fallback
+tests/test_pptx.py::test_inherited_hook_receives_real_images_and_options_in_reading_order[False]
+tests/test_pptx.py::test_inherited_hook_receives_real_images_and_options_in_reading_order[True]
+tests/test_pptx.py::test_is_picture_true_for_svg_placeholder
+tests/test_pptx.py::test_missing_image_bytes_keep_native_placeholder
+tests/test_pptx.py::test_missing_optional_dependencies_fail_before_hook
+tests/test_pptx.py::test_native_converter_does_not_add_image_html_processing
+tests/test_pptx.py::test_non_string_fragments_fail_explicitly[123]
+tests/test_pptx.py::test_non_string_fragments_fail_explicitly[<p>not text</p>]
+tests/test_pptx.py::test_non_string_fragments_fail_explicitly[False]
+tests/test_pptx.py::test_notes_with_text_are_still_emitted
+tests/test_pptx.py::test_override_can_delegate_to_super
+tests/test_pptx.py::test_picture_placeholder_invokes_hook
+tests/test_pptx.py::test_pptx_chart_multi_series_conversion
+tests/test_pptx.py::test_pptx_chart_title_text_frame[None]
+tests/test_pptx.py::test_pptx_chart_title_text_frame[Revenue]
+tests/test_pptx.py::test_pptx_converter_treats_none_llm_caption_as_empty
+tests/test_pptx.py::test_pptx_empty_notes_have_no_heading[empty-run]
+tests/test_pptx.py::test_pptx_empty_notes_have_no_heading[missing-body-frame]
+tests/test_pptx.py::test_pptx_fixture_contains_empty_text_run[body]
+tests/test_pptx.py::test_pptx_fixture_contains_empty_text_run[title]
+tests/test_pptx.py::test_pptx_svg_without_raster_fallback
+tests/test_pptx.py::test_replacements_keep_native_table_chart_notes_and_slide_placement
+tests/test_pptx.py::test_slide_without_a_notes_slide_produces_no_notes_heading
+tests/test_pptx.py::test_successful_caption_keeps_native_markdown_without_hook_or_html
+tests/test_pptx.py::test_svg_picture_placeholder_uses_native_resolution_and_image_hook
+tests/test_pptx.py::test_svg_without_raster_fallback_reaches_image_hook
+tests/test_pptx.py::test_title_with_text_is_still_emitted
+tests/test_pptx.py::test_untouched_title_placeholder_produces_no_heading
+tests/test_pptx.py::test_whitespace_only_notes_produce_no_notes_heading
+tests/test_pptx.py::test_whitespace_only_title_produces_no_heading
+tests/test_rss.py::test_atom_binary_content_is_skipped
+tests/test_rss.py::test_atom_feed_without_any_title_makes_no_heading
+tests/test_rss.py::test_atom_html_content_is_still_converted
+tests/test_rss.py::test_atom_html_media_type_content_is_still_converted
+tests/test_rss.py::test_atom_ignores_elements_from_other_namespaces
+tests/test_rss.py::test_atom_inherits_xml_base_and_scopes_nested_overrides
+tests/test_rss.py::test_atom_namespace_prefixes[-]
+tests/test_rss.py::test_atom_namespace_prefixes[-a:]
+tests/test_rss.py::test_atom_namespace_prefixes[a:-]
+tests/test_rss.py::test_atom_namespace_prefixes[a:-a:]
+tests/test_rss.py::test_atom_namespace_prefixes[a:-b:]
+tests/test_rss.py::test_atom_plain_mixed_content_stays_literal[text-atom-content]
+tests/test_rss.py::test_atom_plain_mixed_content_stays_literal[text-atom-summary]
+tests/test_rss.py::test_atom_plain_mixed_content_stays_literal[text/plain-atom-content]
+tests/test_rss.py::test_atom_plain_mixed_content_stays_literal[text/plain-atom-summary]
+tests/test_rss.py::test_atom_plain_text_content_is_not_parsed_as_html
+tests/test_rss.py::test_atom_plain_text_layout_whitespace_is_removed
+tests/test_rss.py::test_atom_prefixed_xhtml_content_is_preserved
+tests/test_rss.py::test_atom_pretty_printed_titles_still_make_headings
+tests/test_rss.py::test_atom_relative_and_empty_xml_base[None----story]
+tests/test_rss.py::test_atom_relative_and_empty_xml_base[None-https://example.com/---https://example.com/story]
+tests/test_rss.py::test_atom_relative_and_empty_xml_base[https://example.com/news/feed.xml-../stories/-2026/-details/-https://example.com/stories/2026/details/story]
+tests/test_rss.py::test_atom_relative_and_empty_xml_base[https://example.com/news/feed.xml-https://other.example/base/-section/--https://other.example/base/section/story]
+tests/test_rss.py::test_atom_summary_media_type_is_treated_as_text
+tests/test_rss.py::test_atom_text_media_type_content_is_not_parsed_as_html
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[html-&lt;b&gt;nested&lt;/b&gt; trailing-nested trailing-]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[html-&lt;b&gt;nested&lt;/b&gt; trailing-nested trailing-a:]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[html-&lt;p&gt;First&lt;/p&gt;&lt;p&gt;Second&lt;/p&gt;-First Second-]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[html-&lt;p&gt;First&lt;/p&gt;&lt;p&gt;Second&lt;/p&gt;-First Second-a:]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[html-<![CDATA[<b>nes]]><![CDATA[ted</b>]]> trailing-nested trailing-]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[html-<![CDATA[<b>nes]]><![CDATA[ted</b>]]> trailing-nested trailing-a:]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[html-<b>nested</b> trailing-nested trailing-]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[html-<b>nested</b> trailing-nested trailing-a:]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[html-Use &amp;lt;slot&amp;gt;-Use <slot>-]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[html-Use &amp;lt;slot&amp;gt;-Use <slot>-a:]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[text/plain-Use &lt;slot&gt;-Use <slot>-]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[text/plain-Use &lt;slot&gt;-Use <slot>-a:]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[xhtml-<x:div xmlns:x="http://www.w3.org/1999/xhtml">co<x:b>op</x:b>erate <![CDATA[<slot> &lt;literal&gt;]]></x:div>-cooperate <slot> &lt;literal&gt;-]
+tests/test_rss.py::test_atom_typed_titles_and_subtitles[xhtml-<x:div xmlns:x="http://www.w3.org/1999/xhtml">co<x:b>op</x:b>erate <![CDATA[<slot> &lt;literal&gt;]]></x:div>-cooperate <slot> &lt;literal&gt;-a:]
+tests/test_rss.py::test_atom_untyped_summary_is_not_parsed_as_html
+tests/test_rss.py::test_atom_without_namespace_is_still_supported
+tests/test_rss.py::test_atom_xhtml_content_is_preserved
+tests/test_rss.py::test_atom_xhtml_preserves_literal_text_and_surrounding_content[application/xhtml+xml]
+tests/test_rss.py::test_atom_xhtml_preserves_literal_text_and_surrounding_content[xhtml]
+tests/test_rss.py::test_atom_xhtml_summary_is_preserved
+tests/test_rss.py::test_atom_xml_media_type_content_is_preserved
+tests/test_rss.py::test_complete_feed_and_entry_titles[   \n-None-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[   \n-None-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[ \n<!--ignore--><?instruction ignore?><b>nested</b> trailing-nested trailing-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[ \n<!--ignore--><?instruction ignore?><b>nested</b> trailing-nested trailing-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[-None-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[-None-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<!--ignore--><?instruction ignore?>-None-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<!--ignore--><?instruction ignore?>-None-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<![CDATA[Quarterly ]]><![CDATA[R&D]]> report-Quarterly R&D report-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<![CDATA[Quarterly ]]><![CDATA[R&D]]> report-Quarterly R&D report-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<b/>-None-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<b/>-None-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<b><i>nested</i></b>-nested-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<b><i>nested</i></b>-nested-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<b>nested</b> trailing-nested trailing-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<b>nested</b> trailing-nested trailing-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<p>First</p><p>Second</p>-First Second-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[<p>First</p><p>Second</p>-First Second-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[Quarterly <![CDATA[R&D]]> report-Quarterly R&D report-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[Quarterly <![CDATA[R&D]]> report-Quarterly R&D report-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[Use &lt;slot&gt; and &amp;lt;literal&amp;gt;-Use <slot> and &lt;literal&gt;-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[Use &lt;slot&gt; and &amp;lt;literal&amp;gt;-Use <slot> and &lt;literal&gt;-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[\n  <![CDATA[Example]]>\n-Example-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[\n  <![CDATA[Example]]>\n-Example-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[co<b>op</b>erate-cooperate-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[co<b>op</b>erate-cooperate-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[leading <b>nested</b> trailing-leading nested trailing-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[leading <b>nested</b> trailing-leading nested trailing-.rss]
+tests/test_rss.py::test_complete_feed_and_entry_titles[leading <b>nested</b>-leading nested-.atom]
+tests/test_rss.py::test_complete_feed_and_entry_titles[leading <b>nested</b>-leading nested-.rss]
+tests/test_rss.py::test_complete_feed_content_through_public_api[atom-content]
+tests/test_rss.py::test_complete_feed_content_through_public_api[rss-description]
+tests/test_rss.py::test_deep_xml_body_uses_rendering_fallback[atom-content]
+tests/test_rss.py::test_deep_xml_body_uses_rendering_fallback[rss-description]
+tests/test_rss.py::test_deeply_nested_rss_item_fallback
+tests/test_rss.py::test_deeply_nested_title_is_read_without_recursion[html]
+tests/test_rss.py::test_deeply_nested_title_is_read_without_recursion[rss]
+tests/test_rss.py::test_deeply_nested_title_is_read_without_recursion[text]
+tests/test_rss.py::test_deeply_nested_title_is_read_without_recursion[xhtml]
+tests/test_rss.py::test_document_base_does_not_leak_between_conversions
+tests/test_rss.py::test_empty_markup_fields_do_not_add_body_separators[<b/>---.atom]
+tests/test_rss.py::test_empty_markup_fields_do_not_add_body_separators[<b/>---.rss]
+tests/test_rss.py::test_empty_markup_fields_do_not_add_body_separators[<b/>-Body.-Body.-.atom]
+tests/test_rss.py::test_empty_markup_fields_do_not_add_body_separators[<b/>-Body.-Body.-.rss]
+tests/test_rss.py::test_empty_markup_fields_do_not_add_body_separators[Summary.-<b/>-Summary.-.atom]
+tests/test_rss.py::test_empty_markup_fields_do_not_add_body_separators[Summary.-<b/>-Summary.-.rss]
+tests/test_rss.py::test_feed_body_fields_are_separated[.atom]
+tests/test_rss.py::test_feed_body_fields_are_separated[.rss]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<![CDATA[<p>Only CDATA.</p>]]>-Only CDATA.-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<![CDATA[<p>Only CDATA.</p>]]>-Only CDATA.-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<![CDATA[<p>Only CDATA.</p>]]>-Only CDATA.-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<![CDATA[<p>Only CDATA.</p>]]>-Only CDATA.-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<b>nested</b> trailing-**nested** trailing-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<b>nested</b> trailing-**nested** trailing-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<b>nested</b> trailing-**nested** trailing-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<b>nested</b> trailing-**nested** trailing-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<p>Read <a href="https://example.com/?a=1&amp;b=2">this</a>.</p><p>Then <em>continue</em>.</p>-Read [this](https://example.com/?a=1&b=2).\n\nThen *continue*.-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<p>Read <a href="https://example.com/?a=1&amp;b=2">this</a>.</p><p>Then <em>continue</em>.</p>-Read [this](https://example.com/?a=1&b=2).\n\nThen *continue*.-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<p>Read <a href="https://example.com/?a=1&amp;b=2">this</a>.</p><p>Then <em>continue</em>.</p>-Read [this](https://example.com/?a=1&b=2).\n\nThen *continue*.-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<p>Read <a href="https://example.com/?a=1&amp;b=2">this</a>.</p><p>Then <em>continue</em>.</p>-Read [this](https://example.com/?a=1&b=2).\n\nThen *continue*.-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<p>Use &lt;slot&gt; and &amp;lt;literal&amp;gt;.</p>-Use <slot> and &lt;literal&gt;.-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<p>Use &lt;slot&gt; and &amp;lt;literal&amp;gt;.</p>-Use <slot> and &lt;literal&gt;.-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<p>Use &lt;slot&gt; and &amp;lt;literal&amp;gt;.</p>-Use <slot> and &lt;literal&gt;.-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<p>Use &lt;slot&gt; and &amp;lt;literal&amp;gt;.</p>-Use <slot> and &lt;literal&gt;.-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<pre>line 1\n  line 2</pre>-```\nline 1\n  line 2\n```-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<pre>line 1\n  line 2</pre>-```\nline 1\n  line 2\n```-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<pre>line 1\n  line 2</pre>-```\nline 1\n  line 2\n```-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[<pre>line 1\n  line 2</pre>-```\nline 1\n  line 2\n```-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[Before <![CDATA[<str]]><![CDATA[ong>middle</strong>]]> after.-Before **middle** after.-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[Before <![CDATA[<str]]><![CDATA[ong>middle</strong>]]> after.-Before **middle** after.-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[Before <![CDATA[<str]]><![CDATA[ong>middle</strong>]]> after.-Before **middle** after.-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[Before <![CDATA[<str]]><![CDATA[ong>middle</strong>]]> after.-Before **middle** after.-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[First<br/>Second-First  \nSecond-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[First<br/>Second-First  \nSecond-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[First<br/>Second-First  \nSecond-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[First<br/>Second-First  \nSecond-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[Plain body.-Plain body.-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[Plain body.-Plain body.-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[Plain body.-Plain body.-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[Plain body.-Plain body.-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[\n    <![CDATA[<p>The <strong>body</strong>.</p>]]>\n  -The **body**.-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[\n    <![CDATA[<p>The <strong>body</strong>.</p>]]>\n  -The **body**.-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[\n    <![CDATA[<p>The <strong>body</strong>.</p>]]>\n  -The **body**.-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[\n    <![CDATA[<p>The <strong>body</strong>.</p>]]>\n  -The **body**.-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[\n <!--ignore--><?instruction ignore?><b>nested<!--ignore--></b> trailing-**nested** trailing-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[\n <!--ignore--><?instruction ignore?><b>nested<!--ignore--></b> trailing-**nested** trailing-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[\n <!--ignore--><?instruction ignore?><b>nested<!--ignore--></b> trailing-**nested** trailing-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[\n <!--ignore--><?instruction ignore?><b>nested<!--ignore--></b> trailing-**nested** trailing-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[leading <b>nested</b> trailing-leading **nested** trailing-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[leading <b>nested</b> trailing-leading **nested** trailing-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[leading <b>nested</b> trailing-leading **nested** trailing-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[leading <b>nested</b> trailing-leading **nested** trailing-rss-description]
+tests/test_rss.py::test_feed_body_preserves_complete_content[leading <b>nested</b>-leading **nested**-atom-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[leading <b>nested</b>-leading **nested**-atom-summary]
+tests/test_rss.py::test_feed_body_preserves_complete_content[leading <b>nested</b>-leading **nested**-rss-content]
+tests/test_rss.py::test_feed_body_preserves_complete_content[leading <b>nested</b>-leading **nested**-rss-description]
+tests/test_rss.py::test_feed_does_not_borrow_nested_metadata[.atom]
+tests/test_rss.py::test_feed_does_not_borrow_nested_metadata[.rss]
+tests/test_rss.py::test_feed_link_reference_forms[#section-https://example.com/news/feed.xml?lang=en#section]
+tests/test_rss.py::test_feed_link_reference_forms[//cdn.example.com/story-https://cdn.example.com/story]
+tests/test_rss.py::test_feed_link_reference_forms[/story-https://example.com/story]
+tests/test_rss.py::test_feed_link_reference_forms[?page=2-https://example.com/news/feed.xml?page=2]
+tests/test_rss.py::test_feed_link_reference_forms[https://other.example/story-https://other.example/story]
+tests/test_rss.py::test_feed_relative_links_use_document_url[False-atom-content]
+tests/test_rss.py::test_feed_relative_links_use_document_url[False-atom-summary]
+tests/test_rss.py::test_feed_relative_links_use_document_url[False-rss-content]
+tests/test_rss.py::test_feed_relative_links_use_document_url[False-rss-description]
+tests/test_rss.py::test_feed_relative_links_use_document_url[True-atom-content]
+tests/test_rss.py::test_feed_relative_links_use_document_url[True-atom-summary]
+tests/test_rss.py::test_feed_relative_links_use_document_url[True-rss-content]
+tests/test_rss.py::test_feed_relative_links_use_document_url[True-rss-description]
+tests/test_rss.py::test_link_resolution_preserves_plain_atom_text
+tests/test_rss.py::test_link_resolution_retains_existing_invalid_link_handling
+tests/test_rss.py::test_rss_channel_description_and_date_preserve_complete_text
+tests/test_rss.py::test_rss_content_namespace_alias_and_field_ownership
+tests/test_rss.py::test_rss_pretty_printed_titles_still_make_headings
+tests/test_rss.py::test_rss_single_line_titles_are_unchanged
+tests/test_rss.py::test_rss_whitespace_only_title_makes_no_heading
+tests/test_xlsx.py::test_declining_hook_is_exactly_native[ \n\t]
+tests/test_xlsx.py::test_declining_hook_is_exactly_native[None]
+tests/test_xlsx.py::test_declining_hook_is_exactly_native[]
+tests/test_xlsx.py::test_default_converter_does_not_parse_images_or_change_native_output
+tests/test_xlsx.py::test_embedded_drawing_entities_are_rejected
+tests/test_xlsx.py::test_hook_failure_closes_image_stream_and_remains_visible
+tests/test_xlsx.py::test_hook_receives_original_images_metadata_options_and_legacy_anchor_order
+tests/test_xlsx.py::test_image_extraction_bounds_each_kind_of_package_part[[Content_Types].xml]
+tests/test_xlsx.py::test_image_extraction_bounds_each_kind_of_package_part[_rels/.rels]
+tests/test_xlsx.py::test_image_extraction_bounds_each_kind_of_package_part[xl/_rels/workbook.xml.rels]
+tests/test_xlsx.py::test_image_extraction_bounds_each_kind_of_package_part[xl/drawings/_rels/drawing1.xml.rels]
+tests/test_xlsx.py::test_image_extraction_bounds_each_kind_of_package_part[xl/drawings/drawing1.xml]
+tests/test_xlsx.py::test_image_extraction_bounds_each_kind_of_package_part[xl/media/image1.png]
+tests/test_xlsx.py::test_image_extraction_bounds_each_kind_of_package_part[xl/workbook.xml]
+tests/test_xlsx.py::test_image_extraction_bounds_each_kind_of_package_part[xl/worksheets/_rels/sheet1.xml.rels]
+tests/test_xlsx.py::test_image_extraction_bounds_each_kind_of_package_part[xl/worksheets/sheet1.xml]
+tests/test_xlsx.py::test_image_fragments_are_separate_valid_blocks[<p>{}</p><p>paragraph</p>-one\n\nparagraph\n\ntwo\n\nparagraph\n\nthree\n\nparagraph]
+tests/test_xlsx.py::test_image_fragments_are_separate_valid_blocks[<strong>{}</strong>-**one**\n\n**two**\n\n**three**]
+tests/test_xlsx.py::test_image_fragments_are_separate_valid_blocks[{}-one\n\ntwo\n\nthree]
+tests/test_xlsx.py::test_image_fragments_are_separate_valid_blocks[{}<br>line-one  \nline\n\ntwo  \nline\n\nthree  \nline]
+tests/test_xlsx.py::test_image_hook_keeps_native_public_signature_and_acceptance
+tests/test_xlsx.py::test_image_hook_uses_repaired_package_and_repair_stream_is_closed
+tests/test_xlsx.py::test_invalid_hook_results_are_rejected[17-TypeError]
+tests/test_xlsx.py::test_invalid_hook_results_are_rejected[<!doctype html><p>text</p>-ValueError]
+tests/test_xlsx.py::test_invalid_hook_results_are_rejected[<head><title>title</title></head>-ValueError]
+tests/test_xlsx.py::test_invalid_hook_results_are_rejected[<html><body>text</body></html>-ValueError]
+tests/test_xlsx.py::test_invalid_hook_results_are_rejected[<p>bytes</p>-TypeError]
+tests/test_xlsx.py::test_malformed_image_reference_does_not_become_silent_native_fallback
+tests/test_xlsx.py::test_missing_dependencies_and_legacy_xls_stay_separate
+tests/test_xlsx.py::test_native_table_failure_is_not_silently_skipped
+tests/test_xlsx.py::test_package_relationships_preserve_unusual_image_names_types_and_bytes
+tests/test_xlsx.py::test_repair_and_image_extraction_share_the_conversion_budget[bytes]
+tests/test_xlsx.py::test_repair_and_image_extraction_share_the_conversion_budget[entries]
+tests/test_xlsx.py::test_repeated_relationships_and_grouped_images_are_not_dropped
+tests/test_xlsx.py::test_xlsx_image_relationship_reads_are_bounded
+tests/test_xlsx.py::test_xlsx_legacy_show_zeroes_sheetview
+tests/test_xlsx.py::test_xlsx_paths_reject_unsupported_members[xlsx_images-_rels/.rels-bzip2]
+tests/test_xlsx.py::test_xlsx_paths_reject_unsupported_members[xlsx_images-_rels/.rels-lzma]
+tests/test_xlsx.py::test_xlsx_paths_reject_unsupported_members[xlsx_repair-unused.bin-bzip2]
+tests/test_xlsx.py::test_xlsx_paths_reject_unsupported_members[xlsx_repair-unused.bin-lzma]
+tests/test_xlsx.py::test_xlsx_repair_bounds_all_members
+tests/test_xlsx.py::test_xlsx_show_zeroes_rename_is_scoped_to_sheet_view_tags
+tests/test_youtube.py::test_youtube_converter_accepts_supported_url_formats[https://www.youtube.com/shorts/V2qZ_lgxTzg]
+tests/test_youtube.py::test_youtube_converter_accepts_supported_url_formats[https://www.youtube.com/watch?v=V2qZ_lgxTzg]
+tests/test_youtube.py::test_youtube_converter_accepts_supported_url_formats[https://youtu.be/V2qZ_lgxTzg]
+tests/test_youtube.py::test_youtube_converter_extracts_supported_video_ids[https://www.youtube.com/embed/V2qZ_lgxTzg-V2qZ_lgxTzg]
+tests/test_youtube.py::test_youtube_converter_extracts_supported_video_ids[https://www.youtube.com/shorts/V2qZ_lgxTzg-V2qZ_lgxTzg]
+tests/test_youtube.py::test_youtube_converter_extracts_supported_video_ids[https://www.youtube.com/watch?v=V2qZ_lgxTzg-V2qZ_lgxTzg]
+tests/test_youtube.py::test_youtube_converter_extracts_supported_video_ids[https://youtu.be/V2qZ_lgxTzg-V2qZ_lgxTzg]
+tests/test_youtube.py::test_youtube_converter_missing_title_metadata
+tests/test_youtube.py::test_youtube_empty_extraction_preserves_html[False-False-<title></title>]
+tests/test_youtube.py::test_youtube_empty_extraction_preserves_html[False-False-]
+tests/test_youtube.py::test_youtube_empty_extraction_preserves_html[False-True-<title></title>]
+tests/test_youtube.py::test_youtube_empty_extraction_preserves_html[False-True-]
+tests/test_youtube.py::test_youtube_empty_extraction_preserves_html[True-False-<title></title>]
+tests/test_youtube.py::test_youtube_empty_extraction_preserves_html[True-False-]
+tests/test_youtube.py::test_youtube_empty_extraction_preserves_html[True-True-<title></title>]
+tests/test_youtube.py::test_youtube_empty_extraction_preserves_html[True-True-]
+tests/test_youtube.py::test_youtube_preserves_library_transcript[Video title]
+tests/test_youtube.py::test_youtube_preserves_library_transcript[]
+tests/test_youtube.py::test_youtube_preserves_metadata_output[<meta itemprop="interactionCount" content="42"><meta name="keywords" content="example"><meta itemprop="duration" content="PT1M">--\n### Video Metadata\n- **Views:** 42\n- **Keywords:** example\n- **Runtime:** PT1M\n\n]
+tests/test_youtube.py::test_youtube_preserves_metadata_output[<meta itemprop="name" content="Video title">-Video title-\n## Video title\n]
+tests/test_youtube.py::test_youtube_preserves_metadata_output[<meta name="description" content="Video description">--\n### Description\nVideo description\n]
+tests/test_youtube.py::test_youtube_preserves_metadata_output[<meta property="og:description" content="Video description">--\n### Description\nVideo description\n]
+tests/test_youtube.py::test_youtube_preserves_metadata_output[<meta property="og:title" content="Video title">-Video title-\n## Video title\n]
+tests/test_youtube.py::test_youtube_preserves_metadata_output[<script>var ytInitialData = {"attributedDescriptionBodyText": {"content": "Video description"}};</script>--\n### Description\nVideo description\n]
+tests/test_youtube.py::test_youtube_preserves_metadata_output[<title>Video title</title>-Video title-\n## Video title\n]
+tests/test_zip.py::test_actual_reads_enforce_limits_even_when_metadata_understates_output[options0-member size-9]
+tests/test_zip.py::test_actual_reads_enforce_limits_even_when_metadata_understates_output[options1-total expansion-9]
+tests/test_zip.py::test_actual_reads_enforce_limits_even_when_metadata_understates_output[options2-compression ratio-3]
+tests/test_zip.py::test_copy_handles_partial_writes
+tests/test_zip.py::test_deflate_crc_matching_extra_byte_still_rejects_size_mismatch
+tests/test_zip.py::test_deflate_output_shorter_than_declared_is_rejected
+tests/test_zip.py::test_deflate_prefix_crc_cannot_hide_expansion[0]
+tests/test_zip.py::test_deflate_prefix_crc_cannot_hide_expansion[10]
+tests/test_zip.py::test_deflate_prefix_crc_retries_charge_hidden_output
+tests/test_zip.py::test_deflate_size_mismatch_after_a_full_chunk_is_rejected
+tests/test_zip.py::test_direct_zip_converter_preserves_budget_in_nested_markitdown
+tests/test_zip.py::test_document_rejection_stays_terminal_inside_plain_zip[.docx-word/document.xml-bzip2]
+tests/test_zip.py::test_document_rejection_stays_terminal_inside_plain_zip[.docx-word/document.xml-lzma]
+tests/test_zip.py::test_document_rejection_stays_terminal_inside_plain_zip[.epub-META-INF/container.xml-bzip2]
+tests/test_zip.py::test_document_rejection_stays_terminal_inside_plain_zip[.epub-META-INF/container.xml-lzma]
+tests/test_zip.py::test_entry_count_limit
+tests/test_zip.py::test_exact_byte_limits_and_empty_members
+tests/test_zip.py::test_exact_ratio_and_empty_stored_member
+tests/test_zip.py::test_failed_crc_after_successful_chunks_retains_its_reservation
+tests/test_zip.py::test_failed_crc_reads_exhaust_the_shared_budget[0]
+tests/test_zip.py::test_failed_crc_reads_exhaust_the_shared_budget[8]
+tests/test_zip.py::test_failed_tiny_reads_account_for_decompressor_read_ahead
+tests/test_zip.py::test_limit_failure_remains_terminal_if_caught
+tests/test_zip.py::test_member_rejected_before_decompression
+tests/test_zip.py::test_nested_zip_limits_are_terminal[options0-nesting depth]
+tests/test_zip.py::test_nested_zip_limits_are_terminal[options1-entry count]
+tests/test_zip.py::test_nested_zip_shares_byte_budget
+tests/test_zip.py::test_nonempty_member_with_zero_compressed_size
+tests/test_zip.py::test_plain_zip_skips_only_the_unsupported_member[bzip2]
+tests/test_zip.py::test_plain_zip_skips_only_the_unsupported_member[lzma]
+tests/test_zip.py::test_ratio_grace_boundary[128-True]
+tests/test_zip.py::test_ratio_grace_boundary[129-False]
+tests/test_zip.py::test_real_understated_member_is_rejected_before_open[bzip2]
+tests/test_zip.py::test_real_understated_member_is_rejected_before_open[lzma]
+tests/test_zip.py::test_total_budget_counts_distinct_and_repeated_reads[False]
+tests/test_zip.py::test_total_budget_counts_distinct_and_repeated_reads[True]
+tests/test_zip.py::test_unknown_compression_method_is_also_rejected
+tests/test_zip.py::test_valid_deflate_members_at_chunk_boundaries[65535]
+tests/test_zip.py::test_valid_deflate_members_at_chunk_boundaries[65536]
+tests/test_zip.py::test_valid_deflate_members_at_chunk_boundaries[65537]
+tests/test_zip.py::test_zip_does_not_forward_outer_file_metadata
+tests/test_zip.py::test_zip_duplicate_filenames_preserve_each_entry
+tests/test_zip.py::test_zip_forwards_kwargs_to_nested_converters
+tests/test_zip.py::test_zip_member_docx_converts_as_docx[no_archive_url]
+tests/test_zip.py::test_zip_member_docx_converts_as_docx[with_archive_url]
+tests/test_zip.py::test_zip_member_reaches_its_own_converter
+tests/test_zip.py::test_zip_stream_no_filename_header
