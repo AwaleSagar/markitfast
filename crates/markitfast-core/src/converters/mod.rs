@@ -114,3 +114,24 @@ pub fn decode_windows_codepage(bytes: &[u8], cp: u16) -> String {
     let (cow, _, _) = encoding.decode(bytes);
     cow.into_owned()
 }
+
+/// Decode the two events used for XML character data. Resolve only predefined
+/// and numeric references, never entities declared in untrusted documents.
+fn xml_text<'a>(event: &'a quick_xml::events::Event<'_>) -> std::borrow::Cow<'a, str> {
+    use quick_xml::events::Event;
+    use std::borrow::Cow;
+    match event {
+        Event::Text(text) => String::from_utf8_lossy(text),
+        Event::GeneralRef(entity) => {
+            if let Ok(Some(ch)) = entity.resolve_char_ref() {
+                return Cow::Owned(ch.to_string());
+            }
+            let name = String::from_utf8_lossy(entity);
+            match quick_xml::escape::resolve_xml_entity(&name) {
+                Some(text) => Cow::Borrowed(text),
+                None => Cow::Owned(format!("&{name};")),
+            }
+        }
+        _ => Cow::Borrowed(""),
+    }
+}

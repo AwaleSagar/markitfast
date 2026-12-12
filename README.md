@@ -15,7 +15,7 @@ Build from source to try it today.
 
 ## Quick start
 
-Install stable Rust with [rustup](https://rustup.rs/) (minimum Rust 1.85).
+Install stable Rust with [rustup](https://rustup.rs/) (minimum Rust 1.89).
 From the repository root, convert the included [CSV sample](tests/fixtures/people.csv).
 
 ```sh

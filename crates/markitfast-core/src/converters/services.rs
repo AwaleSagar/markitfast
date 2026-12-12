@@ -523,10 +523,9 @@ pub fn parse_youtube_caption_xml(xml: &str) -> Result<String> {
                     current.clear();
                 }
             }
-            Ok(XmlEvent::Text(ref e)) if in_cue => {
-                if let Ok(unescaped) = e.unescape() {
-                    current.push_str(&unescaped);
-                }
+            Ok(ref event @ (XmlEvent::Text(_) | XmlEvent::GeneralRef(_))) if in_cue => {
+                let unescaped = super::xml_text(event);
+                current.push_str(&unescaped);
             }
             Ok(XmlEvent::CData(ref e)) if in_cue => {
                 current.push_str(&String::from_utf8_lossy(e.as_ref()));

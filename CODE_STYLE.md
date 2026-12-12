@@ -1,6 +1,6 @@
 # Code style
 
-Use stable Rust, edition 2024. Support Rust 1.85 and call out any proposed
+Use stable Rust, edition 2024. Support Rust 1.89 and call out any proposed
 minimum version change in the pull request. See [contributing](CONTRIBUTING.md#run-the-checks)
 for the full set of checks.
 

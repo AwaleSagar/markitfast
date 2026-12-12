@@ -50,8 +50,8 @@ Run one test: `cargo test -p markitfast-core <test_name>`.
 
 ## Toolchain
 
-- Rust **2024 edition**, MSRV **1.85** (`rust-version` in `Cargo.toml`). Do not use
-  features newer than 1.85 without raising `rust-version` and saying so.
+- Rust **2024 edition**, MSRV **1.89** (`rust-version` in `Cargo.toml`). Do not use
+  features newer than 1.89 without raising `rust-version` and saying so.
 - Stable toolchain only (`rust-toolchain.toml`). No nightly features or rustfmt options.
 
 ## Code rules

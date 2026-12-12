@@ -1294,10 +1294,9 @@ fn read_run(
                     _ => {}
                 }
             }
-            Ok(Event::Text(ref e)) if in_t => {
-                if let Ok(decoded) = e.unescape() {
-                    push_inline_text(pieces, style, &decoded);
-                }
+            Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) if in_t => {
+                let decoded = super::xml_text(event);
+                push_inline_text(pieces, style, &decoded);
             }
             Ok(Event::CData(ref e)) if in_t => {
                 let text = String::from_utf8_lossy(e.as_ref());
@@ -1958,11 +1957,10 @@ fn read_omml_run(reader: &mut XmlReader<&[u8]>) -> Result<String> {
                     in_t = true;
                 }
             }
-            Ok(Event::Text(ref e)) if in_t => {
-                if let Ok(decoded) = e.unescape() {
-                    for ch in decoded.chars() {
-                        out.push(normalize_math_char(ch));
-                    }
+            Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) if in_t => {
+                let decoded = super::xml_text(event);
+                for ch in decoded.chars() {
+                    out.push(normalize_math_char(ch));
                 }
             }
             Ok(Event::End(ref e)) => {

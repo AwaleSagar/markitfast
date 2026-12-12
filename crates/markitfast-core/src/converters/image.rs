@@ -1163,10 +1163,9 @@ fn parse_xmp_packet(xml: &str, meta: &mut ImageMetadata) {
             Ok(XmlEvent::Empty(ref e)) => {
                 extract_xmp_attrs(e, reader.decoder(), meta);
             }
-            Ok(XmlEvent::Text(ref e)) => {
-                if let Ok(decoded) = e.unescape() {
-                    text_buf.push_str(&decoded);
-                }
+            Ok(ref event @ (XmlEvent::Text(_) | XmlEvent::GeneralRef(_))) => {
+                let decoded = super::xml_text(event);
+                text_buf.push_str(&decoded);
             }
             Ok(XmlEvent::CData(ref e)) => {
                 text_buf.push_str(&String::from_utf8_lossy(e.as_ref()));
@@ -1199,7 +1198,9 @@ fn extract_xmp_attrs(
 ) {
     for attr in e.attributes().flatten() {
         let key = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
-        let Ok(raw_val) = attr.decode_and_unescape_value(decoder) else {
+        let Ok(raw_val) =
+            attr.decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
+        else {
             continue;
         };
         let val = clean_text(&raw_val);

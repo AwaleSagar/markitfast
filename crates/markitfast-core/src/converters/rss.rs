@@ -459,12 +459,9 @@ fn parse_feed(xml: &str, initial_url: Option<&str>) -> Result<ParsedFeed> {
                     kind = Some(FeedKind::Atom);
                 }
             }
-            Ok((_, Event::Text(ref t))) => {
+            Ok((_, ref event @ (Event::Text(_) | Event::GeneralRef(_)))) => {
                 if let Some(ref mut cap) = capture {
-                    let unescaped = t
-                        .unescape()
-                        .map(|c| c.into_owned())
-                        .unwrap_or_else(|_| String::from_utf8_lossy(t.as_ref()).into_owned());
+                    let unescaped = super::xml_text(event);
                     let is_direct = depth == cap.start_depth;
                     match cap.kind {
                         ContentKind::PlainText => cap.buf.push_str(&unescaped),
@@ -601,7 +598,7 @@ fn handle_capture_start(
                     continue;
                 }
                 let val = attr
-                    .decode_and_unescape_value(decoder)
+                    .decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
                     .map(|c| c.into_owned())
                     .unwrap_or_else(|_| String::from_utf8_lossy(attr.value.as_ref()).into_owned());
                 cap.buf.push(' ');
@@ -932,7 +929,9 @@ fn local_name_lower(e: &BytesStart<'_>) -> String {
 fn get_attr_value(e: &BytesStart<'_>, key: &[u8], decoder: Decoder) -> Option<String> {
     for attr in e.attributes().flatten() {
         if attr.key.as_ref().eq_ignore_ascii_case(key) {
-            if let Ok(unescaped) = attr.decode_and_unescape_value(decoder) {
+            if let Ok(unescaped) =
+                attr.decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
+            {
                 return Some(unescaped.into_owned());
             }
             return Some(String::from_utf8_lossy(attr.value.as_ref()).into_owned());

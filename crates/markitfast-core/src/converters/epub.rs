@@ -277,12 +277,9 @@ fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<Op
                     record_spine_itemref(e, &mut pkg.spine, reader.decoder())?;
                 }
             }
-            Ok(XmlEvent::Text(ref t)) => {
+            Ok(ref event @ (XmlEvent::Text(_) | XmlEvent::GeneralRef(_))) => {
                 if let Some((_, _, ref mut text_buf)) = active_dc {
-                    match t.unescape() {
-                        Ok(cow) => text_buf.push_str(&cow),
-                        Err(_) => text_buf.push_str(&String::from_utf8_lossy(t.as_ref())),
-                    }
+                    text_buf.push_str(&super::xml_text(event));
                 }
             }
             Ok(XmlEvent::CData(ref c)) => {
@@ -429,7 +426,7 @@ fn get_attr_ignore_case(
             .map_err(|err| Error::Conversion(format!("malformed xml attribute in epub: {err}")))?;
         if attr.key.local_name().as_ref().eq_ignore_ascii_case(target) {
             let val = attr
-                .decode_and_unescape_value(decoder)
+                .decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
                 .map_err(|err| Error::Conversion(format!("invalid xml entity in epub: {err}")))?;
             return Ok(Some(val.into_owned()));
         }

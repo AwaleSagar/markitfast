@@ -18,7 +18,7 @@ Keep sensitive details out of public issues.
 
 ## Setup
 
-Use stable Rust 1.85 or later. To contribute from a fork, substitute your
+Use stable Rust 1.89 or later. To contribute from a fork, substitute your
 fork’s URL in the clone command. The [toolchain file](rust-toolchain.toml) selects rustfmt and Clippy.
 
 ```sh

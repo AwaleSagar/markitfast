@@ -1,6 +1,6 @@
 # Using markitfast
 
-Start in the repository root with stable Rust 1.85 or later. The examples use
+Start in the repository root with stable Rust 1.89 or later. The examples use
 [files included in the repository](../tests/fixtures/NOTICE.md). See the
 [supported formats](../README.md#supported-formats) before choosing a file.
 

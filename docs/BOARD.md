@@ -64,7 +64,7 @@ archive and packaging fixes through `9980a49`.
 |---|---|---|---|---|---|
 | `P5-1` | Hostile input test suite | Wave 5 (TBD) | `P3-1`..`P3-9` | Automated tests verify ZIP bombs, deep nesting, zip-slip paths, malformed XML/HTML/OOXML/CFB/PDF, oversized streams, and timeouts return clean `Error` variants with zero panics or OOMs. | `todo` |
 | `P5-2` | Fuzz targets (`fuzz/`) | Wave 5 (TBD) | `P3-1`..`P3-9` | `cargo-fuzz` targets cover `detect` and core parsers; seed corpus and smoke-run verification documented. | `todo` |
-| `P5-3` | Security, license, MSRV & batch stress audit | `@verifier` / Wave 5 | `P5-1`, `P5-2` | Zero `unsafe`, zero C `-sys` deps in default features, dependency license/advisory audit clean, MSRV 1.85 builds, 10,000+ document batch stress test shows bounded RSS and zero leaks/panics. | `todo` |
+| `P5-3` | Security, license, MSRV & batch stress audit | `@verifier` / Wave 5 | `P5-1`, `P5-2` | Zero `unsafe`, zero C `-sys` deps in default features, dependency license/advisory audit clean, MSRV 1.89 builds, 10,000+ document batch stress test shows bounded RSS and zero leaks/panics. | `todo` |
 
 ## Phase 6: Benchmarks & Evaluation (Milestone 6)
 

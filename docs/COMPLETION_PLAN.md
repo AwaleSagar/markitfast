@@ -52,7 +52,7 @@ Python/Rust archive accounting, input buffering, and timeout overflow.
    across all formats. Include nested Office archives, damaged ZIP members,
    large responses, PDF limits, timeouts and fallback paths. Fuzz detection
    and each parser with a saved seed corpus. Run `cargo audit`, `cargo deny`,
-   Rust 1.85 checks and a default dependency-tree review. Process at least
+   Rust 1.89 checks and a default dependency-tree review. Process at least
    10,000 documents and record peak RSS, memory growth, errors and panics.
    Resolve unexplained growth and crashes before benchmarking.
 6. **Measure quality and speed (P6).** Use the [benchmark guide](../benchmarks/README.md)

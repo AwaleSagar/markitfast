@@ -191,14 +191,14 @@ fn with_bytes<R: Send>(
     data: &Bound<'_, PyAny>,
     f: impl FnOnce(&[u8]) -> R + Send,
 ) -> PyResult<R> {
-    if let Ok(buffer) = data.downcast::<PyBytes>() {
+    if let Ok(buffer) = data.cast::<PyBytes>() {
         let bytes = buffer.as_bytes();
-        return Ok(py.allow_threads(|| f(bytes)));
+        return Ok(py.detach(|| f(bytes)));
     }
     let snapshot = py.get_type::<PyBytes>().call1((data,))?;
-    let snapshot = snapshot.downcast::<PyBytes>()?;
+    let snapshot = snapshot.cast::<PyBytes>()?;
     let owned = snapshot.as_bytes();
-    Ok(py.allow_threads(|| f(owned)))
+    Ok(py.detach(|| f(owned)))
 }
 
 /// One top-level conversion: options plus resource budgets shared by every
@@ -345,7 +345,7 @@ impl Session {
     /// Read `path` (bounded) and dispatch it through the built-in registry.
     fn convert_path(&self, py: Python<'_>, path: &str, info: InfoTuple) -> PyResult<ResultTuple> {
         let info = info_from(info);
-        let result = py.allow_threads(|| {
+        let result = py.detach(|| {
             let file = File::open(path)?;
             let limit = self.options.max_input_bytes;
             if let Ok(meta) = file.metadata() {

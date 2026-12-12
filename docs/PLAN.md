@@ -28,7 +28,7 @@ metadata. Check exact output, titles, errors, and options when evaluating
 ## Phases 0–2 · Foundation
 
 - [x] **0. Workspace.** Create the core library, CLI, and Python bindings.
-  Check stable Rust, Rust 1.85, formatting, lints, documentation, and Python
+  Check stable Rust, Rust 1.89, formatting, lints, documentation, and Python
   builds in [CI](../.github/workflows/ci.yml).
 - [x] **1. Reference.** Pin [MarkItDown v0.1.10](../benchmarks/REFERENCE.md),
   generate 64 [synthetic fixtures](../tests/fixtures/NOTICE.md), and record

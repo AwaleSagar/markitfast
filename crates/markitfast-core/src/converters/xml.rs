@@ -100,8 +100,13 @@ fn validate_xml(text: &str) -> Result<()> {
                     root_closed = true;
                 }
             }
+            Ok(Event::GeneralRef(_)) if depth == 0 => {
+                return Err(Error::Conversion(
+                    "invalid XML: reference outside root element".into(),
+                ));
+            }
             Ok(Event::Text(ref t)) => {
-                if depth == 0 && !t.as_ref().iter().all(u8::is_ascii_whitespace) {
+                if depth == 0 && !t.iter().all(u8::is_ascii_whitespace) {
                     return Err(Error::Conversion(
                         "invalid XML: character data outside root element".into(),
                     ));

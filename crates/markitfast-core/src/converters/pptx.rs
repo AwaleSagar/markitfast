@@ -1216,10 +1216,9 @@ fn read_tx_body_text(reader: &mut XmlReader<&[u8]>) -> Result<String> {
                     }
                 }
             }
-            Ok(Event::Text(ref e)) if in_t => {
-                if let Ok(decoded) = e.unescape() {
-                    current_p.push_str(&decoded);
-                }
+            Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) if in_t => {
+                let decoded = super::xml_text(event);
+                current_p.push_str(&decoded);
             }
             Ok(Event::CData(ref e)) if in_t => {
                 current_p.push_str(&String::from_utf8_lossy(e.as_ref()));
@@ -1415,10 +1414,9 @@ fn read_chart_title(reader: &mut XmlReader<&[u8]>) -> Result<String> {
                     in_text = true;
                 }
             }
-            Ok(Event::Text(ref e)) if in_text => {
-                if let Ok(decoded) = e.unescape() {
-                    out.push_str(&decoded);
-                }
+            Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) if in_text => {
+                let decoded = super::xml_text(event);
+                out.push_str(&decoded);
             }
             Ok(Event::End(ref e)) => {
                 let local = e.local_name();
@@ -1523,10 +1521,9 @@ fn read_chart_points(
                     current_v.clear();
                 }
             }
-            Ok(Event::Text(ref e)) if in_v => {
-                if let Ok(decoded) = e.unescape() {
-                    current_v.push_str(&decoded);
-                }
+            Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) if in_v => {
+                let decoded = super::xml_text(event);
+                current_v.push_str(&decoded);
             }
             Ok(Event::End(ref e)) => {
                 let local = e.local_name();

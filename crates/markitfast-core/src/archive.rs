@@ -56,9 +56,12 @@ impl<R: Read + Seek> BoundedZipArchive<R> {
         self.inner.is_empty()
     }
 
-    /// Collect all entry names in central-directory order.
+    /// Collect all decodable entry names in central-directory order.
     pub fn entry_names(&self) -> Vec<String> {
-        self.inner.file_names().map(str::to_string).collect()
+        self.inner
+            .file_names()
+            .filter_map(|name| name.ok().map(|s| s.into_owned()))
+            .collect()
     }
 
     /// Find the index of an entry matching `target` ASCII case-insensitively
@@ -68,7 +71,7 @@ impl<R: Read + Seek> BoundedZipArchive<R> {
     pub fn find_entry_index_case_insensitive(&self, target: &str) -> Option<usize> {
         let normalized_target = normalize_lookup_path(target);
         for (idx, name) in self.inner.file_names().enumerate() {
-            if normalize_lookup_path(name) == normalized_target {
+            if name.is_ok_and(|path| normalize_lookup_path(&path) == normalized_target) {
                 return Some(idx);
             }
         }
@@ -93,7 +96,10 @@ impl<R: Read + Seek> BoundedZipArchive<R> {
             .inner
             .by_index(index)
             .map_err(|e| map_entry_open_error(e, &format!("failed to open zip entry #{index}")))?;
-        let name = entry.name().to_string();
+        let name = entry
+            .name()
+            .map_err(|e| map_entry_open_error(e, "invalid zip entry name"))?
+            .into_owned();
         let is_dir = entry.is_dir();
         if is_dir {
             ctx.tracker().record_archive_entry()?;

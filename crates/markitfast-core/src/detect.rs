@@ -376,6 +376,9 @@ fn sniff_zip_subtype(bytes: &[u8]) -> (&'static str, &'static str) {
     let mut has_xl = false;
 
     for name in archive.file_names().take(MAX_SNIFF_ENTRIES) {
+        let Ok(name) = name else {
+            continue;
+        };
         let norm = name.replace('\\', "/").to_ascii_lowercase();
         let trimmed = norm.trim_start_matches('/');
         if trimmed == "meta-inf/container.xml" {
