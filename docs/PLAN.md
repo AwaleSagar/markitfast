@@ -8,6 +8,9 @@ Use the [format list](../README.md#supported-formats) to choose an input today.
 The [delivery board](BOARD.md) records owners, dependencies, and verification
 results. This roadmap describes what each phase delivers.
 
+Follow the [completion plan](COMPLETION_PLAN.md) for the order of work,
+current failures, and the checks required before release.
+
 ## Release criteria
 
 | Area | Target | How to check |

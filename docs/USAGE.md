@@ -70,21 +70,25 @@ stream = BytesIO(path.read_bytes())
 assert converter.convert_stream(stream, file_extension=".csv").markdown == result.markdown
 ```
 
-The wrapper exposes `convert`, `convert_local`, and `convert_stream`. Results
-have read-only `markdown`, `title`, and `text_content` properties. The title can
-be `None`. The bindings release the GIL during Rust conversion.
+Results expose `markdown`, an optional `title`, and `text_content` as a
+writable alias for `markdown`. The bindings release the GIL during Rust conversion.
+Use `convert_uri` for HTTP, HTTPS, file and data URIs, or `convert_response`
+for an existing HTTP response. Only fetch URLs you intend to contact.
 
 ### Migrating from MarkItDown
 
 Change the import to `from markitfast import MarkItDown` and try a local file
 first. Compare the Markdown and title on representative documents before
-switching a pipeline. Some keyword arguments are accepted but ignored.
-Passing `enable_plugins=True` currently has no effect.
+switching a pipeline. Use `register_converter` for custom converters.
+`MarkItDown(enable_plugins=True)` loads installed `markitdown.plugin` entry
+points. Enable only plugins you trust. Catch `ResourceLimitExceeded` for
+resource limits and `FileConversionException` for failed conversion attempts.
 
-URI and HTTP response conversion, Python plugin registration, and the upstream
-exception hierarchy remain open work. The current bindings translate Rust
-conversion errors to `ValueError`. See the [target API](COMPATIBILITY_SPEC.md#python-api)
-for the complete interface planned for compatibility.
+The native CLI has separate dispatch code. It rejects HTTP sources and
+does not load Python plugins. The Python image converter can return empty
+Markdown without ExifTool or a captioning client, even when the Rust CLI
+extracts metadata. See the [completion plan](COMPLETION_PLAN.md) for other
+known differences and the [target API](COMPATIBILITY_SPEC.md#python-api).
 
 ## Rust
 
@@ -145,9 +149,10 @@ Archive limits govern total unpacked bytes and nesting depth by default.
 If you also set a custom general limit, the tighter limit applies. The core
 checks timeouts during processing.
 
-The CLI buffers standard input and the Python wrapper reads the entire stream
-before passing it to Rust. For large inputs, prefer a local file or Rust's
-`convert_reader`, which enforces the input size limit while reading.
+The CLI and Python wrapper buffer input up to the size limit. In Python,
+pass `archive_limits=ArchiveLimits(...)` and `pdf_limits=PdfLimits(...)` to
+`MarkItDown` or a conversion call. A ZIP and its embedded Office files share
+the expansion budget. The input cap does not bound total process memory.
 
 ## Troubleshooting
 

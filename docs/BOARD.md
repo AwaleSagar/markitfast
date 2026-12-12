@@ -45,13 +45,18 @@ Status legend: `todo` | `in-progress` | `ready-for-verify` | `verified` | `block
 | `P3-8` | Images (EXIF + optional `llm` caption), Audio (metadata + optional `audio` transcription) & `ocr` feature | `@conv-media` | `P2-2`..`P2-5`, `P1-2` | Pure-Rust EXIF metadata via `kamadak-exif` and audio header/tag extraction in default build; optional `llm` HTTP captioning (pure-Rust TLS), `audio` transcription, and `ocr` cleanly feature-gated with `Error::FeatureDisabled` / `MissingDependency`. | `verified` (`#39`/`#41` on `b09ba6c` from `b1baaf6`; `image.rs` + `audio.rs`; 5/5 `JPG_TEST_EXIFTOOL`, 4/4 `MP3_TEST_EXIFTOOL`, 190–220x CLI; observed diff: native pure-Rust EXIF/audio metadata vs 0-byte no-exiftool goldens, malformed media returns `Error::Conversion`) |
 | `P3-9` | Cloud/web converters (YouTube, Bing SERP, Azure Document Intelligence, Content Understanding) | `@conv-media` | `P3-2`, `P2-5` | Pure-Rust HTML/URL parsers (Bing SERP, YouTube metadata/transcript hooks) and optional Azure DocInt/CU HTTP clients behind feature flags / Python plugin compatibility. | `verified` (`#39`/`#41` on `b09ba6c` from `b1baaf6`; `services.rs`; 100.0% `bing_serp.html` & `youtube.html`; CU/DocInt opt-in config-gated, not active by default) |
 
-## Phase 4: Python Drop-in Package & CLI Parity (Milestone 5)
+## Phase 4 · Python and CLI compatibility
 
-| ID | Title | Owner | Dependencies | Acceptance Criteria | Status & Verification Result |
-|---|---|---|---|---|---|
-| `P4-1` | CLI parity (`crates/markitfast-cli`) | Wave 4 (TBD) | `P3-1`..`P3-9`, `P1-1` | Matches `markitdown` CLI flags (`-o`, `-x`, `-m`, `-c`, `-d`, `-e`, `-p`, `--use-plugins`, `--list-plugins`, `--keep-data-uris`), bounded stdin reading, exit codes, and error reporting. | `ready-for-verify` (hand-rolled argparse-compatible parser; ~60 CLI probes match upstream per independent review; `-p` no-op / `--list-plugins` empty, `http(s)` sources and CU/DocInt calls without `llm` unsupported; open: empty stdin without hint exits 0 (upstream 1), stdin CSV without `-x` not sniffed, Shift-JIS charset detection) |
-| `P4-2` | Python drop-in API (`crates/markitfast-py`) | Wave 4 (TBD) | `P3-1`..`P3-9`, `P1-1` | Exact `MarkItDown` signature & methods (`convert`, `convert_local`, `convert_stream`, `convert_uri`, `convert_response`, `register_converter`), `StreamInfo`, `DocumentConverterResult`, exception hierarchy, GIL release during Rust conversion, and `markitdown.plugin` entry-point plugin discovery. | `ready-for-verify` (all 16 exports, signatures match; GIL release verified; Python limits verified; non-seekable reads capped at 512 MiB; open: ZIP/image/audio take a double-dispatch path, only ~1.45x on ZIP) |
-| `P4-3` | Upstream MarkItDown pytest suite pass | Wave 4 / `@verifier` | `P4-1`, `P4-2`, `P1-1` | Upstream pinned `microsoft/markitdown` test suite runs against `markitfast` package with all applicable tests passing and any network/credential-gated skips explicitly documented. | `in-progress` (`check.py`: 1127/1366 passed, 218 failed, 5 errors, 16 skipped, 0 missing; ~150 failures patch Python internals such as olefile/mammoth/openpyxl/pdfminer, ~40 Rust converter fidelity, 19 detection/charset) |
+See the [completion plan](COMPLETION_PLAN.md) for the failure breakdown and
+the order of work. The initial review of `916c7a7` reproduced the reported
+result. Integration adds the HTML changes from `575e90c` and the input,
+archive and packaging fixes through `9980a49`.
+
+| ID | Owner | Acceptance criteria | Verification on macOS arm64 |
+|---|---|---|---|
+| `P4-1` | CLI | Match v0.1.10 arguments, validation, stdin, plugins, output and exit codes. | `in-progress` · The native binary rejects HTTP URLs, accepts `-p` without loading plugins, and treats the unhinted CSV sample as text. Also check empty stdin and Shift-JIS. |
+| `P4-2` | Python | Match the public API, registry, error types, plugin discovery and resource limits. Release the GIL during Rust conversion. | `in-progress` · 35 project tests passed against both the editable package and a clean wheel. Office image hooks, PDF behavior, media metadata and other gaps remain. |
+| `P4-3` | Independent verifier | Require all 1,366 locked cases to pass, including setup and teardown. | `in-progress` · 1,127 passed, 218 failed, 5 errors, 16 skipped. No missing or duplicate cases. The compatibility check failed. |
 
 ## Phase 5: Hardening & Security Audit (Milestone 6)
 
@@ -65,7 +70,7 @@ Status legend: `todo` | `in-progress` | `ready-for-verify` | `verified` | `block
 
 | ID | Title | Owner | Dependencies | Acceptance Criteria | Status & Verification Result |
 |---|---|---|---|---|---|
-| `P6-1` | Full quality & performance benchmark report | `@benchmarker` / `@verifier` | `P1-3`, `P4-2`, `P5-3` | Reproducible benchmark report on open corpus & fixtures covering every format including PDF; >= 95% reference quality, superior PDF table accuracy, >= 10x speedup overall (>= 20x DOCX/PPTX/XLSX), startup-matched timing. | `todo` |
+| `P6-1` | Full quality & performance benchmark report | `@benchmarker` / `@verifier` | `P1-3`, `P4-2`, `P5-3` | Reproducible benchmark report on open corpus & fixtures covering every format including PDF; >= 95% reference quality, superior PDF table accuracy, >= 10x speedup per format (>= 20x DOCX/PPTX/XLSX), startup-matched timing. | `todo` |
 
 ## Phase 7: Release Readiness (Milestone 7)
 

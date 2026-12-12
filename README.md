@@ -56,7 +56,9 @@ cargo run --locked -- tests/fixtures/docx/sample.docx -o sample.md
 
 ## Roadmap
 
-The next work covers full MarkItDown Python and CLI parity, upstream pytest compatibility, hardening, and benchmarks. Check the [roadmap](docs/PLAN.md) for goals and the [delivery board](docs/BOARD.md) for verification details.
+The [completion plan](docs/COMPLETION_PLAN.md) lists the remaining compatibility
+gaps, reliability checks, and benchmarks in order. See the [roadmap](docs/PLAN.md)
+for release criteria and the [delivery board](docs/BOARD.md) for verification results.
 
 ## Project guides
 
