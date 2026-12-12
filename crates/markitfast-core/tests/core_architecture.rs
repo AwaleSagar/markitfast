@@ -284,3 +284,66 @@ fn pdf_returns_feature_disabled_when_feature_off() {
         .unwrap_err();
     assert!(matches!(err, Error::FeatureDisabled { feature: "pdf", .. }));
 }
+
+#[test]
+fn detect_identifies_generated_fixtures_from_bytes_alone() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/");
+    let cases = [
+        ("docx/sample.docx", ".docx"),
+        ("pptx/sample.pptx", ".pptx"),
+        ("xlsx/sample.xlsx", ".xlsx"),
+        ("xls/sample.xls", ".xls"),
+        ("epub/sample.epub", ".epub"),
+        ("msg/sample.msg", ".msg"),
+        ("msg/sample_ansi.msg", ".msg"),
+        ("pdf/sample_prose.pdf", ".pdf"),
+        ("html/sample.html", ".html"),
+        ("rss/sample_rss.xml", ".rss"),
+        ("rss/sample_atom.xml", ".atom"),
+        ("xml/sample.xml", ".xml"),
+        ("json/sample.json", ".json"),
+        ("ipynb/sample.ipynb", ".ipynb"),
+        ("image/sample_exif.jpg", ".jpg"),
+        ("image/sample_meta.png", ".png"),
+        ("audio/sample.wav", ".wav"),
+        ("text/sample_utf16.txt", ".txt"),
+        ("zip/sample.zip", ".zip"),
+    ];
+
+    for (rel, expected_ext) in cases {
+        let bytes = std::fs::read(format!("{root}{rel}")).unwrap();
+        let detected = markitfast_core::detect(&bytes, &StreamInfo::default());
+        assert_eq!(
+            detected.extension.as_deref(),
+            Some(expected_ext),
+            "mismatch detecting {rel}"
+        );
+    }
+}
+
+#[test]
+fn archive_blocks_zip_bomb_and_deep_nesting_fixtures() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/");
+
+    // 1000:1 ZIP bomb metadata fixture must be rejected by compression ratio / member limit.
+    let bomb = std::fs::read(format!("{root}zip/zip_bomb_metadata.zip")).unwrap();
+    let opts = ConversionOptions::default();
+    let tracker = markitfast_core::ResourceTracker::from_options(&opts);
+    let ctx = ConversionContext::new(&opts, &tracker, None);
+    let (mut arc, child_ctx) = archive::open_zip_archive(&bomb, &ctx).unwrap();
+    let err = arc.read_entry_by_index(0, &child_ctx).unwrap_err();
+    assert!(
+        err.is_archive_limit(),
+        "expected archive limit error for zip bomb, got {err:?}"
+    );
+
+    // Depth-18 nested ZIP fixture must trip NestingDepthExceeded with default options.
+    let deep = std::fs::read(format!("{root}zip/nested_deep.zip")).unwrap();
+    let mut md = MarkItFast::new();
+    md.register(Box::new(MiniZipConverter));
+    let err = md.convert_bytes(&deep, &StreamInfo::default()).unwrap_err();
+    assert!(
+        matches!(err, Error::NestingDepthExceeded { .. }),
+        "expected NestingDepthExceeded for nested_deep.zip, got {err:?}"
+    );
+}

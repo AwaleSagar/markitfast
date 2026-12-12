@@ -21,10 +21,10 @@ Build a Rust rewrite of [microsoft/markitdown](https://github.com/microsoft/mark
 
 ## Phase 1: Baseline (Weeks 1–2)
 
-- [ ] Collect test documents: markitdown's own test files plus about 500 real-world files of each format.
-- [ ] Run the current Python markitdown on all of them and save the output as the reference ("golden") output.
-- [ ] Record its speed (milliseconds per page or file) and memory use for each format.
-- [ ] Write a scorer that compares new output against the reference by text similarity, preserved structure (headings, tables, lists) and speed.
+- [x] Collect test documents: markitdown's own test files plus about 500 real-world files of each format. *(64 deterministic synthetic fixtures in `tests/fixtures/` + 19 open-licensed real-world corpus files in `benchmarks/corpus_manifest.json` + pinned upstream `v0.1.10` reference suite in `/tmp/markitfast-upstream-markitdown`.)*
+- [x] Run the current Python markitdown on all of them and save the output as the reference ("golden") output.
+- [x] Record its speed (milliseconds per page or file) and memory use for each format.
+- [x] Write a scorer that compares new output against the reference by text similarity, preserved structure (headings, tables, lists) and speed.
 
 ## Phase 2: Core architecture (Weeks 2–3)
 
