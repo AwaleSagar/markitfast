@@ -15,9 +15,9 @@ Build a Rust rewrite of [microsoft/markitdown](https://github.com/microsoft/mark
 
 ## Phase 0: Set up (Week 1)
 
-- [ ] Choose a name and licence. Use MIT and keep Microsoft's copyright notice for any code derived from markitdown.
-- [ ] Create a Cargo workspace with three parts: `core` (the converters), `cli` (command line) and `py` (Python bindings, built with PyO3 and maturin).
-- [ ] Set up automated builds and tests on Linux, macOS and Windows, for x86 and ARM.
+- [x] Choose a name and licence. Use MIT and keep Microsoft's copyright notice for any code derived from markitdown.
+- [x] Create a Cargo workspace with three parts: `core` (the converters), `cli` (command line) and `py` (Python bindings, built with PyO3 and maturin).
+- [ ] Set up automated builds and tests on Linux, macOS and Windows, for x86 and ARM. *(CI covers Linux x86_64, macOS ARM64, Windows x86_64, MSRV 1.85, docs, and Python; Linux/Windows ARM release wheel builds remain for Phase 7.)*
 
 ## Phase 1: Baseline (Weeks 1–2)
 
@@ -28,11 +28,11 @@ Build a Rust rewrite of [microsoft/markitdown](https://github.com/microsoft/mark
 
 ## Phase 2: Core architecture (Weeks 2–3)
 
-- [ ] Write a `Converter` trait with two methods, `accepts(stream_info)` and `convert(bytes, options) -> Result<Markdown>`, matching markitdown's converter design.
-- [ ] Detect file formats from magic bytes and file extensions (e.g. the `infer` crate), with an option to force a format.
-- [ ] Give the core one shared Markdown writer, for consistent tables, headings, lists and escaping.
-- [ ] Build in safety limits from the start: maximum input size, maximum ZIP expansion and nesting depth, and timeouts.
-- [ ] Put the heavy or optional converters behind Cargo feature flags: `pdf`, `audio`, `ocr` and `llm`.
+- [x] Write a `Converter` trait with two methods, `accepts(stream_info)` and `convert(bytes, options) -> Result<Markdown>`, matching markitdown's converter design.
+- [x] Detect file formats from magic bytes and file extensions (e.g. the `infer` crate), with an option to force a format.
+- [x] Give the core one shared Markdown writer, for consistent tables, headings, lists and escaping.
+- [x] Build in safety limits from the start: maximum input size, maximum ZIP expansion and nesting depth, and timeouts.
+- [x] Put the heavy or optional converters behind Cargo feature flags: `pdf`, `audio`, `ocr` and `llm`.
 
 ## Phase 3: Port the converters (Weeks 3–16)
 
@@ -40,7 +40,7 @@ Simple formats come first, so there is a working tool early.
 
 | # | Format | Rust approach | Weeks |
 |---|---|---|---|
-| 1 | Plain text, CSV, JSON, XML, RSS/Atom | `csv`, `serde_json`, `quick-xml` | 1 |
+| 1 | Plain text (done), CSV (done), JSON, XML, RSS/Atom | `csv`, `serde_json`, `quick-xml` | 1 |
 | 2 | HTML (and Wikipedia pages) | `scraper` plus our own HTML-to-Markdown converter | 2 |
 | 3 | DOCX, PPTX | `zip` + `quick-xml`, converting the Office XML straight to Markdown | 3 |
 | 4 | XLSX, XLS | `calamine` | 1 |
@@ -56,7 +56,7 @@ Simple formats come first, so there is a working tool early.
 ## Phase 4: Python drop-in package (Weeks 12–18)
 
 - [ ] Match markitdown's Python interface exactly: `MarkItDown()`, `.convert()`, `.convert_stream()`, `.convert_local()` and `.convert_uri()`, returning a `DocumentConverterResult` with `.markdown` and `.title`.
-- [ ] Release the GIL during conversion so Python programs can convert many files in parallel threads.
+- [x] Release the GIL during conversion so Python programs can convert many files in parallel threads.
 - [ ] Keep markitdown's plugin system working: discover Python plugins and call them when the Rust core can't handle a format.
 - [ ] Copy the command-line options and flags exactly (`-o`, `-x`, `-m`, `--use-plugins`, `-d`).
 - [ ] Run markitdown's own test suite against the new package; it must pass unchanged.
