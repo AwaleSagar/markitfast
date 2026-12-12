@@ -47,9 +47,9 @@ Simple formats come first, so there is a working tool early.
 | 5 | EPUB, Jupyter notebooks (.ipynb), ZIP (recursive) *(implemented)* | `zip`, `serde_json`, reusing the HTML converter | 1 |
 | 6 | Outlook MSG *(implemented)* | `cfb` (the compound-file format MSG uses) | 1 |
 | 7 | **PDF (the key differentiator)** | `lopdf` / `pdf-extract`, plus our own layout, reading-order and table detection | 4 |
-| 8 | Images | EXIF metadata via `kamadak-exif`; optional AI-written captions over HTTP | 1 |
-| 9 | Audio | Optional transcription via `whisper-rs` | 1 |
-| 10 | Cloud services (Azure Document Intelligence, YouTube, Bing) | Optional HTTP clients, or left as Python plugins | 1 |
+| 8 | Images *(implemented)* | EXIF metadata via `kamadak-exif`; optional AI-written captions over HTTP | 1 |
+| 9 | Audio *(implemented)* | Pure-Rust metadata via `lofty`/WAV RIFF; optional transcription hook/HTTP | 1 |
+| 10 | Cloud services (Azure Document Intelligence, Content Understanding, YouTube, Bing) *(implemented)* | Pure-Rust HTML/URL parsers and optional HTTP clients | 1 |
 
 - [ ] Before moving on, each converter must reach at least 95% of the reference quality score and at least 10× the speed.
 

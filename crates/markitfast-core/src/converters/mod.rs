@@ -3,31 +3,50 @@
 //! The port order is in `docs/PLAN.md`, phase 3, and the exact MarkItDown `v0.1.10`
 //! priority order is documented in `docs/COMPATIBILITY_SPEC.md`.
 
+pub mod audio;
 mod csv;
 mod docx;
 mod epub;
 pub mod html;
+pub mod image;
 mod ipynb;
 mod json;
 mod msg;
 mod plain_text;
 mod pptx;
 mod rss;
+pub mod services;
 mod wikipedia;
 mod xlsx;
 mod xml;
 mod zip_archive;
 
+pub use self::audio::{AudioConverter, AudioMetadata, AudioTranscriber};
+#[cfg(any(feature = "audio", feature = "llm"))]
+pub use self::audio::{WhisperApiConfig, WhisperHttpTranscriber};
 pub use self::csv::CsvConverter;
 pub use self::docx::DocxConverter;
 pub use self::epub::EpubConverter;
 pub use self::html::HtmlConverter;
+pub use self::image::{ImageCaptioner, ImageConverter, ImageMetadata};
+#[cfg(feature = "llm")]
+pub use self::image::{OpenAiVisionCaptioner, OpenAiVisionConfig};
 pub use self::ipynb::IpynbConverter;
 pub use self::json::JsonConverter;
 pub use self::msg::OutlookMsgConverter;
 pub use self::plain_text::PlainTextConverter;
 pub use self::pptx::PptxConverter;
 pub use self::rss::RssConverter;
+#[cfg(feature = "llm")]
+pub use self::services::HttpYouTubeTranscriptFetcher;
+pub use self::services::{
+    BingSerpConverter, ContentUnderstandingClient, ContentUnderstandingConfig,
+    ContentUnderstandingContentItem, ContentUnderstandingConverter, ContentUnderstandingFileType,
+    ContentUnderstandingModality, ContentUnderstandingRequest, ContentUnderstandingResponse,
+    DocumentIntelligenceClient, DocumentIntelligenceConfig, DocumentIntelligenceConverter,
+    DocumentIntelligenceFileType, DocumentIntelligenceRequest, DocumentIntelligenceResponse,
+    YouTubeCaptionTrack, YouTubeConverter, YouTubeTranscriptFetcher,
+};
 pub use self::wikipedia::WikipediaConverter;
 pub use self::xlsx::{XlsConverter, XlsxConverter};
 pub use self::xml::XmlConverter;

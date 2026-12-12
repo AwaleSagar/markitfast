@@ -204,6 +204,14 @@ impl MarkItFast {
             PRIORITY_SPECIFIC_FILE_FORMAT,
         );
         md.register_with_priority(
+            Box::new(converters::ImageConverter::new()),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::AudioConverter::new()),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
             Box::new(converters::PptxConverter),
             PRIORITY_SPECIFIC_FILE_FORMAT,
         );
@@ -217,6 +225,14 @@ impl MarkItFast {
         );
         md.register_with_priority(
             Box::new(converters::DocxConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::BingSerpConverter::new()),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::YouTubeConverter::new()),
             PRIORITY_SPECIFIC_FILE_FORMAT,
         );
         md.register_with_priority(

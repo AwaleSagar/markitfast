@@ -60,8 +60,8 @@ Full plan: [docs/PLAN.md](docs/PLAN.md).
 | EPUB, Jupyter notebooks, ZIP | ✅ done |
 | Outlook MSG | ✅ done |
 | PDF (with tables) | 🚧 in progress |
-| Images (EXIF, AI-written captions) | 🚧 in progress |
-| Audio (transcription) | 🚧 in progress |
+| Images (EXIF, AI-written captions) | ✅ done |
+| Audio (metadata, transcription hook) | ✅ done |
 | Python drop-in package | 🚧 started |
 
 ## Repository layout
