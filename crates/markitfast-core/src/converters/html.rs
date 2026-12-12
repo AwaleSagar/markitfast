@@ -4,6 +4,9 @@
 //! (Wikipedia, RSS/Atom, EPUB, Outlook MSG, Bing SERP, YouTube) can reuse the same
 //! HTML rendering logic directly.
 
+use std::borrow::Cow;
+use std::fmt::Write as _;
+
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use scraper::{ElementRef, Html, Node, Selector};
 
@@ -137,8 +140,9 @@ pub(crate) fn convert_element_ref(
         list_depth: 0,
     };
 
-    match walker.render_children(element, base_url, initial) {
-        Ok(raw) => Ok(normalize_output(raw.trim())),
+    let mut raw = String::new();
+    match walker.render_children(element, base_url, initial, &mut raw) {
+        Ok(()) => Ok(normalize_output(raw.trim())),
         Err(WalkError::DepthExceeded) => {
             if options.strict {
                 Err(Error::NestingDepthExceeded {
@@ -166,6 +170,9 @@ enum WalkError {
     DepthExceeded,
 }
 
+/// Result of a walker step. Rendered Markdown is appended to the shared output buffer.
+type WalkResult = std::result::Result<(), WalkError>;
+
 #[derive(Debug, Clone, Copy)]
 struct WalkState {
     depth: usize,
@@ -188,38 +195,42 @@ impl WalkState {
     }
 }
 
+/// Recursive HTML-to-Markdown renderer.
+///
+/// Every `render_*` method appends its Markdown to the end of a shared `out` buffer.
+/// An element's output is the *region* `out[start..]`, where `start` is `out.len()`
+/// when the method begins. A method only reads and rewrites its own region (it never
+/// looks at the text before `start`), so the result equals concatenating each
+/// element's standalone rendering, without copying child output at every level.
 struct HtmlWalker<'a> {
     options: &'a ConversionOptions,
 }
 
-impl<'a> HtmlWalker<'a> {
-    fn effective_base(&self, el: ElementRef<'_>, inherited: Option<&str>) -> Option<String> {
-        if let Some(override_base) = el.attr("xml:base") {
-            let trimmed = override_base.trim();
-            if !trimmed.is_empty() {
-                return Some(resolve_url(trimmed, inherited));
-            }
-        }
-        inherited.map(str::to_string)
-    }
-
+impl HtmlWalker<'_> {
     fn render_children(
         &self,
         parent: ElementRef<'_>,
         base_url: Option<&str>,
         state: WalkState,
-    ) -> std::result::Result<String, WalkError> {
+        out: &mut String,
+    ) -> WalkResult {
         let next_state = state.descend()?;
-        let children: Vec<_> = parent.children().collect();
-        let kinds: Vec<ChildKind> = children.iter().map(|c| classify_node(c.value())).collect();
-        let mut out = String::new();
+        let region_start = out.len();
+        let mut prev_kind: Option<ChildKind> = None;
 
-        for (idx, child) in children.into_iter().enumerate() {
-            if !state.in_pre && is_ignorable_whitespace_at(&kinds, idx) {
+        for child in parent.children() {
+            let kind = classify_node(child.value());
+            let ignorable = !state.in_pre
+                && is_ignorable_whitespace(prev_kind, kind, || {
+                    child.next_sibling().map(|next| classify_node(next.value()))
+                });
+            prev_kind = Some(kind);
+            if ignorable {
                 continue;
             }
-            let rendered = match child.value() {
-                Node::Text(text) => render_text(text.as_ref(), next_state),
+            let child_start = out.len();
+            match child.value() {
+                Node::Text(text) => push_text(out, text, next_state),
                 Node::Element(el) => {
                     let tag = el.name();
                     if is_stripped_tag(tag) {
@@ -228,26 +239,21 @@ impl<'a> HtmlWalker<'a> {
                     let Some(el_ref) = ElementRef::wrap(child) else {
                         continue;
                     };
-                    let child_base = self.effective_base(el_ref, base_url);
+                    let child_base = effective_base(el_ref, base_url);
                     if next_state.in_pre {
-                        self.render_children(el_ref, child_base.as_deref(), next_state)?
+                        self.render_children(el_ref, child_base.as_deref(), next_state, out)?;
                     } else {
-                        self.render_element(el_ref, tag, child_base.as_deref(), next_state)?
+                        self.render_element(el_ref, tag, child_base.as_deref(), next_state, out)?;
                     }
                 }
                 _ => continue,
-            };
-            if rendered.is_empty() {
-                continue;
             }
             // Collapse redundant spaces at inline boundaries outside <pre>.
-            if !state.in_pre && out.ends_with(' ') && rendered.starts_with(' ') {
-                out.push_str(rendered.trim_start_matches(' '));
-            } else {
-                out.push_str(&rendered);
+            if !state.in_pre {
+                collapse_boundary_spaces(out, region_start, child_start);
             }
         }
-        Ok(out)
+        Ok(())
     }
 
     fn render_element(
@@ -256,85 +262,57 @@ impl<'a> HtmlWalker<'a> {
         tag: &str,
         base_url: Option<&str>,
         state: WalkState,
-    ) -> std::result::Result<String, WalkError> {
+        out: &mut String,
+    ) -> WalkResult {
+        let start = out.len();
         match tag {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                let level = heading_level(tag);
-                let inner = self.render_children(el, base_url, state)?;
-                let clean = collapse_newlines_to_space(&inner);
-                let trimmed = clean.trim();
-                if trimmed.is_empty() {
-                    return Ok(String::new());
-                }
-                let hashes = "#".repeat(level);
+                self.render_children(el, base_url, state, out)?;
+                collapse_newlines_in_region(out, start);
+                let hashes = "#".repeat(heading_level(tag));
                 if state.in_table_cell {
-                    Ok(format!("{hashes} {trimmed}"))
+                    wrap_trimmed_region(out, start, &format!("{hashes} "), "");
                 } else {
-                    Ok(format!("\n\n{hashes} {trimmed}\n\n"))
+                    wrap_trimmed_region(out, start, &format!("\n\n{hashes} "), "\n\n");
                 }
             }
-            "p" => {
-                let inner = self.render_children(el, base_url, state)?;
-                let trimmed = inner.trim();
-                if trimmed.is_empty() {
-                    return Ok(String::new());
-                }
+            "p" | "div" | "section" | "article" | "main" | "header" | "footer" | "aside"
+            | "nav" | "figure" | "figcaption" | "form" | "fieldset" | "address" | "details"
+            | "summary" | "center" | "hgroup" | "search" => {
+                self.render_children(el, base_url, state, out)?;
                 if state.in_table_cell {
-                    Ok(format!(" {trimmed} "))
+                    wrap_trimmed_region(out, start, " ", " ");
                 } else {
-                    Ok(format!("\n\n{trimmed}\n\n"))
+                    wrap_trimmed_region(out, start, "\n\n", "\n\n");
                 }
             }
-            "div" | "section" | "article" | "main" | "header" | "footer" | "aside" | "nav"
-            | "figure" | "figcaption" | "form" | "fieldset" | "address" | "details" | "summary"
-            | "center" | "hgroup" | "search" => {
-                let inner = self.render_children(el, base_url, state)?;
-                let trimmed = inner.trim();
-                if trimmed.is_empty() {
-                    return Ok(String::new());
-                }
-                if state.in_table_cell {
-                    Ok(format!(" {trimmed} "))
-                } else {
-                    Ok(format!("\n\n{trimmed}\n\n"))
-                }
-            }
-            "br" => {
-                if state.in_table_cell {
-                    Ok(" ".into())
-                } else {
-                    Ok("\n".into())
-                }
-            }
-            "hr" => {
-                if state.in_table_cell {
-                    Ok(" --- ".into())
-                } else {
-                    Ok("\n\n---\n\n".into())
-                }
-            }
+            "br" => out.push_str(if state.in_table_cell { " " } else { "\n" }),
+            "hr" => out.push_str(if state.in_table_cell {
+                " --- "
+            } else {
+                "\n\n---\n\n"
+            }),
             "strong" | "b" => {
-                let inner = self.render_children(el, base_url, state)?;
-                Ok(wrap_inline_chomp(&inner, "**", "**", false))
+                self.render_children(el, base_url, state, out)?;
+                wrap_inline_chomp(out, start, "**", "**", false);
             }
             "em" | "i" => {
-                let inner = self.render_children(el, base_url, state)?;
-                Ok(wrap_inline_chomp(&inner, "*", "*", false))
+                self.render_children(el, base_url, state, out)?;
+                wrap_inline_chomp(out, start, "*", "*", false);
             }
             "del" | "s" | "strike" => {
-                let inner = self.render_children(el, base_url, state)?;
-                Ok(wrap_inline_chomp(&inner, "~~", "~~", false))
+                self.render_children(el, base_url, state, out)?;
+                wrap_inline_chomp(out, start, "~~", "~~", false);
             }
             "u" => {
-                let inner = self.render_children(el, base_url, state)?;
-                Ok(wrap_inline_chomp(&inner, "<u>", "</u>", true))
+                self.render_children(el, base_url, state, out)?;
+                wrap_inline_chomp(out, start, "<u>", "</u>", true);
             }
             "q" => {
-                let inner = self.render_children(el, base_url, state)?;
-                if inner.is_empty() {
-                    Ok(String::new())
-                } else {
-                    Ok(format!("\"{inner}\""))
+                self.render_children(el, base_url, state, out)?;
+                if out.len() > start {
+                    out.insert(start, '"');
+                    out.push('"');
                 }
             }
             "code" | "kbd" | "samp" => {
@@ -342,64 +320,62 @@ impl<'a> HtmlWalker<'a> {
                     in_code: true,
                     ..state
                 };
-                let inner = self.render_children(el, base_url, code_state)?;
-                if inner.trim().is_empty() {
-                    return Ok(inner);
+                self.render_children(el, base_url, code_state, out)?;
+                let region = out.get(start..).unwrap_or("");
+                if region.trim().is_empty() {
+                    // Whitespace-only code keeps its rendered text verbatim.
+                    return Ok(());
                 }
-                let (prefix, core, suffix) = chomp_horizontal(&inner);
+                let (prefix, core, _) = chomp_horizontal(region);
                 if core.is_empty() {
-                    return Ok(format!("{prefix}{suffix}"));
+                    return Ok(());
                 }
-                Ok(format!("{prefix}{}{suffix}", inline_code(core)))
+                let core_start = start + prefix.len();
+                let core_end = core_start + core.len();
+                let code = inline_code(core);
+                out.replace_range(core_start..core_end, &code);
             }
-            "pre" => self.render_pre(el, base_url, state),
+            "pre" => self.render_pre(el, base_url, state, out)?,
             "blockquote" => {
-                let inner = self.render_children(el, base_url, state)?;
-                let trimmed = inner.trim();
+                self.render_children(el, base_url, state, out)?;
+                let trimmed = out.get(start..).unwrap_or("").trim();
                 if trimmed.is_empty() {
-                    return Ok(String::new());
+                    out.truncate(start);
+                    return Ok(());
                 }
                 let quoted = blockquote(trimmed);
+                out.truncate(start);
                 if state.in_table_cell {
-                    Ok(quoted)
+                    out.push_str(&quoted);
                 } else {
-                    Ok(format!("\n\n{quoted}\n\n"))
+                    out.push_str("\n\n");
+                    out.push_str(&quoted);
+                    out.push_str("\n\n");
                 }
             }
-            "a" => self.render_link(el, base_url, state),
-            "img" => Ok(self.render_image(el, base_url)),
-            "input" => Ok(render_input(el)),
-            "ul" => self.render_list(el, false, base_url, state),
-            "ol" => self.render_list(el, true, base_url, state),
-            "li" => self.render_list_item(el, "*", base_url, state),
+            "a" => self.render_link(el, base_url, state, out)?,
+            "img" => out.push_str(&self.render_image(el, base_url)),
+            "input" => out.push_str(render_input(el)),
+            "ul" => self.render_list(el, false, base_url, state, out)?,
+            "ol" => self.render_list(el, true, base_url, state, out)?,
+            "li" => self.render_list_item(el, "*", base_url, state, out)?,
             "dl" => {
-                let inner = self.render_children(el, base_url, state)?;
-                let trimmed = inner.trim();
-                if trimmed.is_empty() {
-                    return Ok(String::new());
-                }
-                Ok(format!("\n\n{trimmed}\n\n"))
+                self.render_children(el, base_url, state, out)?;
+                wrap_trimmed_region(out, start, "\n\n", "\n\n");
             }
             "dt" => {
-                let inner = self.render_children(el, base_url, state)?;
-                let trimmed = inner.trim();
-                if trimmed.is_empty() {
-                    return Ok(String::new());
-                }
-                Ok(format!("{trimmed}\n"))
+                self.render_children(el, base_url, state, out)?;
+                wrap_trimmed_region(out, start, "", "\n");
             }
             "dd" => {
-                let inner = self.render_children(el, base_url, state)?;
-                let trimmed = inner.trim();
-                if trimmed.is_empty() {
-                    return Ok(String::new());
-                }
-                Ok(format!(":   {trimmed}\n"))
+                self.render_children(el, base_url, state, out)?;
+                wrap_trimmed_region(out, start, ":   ", "\n");
             }
-            "table" => self.render_table(el, base_url, state),
+            "table" => self.render_table(el, base_url, state, out)?,
             // Pass-through inline or structural tags (`span`, `body`, `html`, `sup`, `sub`, etc.).
-            _ => self.render_children(el, base_url, state),
+            _ => self.render_children(el, base_url, state, out)?,
         }
+        Ok(())
     }
 
     fn render_pre(
@@ -407,24 +383,34 @@ impl<'a> HtmlWalker<'a> {
         el: ElementRef<'_>,
         base_url: Option<&str>,
         state: WalkState,
-    ) -> std::result::Result<String, WalkError> {
+        out: &mut String,
+    ) -> WalkResult {
         let pre_state = WalkState {
             in_pre: true,
             ..state
         };
-        let raw = self.render_children(el, base_url, pre_state)?;
-        let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+        let start = out.len();
+        self.render_children(el, base_url, pre_state, out)?;
+        let raw = out.split_off(start);
+        let normalized = if raw.contains('\r') {
+            raw.replace("\r\n", "\n").replace('\r', "\n")
+        } else {
+            raw
+        };
         let code = normalized.strip_prefix('\n').unwrap_or(&normalized);
         let code = code.strip_suffix('\n').unwrap_or(code);
         if code.is_empty() {
-            return Ok(String::new());
+            return Ok(());
         }
         let fenced = code_fence(code, None);
         if state.in_table_cell {
-            Ok(fenced)
+            out.push_str(&fenced);
         } else {
-            Ok(format!("\n\n{fenced}\n\n"))
+            out.push_str("\n\n");
+            out.push_str(&fenced);
+            out.push_str("\n\n");
         }
+        Ok(())
     }
 
     fn render_link(
@@ -432,26 +418,32 @@ impl<'a> HtmlWalker<'a> {
         el: ElementRef<'_>,
         base_url: Option<&str>,
         state: WalkState,
-    ) -> std::result::Result<String, WalkError> {
-        let inner = self.render_children(el, base_url, state)?;
-        let (prefix, core, suffix) = chomp_horizontal(&inner);
+        out: &mut String,
+    ) -> WalkResult {
+        let start = out.len();
+        self.render_children(el, base_url, state, out)?;
+        // Every early return below leaves the rendered link text unchanged.
+        let region = out.get(start..).unwrap_or("");
+        let (prefix, core, _) = chomp_horizontal(region);
         if core.is_empty() {
-            return Ok(format!("{prefix}{suffix}"));
+            return Ok(());
         }
+        let core_start = start + prefix.len();
+        let core_end = core_start + core.len();
 
         let raw_href = el.attr("href").map(str::trim).unwrap_or("");
         if raw_href.is_empty() {
-            return Ok(inner);
+            return Ok(());
         }
 
         let resolved = resolve_url(raw_href, base_url);
         if !is_allowed_link_scheme(&resolved) || is_malformed_http_url(&resolved) {
-            return Ok(format!("{prefix}{core}{suffix}"));
+            return Ok(());
         }
 
         let dest = encode_html_href(&resolved);
         if dest.is_empty() {
-            return Ok(format!("{prefix}{core}{suffix}"));
+            return Ok(());
         }
 
         let title = el.attr("title").map(str::trim).filter(|t| !t.is_empty());
@@ -463,17 +455,32 @@ impl<'a> HtmlWalker<'a> {
         {
             let raw_text: String = el.text().collect();
             if raw_text.trim() == dest || core.replace("\\_", "_") == dest {
-                return Ok(format!("{prefix}<{dest}>{suffix}"));
+                out.replace_range(core_start..core_end, &format!("<{dest}>"));
+                return Ok(());
             }
         }
 
-        match title {
-            Some(t) => {
-                let escaped = t.replace('\\', "\\\\").replace('"', "\\\"");
-                Ok(format!("{prefix}[{core}]({dest} \"{escaped}\"){suffix}"))
+        // Write `](dest "title")` after the link text, then put back the trailing
+        // spaces/tabs (usually none) that stay outside the brackets.
+        let suffix = (out.len() > core_end).then(|| out.split_off(core_end));
+        out.push_str("](");
+        out.push_str(&dest);
+        if let Some(t) = title {
+            out.push_str(" \"");
+            for ch in t.chars() {
+                if matches!(ch, '\\' | '"') {
+                    out.push('\\');
+                }
+                out.push(ch);
             }
-            None => Ok(format!("{prefix}[{core}]({dest}){suffix}")),
+            out.push('"');
         }
+        out.push(')');
+        if let Some(suffix) = suffix {
+            out.push_str(&suffix);
+        }
+        out.insert(core_start, '[');
+        Ok(())
     }
 
     fn render_image(&self, el: ElementRef<'_>, base_url: Option<&str>) -> String {
@@ -494,7 +501,7 @@ impl<'a> HtmlWalker<'a> {
         }
 
         let resolved = if is_data_uri(chosen) {
-            chosen.to_string()
+            Cow::Borrowed(chosen)
         } else {
             resolve_url(chosen, base_url)
         };
@@ -508,7 +515,8 @@ impl<'a> HtmlWalker<'a> {
         ordered: bool,
         base_url: Option<&str>,
         state: WalkState,
-    ) -> std::result::Result<String, WalkError> {
+        out: &mut String,
+    ) -> WalkResult {
         let next_state = state.descend()?;
         let mut counter = if ordered {
             el.attr("start")
@@ -517,66 +525,75 @@ impl<'a> HtmlWalker<'a> {
         } else {
             1
         };
+        let unordered_marker = match state.list_depth % 3 {
+            0 => "*",
+            1 => "+",
+            _ => "-",
+        };
+        let wrap = state.list_depth == 0 && !state.in_table_cell;
 
-        let mut lines: Vec<String> = Vec::new();
+        let start = out.len();
+        if wrap {
+            out.push_str("\n\n");
+        }
+        let mut has_lines = false;
+        let mut ordered_marker = String::new();
+
         for child in el.children() {
             let Some(child_el) = ElementRef::wrap(child) else {
                 continue;
             };
             let child_tag = child_el.value().name();
-            let child_base = self.effective_base(child_el, base_url);
-            if child_tag == "li" {
+            let child_base = effective_base(child_el, base_url);
+            // Lines are joined with `\n`; the separator is dropped if the line is empty.
+            let separator_start = out.len();
+            if has_lines {
+                out.push('\n');
+            }
+            let line_start = out.len();
+            let wrote_line = if child_tag == "li" {
                 let marker = if ordered {
-                    let m = format!("{counter}.");
+                    ordered_marker.clear();
+                    let _ = write!(ordered_marker, "{counter}.");
                     counter = counter.saturating_add(1);
-                    m
+                    ordered_marker.as_str()
                 } else {
-                    match state.list_depth % 3 {
-                        0 => "*".to_string(),
-                        1 => "+".to_string(),
-                        _ => "-".to_string(),
-                    }
+                    unordered_marker
                 };
-                let item =
-                    self.render_list_item(child_el, &marker, child_base.as_deref(), next_state)?;
-                if !item.is_empty() {
-                    lines.push(item);
-                }
+                self.render_list_item(child_el, marker, child_base.as_deref(), next_state, out)?;
+                out.len() > line_start
             } else if matches!(child_tag, "ul" | "ol") {
                 let nested_state = WalkState {
                     list_depth: state.list_depth.saturating_add(1),
                     ..next_state
                 };
-                let nested = self.render_list(
+                self.render_list(
                     child_el,
                     child_tag == "ol",
                     child_base.as_deref(),
                     nested_state,
+                    out,
                 )?;
-                let trimmed = nested.trim_matches('\n');
-                if !trimmed.is_empty() {
-                    lines.push(trimmed.to_string());
-                }
+                trim_region_matches(out, line_start, |c| c == '\n')
             } else if !is_stripped_tag(child_tag) {
-                let other =
-                    self.render_element(child_el, child_tag, child_base.as_deref(), next_state)?;
-                let trimmed = other.trim();
-                if !trimmed.is_empty() {
-                    lines.push(trimmed.to_string());
-                }
+                self.render_element(child_el, child_tag, child_base.as_deref(), next_state, out)?;
+                trim_region_matches(out, line_start, char::is_whitespace)
+            } else {
+                false
+            };
+            if wrote_line {
+                has_lines = true;
+            } else {
+                out.truncate(separator_start);
             }
         }
 
-        if lines.is_empty() {
-            return Ok(String::new());
+        if !has_lines {
+            out.truncate(start);
+        } else if wrap {
+            out.push_str("\n\n");
         }
-
-        let joined = lines.join("\n");
-        if state.list_depth == 0 && !state.in_table_cell {
-            Ok(format!("\n\n{joined}\n\n"))
-        } else {
-            Ok(joined)
-        }
+        Ok(())
     }
 
     fn render_list_item(
@@ -585,114 +602,78 @@ impl<'a> HtmlWalker<'a> {
         marker: &str,
         base_url: Option<&str>,
         state: WalkState,
-    ) -> std::result::Result<String, WalkError> {
+        out: &mut String,
+    ) -> WalkResult {
         let next_state = state.descend()?;
-        let children: Vec<_> = el.children().collect();
-        let kinds: Vec<ChildKind> = children.iter().map(|c| classify_node(c.value())).collect();
         let indent = "  ".repeat(state.list_depth);
-        let continuation_indent = format!("{indent}  ");
+        let item = ListItemFormat {
+            marker,
+            continuation_indent: &format!("{indent}  "),
+            indent: &indent,
+        };
+        let mut wrote_marker = false;
+        // Start of the inline text collected since the last nested list.
+        let mut inline_start = out.len();
+        let mut prev_kind: Option<ChildKind> = None;
 
-        let mut parts: Vec<ListPart> = Vec::new();
-        let mut current_inline = String::new();
-
-        for (idx, child) in children.into_iter().enumerate() {
-            if !state.in_pre && is_ignorable_whitespace_at(&kinds, idx) {
+        for child in el.children() {
+            let kind = classify_node(child.value());
+            let ignorable = !state.in_pre
+                && is_ignorable_whitespace(prev_kind, kind, || {
+                    child.next_sibling().map(|next| classify_node(next.value()))
+                });
+            prev_kind = Some(kind);
+            if ignorable {
                 continue;
             }
             if let Some(child_el) = ElementRef::wrap(child) {
                 let child_tag = child_el.value().name();
-                let child_base = self.effective_base(child_el, base_url);
+                let child_base = effective_base(child_el, base_url);
                 if matches!(child_tag, "ul" | "ol") {
-                    if !current_inline.trim().is_empty() {
-                        parts.push(ListPart::Text(current_inline.trim().to_string()));
-                    }
-                    current_inline.clear();
+                    item.flush_text(out, inline_start, &mut wrote_marker);
 
+                    let separator_start = out.len();
+                    if wrote_marker {
+                        out.push('\n');
+                    } else {
+                        out.push_str(item.indent);
+                        out.push_str(item.marker);
+                        out.push('\n');
+                    }
+                    let nested_start = out.len();
                     let nested_state = WalkState {
                         list_depth: state.list_depth.saturating_add(1),
                         ..next_state
                     };
-                    let nested = self.render_list(
+                    self.render_list(
                         child_el,
                         child_tag == "ol",
                         child_base.as_deref(),
                         nested_state,
+                        out,
                     )?;
-                    let trimmed = nested.trim_matches('\n');
-                    if !trimmed.is_empty() {
-                        parts.push(ListPart::NestedList(trimmed.to_string()));
+                    if trim_region_matches(out, nested_start, |c| c == '\n') {
+                        wrote_marker = true;
+                    } else {
+                        out.truncate(separator_start);
                     }
+                    inline_start = out.len();
                     continue;
                 }
                 if is_stripped_tag(child_tag) {
                     continue;
                 }
-                let rendered =
-                    self.render_element(child_el, child_tag, child_base.as_deref(), next_state)?;
-                if !rendered.is_empty() {
-                    if current_inline.ends_with(' ') && rendered.starts_with(' ') {
-                        current_inline.push_str(rendered.trim_start_matches(' '));
-                    } else {
-                        current_inline.push_str(&rendered);
-                    }
-                }
+                let child_start = out.len();
+                self.render_element(child_el, child_tag, child_base.as_deref(), next_state, out)?;
+                collapse_boundary_spaces(out, inline_start, child_start);
             } else if let Node::Text(text) = child.value() {
-                let rendered = render_text(text.as_ref(), next_state);
-                if !rendered.is_empty() {
-                    if current_inline.ends_with(' ') && rendered.starts_with(' ') {
-                        current_inline.push_str(rendered.trim_start_matches(' '));
-                    } else {
-                        current_inline.push_str(&rendered);
-                    }
-                }
+                let child_start = out.len();
+                push_text(out, text, next_state);
+                collapse_boundary_spaces(out, inline_start, child_start);
             }
         }
-        if !current_inline.trim().is_empty() {
-            parts.push(ListPart::Text(current_inline.trim().to_string()));
-        }
-
-        if parts.is_empty() {
-            return Ok(String::new());
-        }
-
-        let mut out = String::new();
-        let mut wrote_marker = false;
-
-        for part in parts {
-            match part {
-                ListPart::Text(text) => {
-                    let normalized = normalize_output(&text);
-                    for line in normalized.split('\n') {
-                        if !wrote_marker {
-                            out.push_str(&indent);
-                            out.push_str(marker);
-                            out.push(' ');
-                            out.push_str(line.trim_start());
-                            wrote_marker = true;
-                        } else {
-                            out.push('\n');
-                            if !line.trim().is_empty() {
-                                out.push_str(&continuation_indent);
-                                out.push_str(line);
-                            }
-                        }
-                    }
-                }
-                ListPart::NestedList(nested) => {
-                    if !wrote_marker {
-                        out.push_str(&indent);
-                        out.push_str(marker);
-                        out.push('\n');
-                        wrote_marker = true;
-                    } else {
-                        out.push('\n');
-                    }
-                    out.push_str(&nested);
-                }
-            }
-        }
-
-        Ok(out)
+        item.flush_text(out, inline_start, &mut wrote_marker);
+        Ok(())
     }
 
     fn render_table(
@@ -700,17 +681,32 @@ impl<'a> HtmlWalker<'a> {
         el: ElementRef<'_>,
         base_url: Option<&str>,
         state: WalkState,
-    ) -> std::result::Result<String, WalkError> {
+        out: &mut String,
+    ) -> WalkResult {
         let next_state = state.descend()?;
         let mut captions: Vec<String> = Vec::new();
         let mut rows: Vec<TableRow> = Vec::new();
 
-        self.collect_table_children(el, false, base_url, next_state, &mut captions, &mut rows)?;
+        self.collect_table_children(
+            el,
+            false,
+            base_url,
+            next_state,
+            &mut TableParts {
+                captions: &mut captions,
+                rows: &mut rows,
+                scratch: out,
+            },
+        )?;
 
-        let mut out = String::new();
+        let start = out.len();
+        if !state.in_table_cell {
+            out.push_str("\n\n");
+        }
+        let content_start = out.len();
         for cap in captions {
             if !cap.is_empty() {
-                if !out.is_empty() {
+                if out.len() > content_start {
                     out.push_str("\n\n");
                 }
                 out.push_str(&cap);
@@ -732,22 +728,19 @@ impl<'a> HtmlWalker<'a> {
             };
             let trimmed_table = table_md.trim_end_matches('\n');
             if !trimmed_table.is_empty() {
-                if !out.is_empty() {
+                if out.len() > content_start {
                     out.push_str("\n\n");
                 }
                 out.push_str(trimmed_table);
             }
         }
 
-        if out.is_empty() {
-            return Ok(String::new());
+        if out.len() == content_start {
+            out.truncate(start);
+        } else if !state.in_table_cell {
+            out.push_str("\n\n");
         }
-
-        if state.in_table_cell {
-            Ok(out)
-        } else {
-            Ok(format!("\n\n{out}\n\n"))
-        }
+        Ok(())
     }
 
     fn collect_table_children(
@@ -756,22 +749,28 @@ impl<'a> HtmlWalker<'a> {
         in_thead: bool,
         base_url: Option<&str>,
         state: WalkState,
-        captions: &mut Vec<String>,
-        rows: &mut Vec<TableRow>,
-    ) -> std::result::Result<(), WalkError> {
+        parts: &mut TableParts<'_>,
+    ) -> WalkResult {
         let next_state = state.descend()?;
         for child in parent.children() {
             let Some(child_el) = ElementRef::wrap(child) else {
                 continue;
             };
-            let child_base = self.effective_base(child_el, base_url);
+            let child_base = effective_base(child_el, base_url);
             match child_el.value().name() {
                 "caption" => {
-                    let cap = self.render_children(child_el, child_base.as_deref(), next_state)?;
-                    let trimmed = cap.trim();
+                    let start = parts.scratch.len();
+                    self.render_children(
+                        child_el,
+                        child_base.as_deref(),
+                        next_state,
+                        parts.scratch,
+                    )?;
+                    let trimmed = parts.scratch.get(start..).unwrap_or("").trim();
                     if !trimmed.is_empty() {
-                        captions.push(trimmed.to_string());
+                        parts.captions.push(trimmed.to_string());
                     }
+                    parts.scratch.truncate(start);
                 }
                 "thead" => {
                     self.collect_table_children(
@@ -779,8 +778,7 @@ impl<'a> HtmlWalker<'a> {
                         true,
                         child_base.as_deref(),
                         next_state,
-                        captions,
-                        rows,
+                        parts,
                     )?;
                 }
                 "tbody" | "tfoot" => {
@@ -789,8 +787,7 @@ impl<'a> HtmlWalker<'a> {
                         false,
                         child_base.as_deref(),
                         next_state,
-                        captions,
-                        rows,
+                        parts,
                     )?;
                 }
                 "tr" => {
@@ -799,8 +796,9 @@ impl<'a> HtmlWalker<'a> {
                         in_thead,
                         child_base.as_deref(),
                         next_state,
+                        parts.scratch,
                     )? {
-                        rows.push(row);
+                        parts.rows.push(row);
                     }
                 }
                 _ => {}
@@ -809,12 +807,15 @@ impl<'a> HtmlWalker<'a> {
         Ok(())
     }
 
+    /// Render one `<tr>`. Cells are rendered at the end of `scratch`, which is
+    /// restored to its original length before returning.
     fn render_table_row(
         &self,
         tr: ElementRef<'_>,
         in_thead: bool,
         base_url: Option<&str>,
         state: WalkState,
+        scratch: &mut String,
     ) -> std::result::Result<Option<TableRow>, WalkError> {
         let cell_state = WalkState {
             in_table_cell: true,
@@ -824,6 +825,7 @@ impl<'a> HtmlWalker<'a> {
         let mut cells: Vec<String> = Vec::new();
         let mut cell_count = 0usize;
         let mut all_th = true;
+        let start = scratch.len();
 
         for child in tr.children() {
             let Some(cell_el) = ElementRef::wrap(child) else {
@@ -838,9 +840,10 @@ impl<'a> HtmlWalker<'a> {
                 all_th = false;
             }
 
-            let cell_base = self.effective_base(cell_el, base_url);
-            let raw = self.render_children(cell_el, cell_base.as_deref(), cell_state)?;
-            let collapsed = collapse_cell_whitespace(&raw);
+            let cell_base = effective_base(cell_el, base_url);
+            self.render_children(cell_el, cell_base.as_deref(), cell_state, scratch)?;
+            let collapsed = collapse_cell_whitespace(scratch.get(start..).unwrap_or(""));
+            scratch.truncate(start);
             let colspan = cell_el
                 .attr("colspan")
                 .and_then(|s| s.trim().parse::<usize>().ok())
@@ -863,6 +866,132 @@ impl<'a> HtmlWalker<'a> {
             cells,
         }))
     }
+}
+
+/// Resolve an element's `xml:base` against the inherited base URL, borrowing the
+/// inherited value when the element does not override it.
+fn effective_base<'b>(el: ElementRef<'_>, inherited: Option<&'b str>) -> Option<Cow<'b, str>> {
+    if let Some(override_base) = el.attr("xml:base") {
+        let trimmed = override_base.trim();
+        if !trimmed.is_empty() {
+            return Some(Cow::Owned(resolve_url(trimmed, inherited).into_owned()));
+        }
+    }
+    inherited.map(Cow::Borrowed)
+}
+
+/// Captions and rows collected while walking a `<table>`, plus the shared output
+/// buffer used as scratch space for rendering cells.
+struct TableParts<'a> {
+    captions: &'a mut Vec<String>,
+    rows: &'a mut Vec<TableRow>,
+    scratch: &'a mut String,
+}
+
+/// Marker and indentation for one rendered list item.
+struct ListItemFormat<'a> {
+    marker: &'a str,
+    indent: &'a str,
+    continuation_indent: &'a str,
+}
+
+impl ListItemFormat<'_> {
+    /// Replace the inline text in `out[inline_start..]` with its formatted list lines:
+    /// the first line of the item gets the marker, later lines the continuation indent.
+    /// Whitespace-only text is removed.
+    fn flush_text(&self, out: &mut String, inline_start: usize, wrote_marker: &mut bool) {
+        let trimmed = out.get(inline_start..).unwrap_or("").trim();
+        if trimmed.is_empty() {
+            out.truncate(inline_start);
+            return;
+        }
+        let normalized = normalize_output(trimmed);
+        out.truncate(inline_start);
+        for line in normalized.split('\n') {
+            if !*wrote_marker {
+                out.push_str(self.indent);
+                out.push_str(self.marker);
+                out.push(' ');
+                out.push_str(line.trim_start());
+                *wrote_marker = true;
+            } else {
+                out.push('\n');
+                if !line.trim().is_empty() {
+                    out.push_str(self.continuation_indent);
+                    out.push_str(line);
+                }
+            }
+        }
+    }
+}
+
+/// Drop the leading spaces of a just-rendered child at `out[child_start..]` when the
+/// parent's region (`out[region_start..child_start]`) already ends with a space.
+fn collapse_boundary_spaces(out: &mut String, region_start: usize, child_start: usize) {
+    if child_start <= region_start {
+        return;
+    }
+    let bytes = out.as_bytes();
+    if child_start
+        .checked_sub(1)
+        .and_then(|i| bytes.get(i))
+        .is_none_or(|b| *b != b' ')
+    {
+        return;
+    }
+    let spaces = bytes
+        .get(child_start..)
+        .map_or(0, |rest| rest.iter().take_while(|b| **b == b' ').count());
+    if spaces > 0 {
+        out.drain(child_start..child_start + spaces);
+    }
+}
+
+/// Trim `out[start..]` like [`str::trim`] and, unless it is blank, wrap it in
+/// `prefix` and `suffix`. A blank region is removed.
+fn wrap_trimmed_region(out: &mut String, start: usize, prefix: &str, suffix: &str) {
+    let region = out.get(start..).unwrap_or("");
+    let end_len = region.trim_end().len();
+    if end_len == 0 {
+        out.truncate(start);
+        return;
+    }
+    let lead = end_len - region.get(..end_len).unwrap_or("").trim_start().len();
+    out.truncate(start + end_len);
+    // Child blocks usually already start with the wanted prefix (`\n\n`): keep it in place.
+    if out.get(start..start + lead) != Some(prefix) {
+        out.replace_range(start..start + lead, prefix);
+    }
+    out.push_str(suffix);
+}
+
+/// Trim characters matching `pat` from both ends of `out[start..]`.
+/// Returns whether anything is left.
+fn trim_region_matches(out: &mut String, start: usize, pat: fn(char) -> bool) -> bool {
+    let region = out.get(start..).unwrap_or("");
+    let end_len = region.trim_end_matches(pat).len();
+    let lead = end_len
+        - region
+            .get(..end_len)
+            .unwrap_or("")
+            .trim_start_matches(pat)
+            .len();
+    out.truncate(start + end_len);
+    if lead > 0 {
+        out.drain(start..start + lead);
+    }
+    end_len > lead
+}
+
+/// Apply [`collapse_newlines_to_space`] to `out[start..]` in place.
+fn collapse_newlines_in_region(out: &mut String, start: usize) {
+    let region = out.get(start..).unwrap_or("");
+    if !region.contains(['\r', '\n']) {
+        return;
+    }
+    let collapsed = collapse_newlines_to_space(region);
+    out.truncate(start);
+    out.push_str(&collapsed);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -893,23 +1022,19 @@ fn classify_node(node: &Node) -> ChildKind {
     }
 }
 
-fn is_ignorable_whitespace_at(kinds: &[ChildKind], idx: usize) -> bool {
-    if kinds.get(idx) != Some(&ChildKind::WhitespaceText) {
+/// Whether a child of kind `kind` is whitespace-only text next to a block (or at the
+/// start or end of its parent), which `markdownify` drops. `prev` is the previous
+/// sibling's kind; `next` classifies the next sibling and is only called when needed.
+fn is_ignorable_whitespace(
+    prev: Option<ChildKind>,
+    kind: ChildKind,
+    next: impl FnOnce() -> Option<ChildKind>,
+) -> bool {
+    if kind != ChildKind::WhitespaceText {
         return false;
     }
-    let prev_is_block_or_none = idx == 0
-        || kinds
-            .get(idx - 1)
-            .is_none_or(|k| *k == ChildKind::BlockOrStripped);
-    let next_is_block_or_none = kinds
-        .get(idx + 1)
-        .is_none_or(|k| *k == ChildKind::BlockOrStripped);
-    prev_is_block_or_none || next_is_block_or_none
-}
-
-enum ListPart {
-    Text(String),
-    NestedList(String),
+    prev.is_none_or(|k| k == ChildKind::BlockOrStripped)
+        || next().is_none_or(|k| k == ChildKind::BlockOrStripped)
 }
 
 struct TableRow {
@@ -989,23 +1114,41 @@ fn heading_level(tag: &str) -> usize {
 /// - Preserves single line breaks (`\n`) while stripping leading indentation on the next line,
 ///   matching `markdownify`'s whitespace handling (so `<strike>J\nK</strike>` preserves `\n`).
 /// - Escapes `*` and `_` outside `<code>`/`<pre>`.
-fn render_text(text: &str, state: WalkState) -> String {
+///
+/// Appends the result to `out`.
+fn push_text(out: &mut String, text: &str, state: WalkState) {
     if state.in_pre {
-        return text.to_string();
+        out.push_str(text);
+        return;
     }
 
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
+    let start = out.len();
+    out.reserve(text.len());
+    let bytes = text.as_bytes();
     let mut prev_space = false;
     let mut prev_newline = false;
+    // Start of the current run of ordinary characters, copied with one `push_str`.
+    // Every special character is ASCII, so run boundaries are char boundaries.
+    let mut run_start = 0usize;
+    let mut i = 0usize;
 
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    let _ = chars.next();
+    while let Some(&b) = bytes.get(i) {
+        if !matches!(b, b'\r' | b'\n' | b' ' | b'\t' | b'\x0C' | b'*' | b'_') {
+            i += 1;
+            continue;
+        }
+        if run_start < i {
+            out.push_str(text.get(run_start..i).unwrap_or(""));
+            prev_space = false;
+            prev_newline = false;
+        }
+        i += 1;
+        match b {
+            b'\r' | b'\n' => {
+                if b == b'\r' && bytes.get(i) == Some(&b'\n') {
+                    i += 1;
                 }
-                while out.ends_with(' ') {
+                while out.len() > start && out.ends_with(' ') {
                     let _ = out.pop();
                 }
                 if !prev_newline {
@@ -1014,47 +1157,41 @@ fn render_text(text: &str, state: WalkState) -> String {
                 }
                 prev_space = false;
             }
-            '\n' => {
-                while out.ends_with(' ') {
-                    let _ = out.pop();
-                }
-                if !prev_newline {
-                    out.push('\n');
-                    prev_newline = true;
-                }
-                prev_space = false;
-            }
-            ' ' | '\t' | '\x0C' => {
+            b' ' | b'\t' | b'\x0C' => {
                 if !prev_space && !prev_newline {
                     out.push(' ');
                     prev_space = true;
                 }
             }
-            other => {
+            _ => {
+                // `*` or `_`.
                 prev_space = false;
                 prev_newline = false;
-                if !state.in_code && matches!(other, '*' | '_') {
+                if !state.in_code {
                     out.push('\\');
                 }
-                out.push(other);
+                out.push(char::from(b));
             }
         }
+        run_start = i;
     }
-    out
+    if run_start < bytes.len() {
+        out.push_str(text.get(run_start..).unwrap_or(""));
+    }
 }
 
-fn render_input(el: ElementRef<'_>) -> String {
+fn render_input(el: ElementRef<'_>) -> &'static str {
     if el
         .attr("type")
         .is_some_and(|t| t.trim().eq_ignore_ascii_case("checkbox"))
     {
         if el.attr("checked").is_some() {
-            "[x] ".into()
+            "[x] "
         } else {
-            "[ ] ".into()
+            "[ ] "
         }
     } else {
-        String::new()
+        ""
     }
 }
 
@@ -1078,19 +1215,31 @@ fn chomp_horizontal(s: &str) -> (&str, &str, &str) {
     (prefix, core, suffix)
 }
 
-fn wrap_inline_chomp(inner: &str, open: &str, close: &str, keep_blank_verbatim: bool) -> String {
+/// Wrap the rendered inline text in `out[start..]` with `open`/`close`, keeping leading
+/// and trailing spaces/tabs outside the markers. Blank text is removed, or kept
+/// verbatim when `keep_blank_verbatim` is set.
+fn wrap_inline_chomp(
+    out: &mut String,
+    start: usize,
+    open: &str,
+    close: &str,
+    keep_blank_verbatim: bool,
+) {
+    let inner = out.get(start..).unwrap_or("");
     if inner.trim().is_empty() {
-        return if keep_blank_verbatim {
-            inner.to_string()
-        } else {
-            String::new()
-        };
+        if !keep_blank_verbatim {
+            out.truncate(start);
+        }
+        return;
     }
-    let (prefix, core, suffix) = chomp_horizontal(inner);
+    let (prefix, core, _) = chomp_horizontal(inner);
     if core.is_empty() {
-        return format!("{prefix}{suffix}");
+        return;
     }
-    format!("{prefix}{open}{core}{close}{suffix}")
+    let core_start = start + prefix.len();
+    let core_end = core_start + core.len();
+    out.insert_str(core_end, close);
+    out.insert_str(core_start, open);
 }
 
 fn collapse_newlines_to_space(text: &str) -> String {
@@ -1111,20 +1260,21 @@ fn collapse_newlines_to_space(text: &str) -> String {
 }
 
 fn collapse_cell_whitespace(text: &str) -> String {
+    let text = text.trim();
     let mut out = String::with_capacity(text.len());
-    let mut prev_ws = false;
-    for ch in text.trim().chars() {
-        if matches!(ch, '\r' | '\n' | '\t') || ch == ' ' {
-            if !prev_ws {
-                out.push(' ');
-                prev_ws = true;
-            }
-        } else {
-            prev_ws = false;
-            out.push(ch);
+    // `text` starts and ends with non-whitespace, so every ASCII whitespace run is
+    // interior and becomes one space, and `out` needs no second trim.
+    for (idx, piece) in text
+        .split(['\r', '\n', '\t', ' '])
+        .filter(|piece| !piece.is_empty())
+        .enumerate()
+    {
+        if idx > 0 {
+            out.push(' ');
         }
+        out.push_str(piece);
     }
-    out.trim().to_string()
+    out
 }
 
 fn is_data_uri(uri: &str) -> bool {
@@ -1160,19 +1310,19 @@ fn is_malformed_http_url(raw: &str) -> bool {
     false
 }
 
-fn resolve_url(raw: &str, base_url: Option<&str>) -> String {
+fn resolve_url<'a>(raw: &'a str, base_url: Option<&str>) -> Cow<'a, str> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return String::new();
+        return Cow::Borrowed("");
     }
     if let Some(base) = base_url.map(str::trim).filter(|b| !b.is_empty()) {
         if let Ok(parsed_base) = url::Url::parse(base) {
             if let Ok(joined) = parsed_base.join(trimmed) {
-                return joined.into();
+                return Cow::Owned(joined.into());
             }
         }
     }
-    trimmed.to_string()
+    Cow::Borrowed(trimmed)
 }
 
 /// Percent-encode an HTML link destination matching MarkItDown's `_CustomMarkdownify`:
