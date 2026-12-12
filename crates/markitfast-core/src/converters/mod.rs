@@ -4,10 +4,20 @@
 //! priority order is documented in `docs/COMPATIBILITY_SPEC.md`.
 
 mod csv;
+pub mod html;
+mod json;
 mod plain_text;
+mod rss;
+mod wikipedia;
+mod xml;
 
 pub use self::csv::CsvConverter;
-pub use plain_text::PlainTextConverter;
+pub use self::html::HtmlConverter;
+pub use self::json::JsonConverter;
+pub use self::plain_text::PlainTextConverter;
+pub use self::rss::RssConverter;
+pub use self::wikipedia::WikipediaConverter;
+pub use self::xml::XmlConverter;
 
 use crate::{Error, Result};
 
