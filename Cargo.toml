@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/markitfast-core",
+    "crates/markitfast-cli",
+    "crates/markitfast-py",
+]
+# The Python bindings need a Python toolchain; build them with `maturin`.
+default-members = [
+    "crates/markitfast-core",
+    "crates/markitfast-cli",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+repository = "https://github.com/AwaleSagar/markitfast"
+description = "Fast Rust drop-in replacement for MarkItDown: convert documents to Markdown for LLMs"
+keywords = ["markdown", "pdf", "docx", "llm", "converter"]
+categories = ["text-processing", "command-line-utilities"]
+
+[workspace.dependencies]
+markitfast-core = { path = "crates/markitfast-core", version = "0.0.1" }
+thiserror = "2"
+csv = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

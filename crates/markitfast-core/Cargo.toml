@@ -1,0 +1,22 @@
+[package]
+name = "markitfast-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+csv.workspace = true
+
+[features]
+default = []
+# Planned optional converters (see docs/PLAN.md, phase 3).
+pdf = []
+audio = []
+ocr = []
+llm = []

@@ -1,0 +1,18 @@
+[package]
+name = "markitfast"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[[bin]]
+name = "markitfast"
+path = "src/main.rs"
+
+[dependencies]
+markitfast-core.workspace = true
+clap = { version = "4", features = ["derive"] }
