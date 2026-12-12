@@ -3,11 +3,30 @@
 //! The port order is in `docs/PLAN.md`, phase 3, and the exact MarkItDown `v0.1.10`
 //! priority order is documented in `docs/COMPATIBILITY_SPEC.md`.
 
+pub mod audio;
 mod csv;
+pub mod image;
 mod plain_text;
+pub mod services;
 
 pub use self::csv::CsvConverter;
+pub use audio::{AudioConverter, AudioMetadata, AudioTranscriber};
+#[cfg(any(feature = "audio", feature = "llm"))]
+pub use audio::{WhisperApiConfig, WhisperHttpTranscriber};
+pub use image::{ImageCaptioner, ImageConverter, ImageMetadata};
+#[cfg(feature = "llm")]
+pub use image::{OpenAiVisionCaptioner, OpenAiVisionConfig};
 pub use plain_text::PlainTextConverter;
+#[cfg(feature = "llm")]
+pub use services::HttpYouTubeTranscriptFetcher;
+pub use services::{
+    BingSerpConverter, ContentUnderstandingClient, ContentUnderstandingConfig,
+    ContentUnderstandingContentItem, ContentUnderstandingConverter, ContentUnderstandingFileType,
+    ContentUnderstandingModality, ContentUnderstandingRequest, ContentUnderstandingResponse,
+    DocumentIntelligenceClient, DocumentIntelligenceConfig, DocumentIntelligenceConverter,
+    DocumentIntelligenceFileType, DocumentIntelligenceRequest, DocumentIntelligenceResponse,
+    YouTubeCaptionTrack, YouTubeConverter, YouTubeTranscriptFetcher,
+};
 
 use crate::{Error, Result};
 
