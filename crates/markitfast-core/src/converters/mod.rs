@@ -12,6 +12,8 @@ pub mod image;
 mod ipynb;
 mod json;
 mod msg;
+#[cfg(feature = "pdf")]
+pub mod pdf;
 mod plain_text;
 mod pptx;
 mod rss;
@@ -34,6 +36,8 @@ pub use self::image::{OpenAiVisionCaptioner, OpenAiVisionConfig};
 pub use self::ipynb::IpynbConverter;
 pub use self::json::JsonConverter;
 pub use self::msg::OutlookMsgConverter;
+#[cfg(feature = "pdf")]
+pub use self::pdf::PdfConverter;
 pub use self::plain_text::PlainTextConverter;
 pub use self::pptx::PptxConverter;
 pub use self::rss::RssConverter;

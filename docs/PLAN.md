@@ -48,7 +48,7 @@ quality and performance verification separately.
 | P3-4 | XLSX and XLS | Integrated |
 | P3-5 | EPUB, Jupyter notebooks, recursive ZIP | Integrated |
 | P3-6 | Outlook MSG | Integrated |
-| P3-7 | Local PDF text, reading order, tables, and forms | In progress |
+| P3-7 | Local PDF text, reading order, tables, and forms | Integrated |
 | P3-8 | Image and audio metadata, optional captions, transcription, and OCR | Integrated |
 | P3-9 | YouTube, Bing, Azure Document Intelligence and Content Understanding | Integrated |
 

@@ -5,7 +5,7 @@ Use the command line, Python, or Rust. The default CLI needs no Python installat
 
 **In development.** Build from source for now. The project targets compatibility
 with [Microsoft MarkItDown v0.1.10](https://github.com/microsoft/markitdown/tree/v0.1.10).
-PDF conversion and full Python and CLI compatibility are still in progress.
+All core format converters (including local pure-Rust PDF with layout and tables) are integrated; full Python and CLI compatibility is in progress.
 
 ## Quick start
 
@@ -43,13 +43,14 @@ cargo run --locked -- tests/fixtures/docx/sample.docx -o sample.md
 | EPUB and Jupyter (`.ipynb`) | Chapters in reading order, or notebook text and code cells. |
 | Outlook (`.msg`) | Message headers and body. |
 | ZIP | Supported files converted recursively under file headings, subject to [archive limits](docs/USAGE.md#input-limits). |
+| PDF (`.pdf`) | Pure-Rust local text, multi-column reading order, and bordered/borderless table extraction (`pdf` feature, enabled by default), with opt-in OCR hook (`ocr` feature). |
 | Images (`.jpg`, `.png`, `.gif`, `.webp`, `.bmp`, `.tiff`) | Native pure-Rust EXIF/XMP/dimension metadata, with optional LLM captions (`llm` feature). |
 | Audio (`.wav`, `.mp3`, `.m4a`, `.mp4`, `.flac`, `.ogg`, `.aac`) | Native pure-Rust RIFF/tag metadata, with optional transcription hooks (`audio` feature). |
 | Web & Cloud Services | Offline Bing SERP and YouTube HTML extraction, plus opt-in Azure Document Intelligence and Content Understanding clients (`llm` feature). |
 
 ## Roadmap
 
-The next work covers local PDF conversion and the remaining MarkItDown Python and CLI APIs. Check the [roadmap](docs/PLAN.md) for goals and the [delivery board](docs/BOARD.md) for verification details.
+The next work covers full MarkItDown Python and CLI parity, upstream pytest compatibility, hardening, and benchmarks. Check the [roadmap](docs/PLAN.md) for goals and the [delivery board](docs/BOARD.md) for verification details.
 
 ## Project guides
 

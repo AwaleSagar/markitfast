@@ -199,6 +199,11 @@ impl MarkItFast {
             Box::new(converters::OutlookMsgConverter),
             PRIORITY_SPECIFIC_FILE_FORMAT,
         );
+        #[cfg(feature = "pdf")]
+        md.register_with_priority(
+            Box::new(converters::PdfConverter::new()),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
         md.register_with_priority(
             Box::new(converters::IpynbConverter),
             PRIORITY_SPECIFIC_FILE_FORMAT,
