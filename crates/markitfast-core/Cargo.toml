@@ -20,3 +20,6 @@ pdf = []
 audio = []
 ocr = []
 llm = []
+
+[lints]
+workspace = true

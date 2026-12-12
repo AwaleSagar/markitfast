@@ -1,0 +1,7 @@
+# Stable rustfmt options only, so `cargo fmt` works on any stable toolchain.
+# Setting style_edition here keeps editor format-on-save identical to CI.
+style_edition = "2024"
+max_width = 100
+newline_style = "Unix"
+use_field_init_shorthand = true
+use_try_shorthand = true

@@ -7,12 +7,16 @@ use crate::Result;
 pub struct StreamInfo {
     /// Lower-case extension including the dot, e.g. ".csv".
     pub extension: Option<String>,
+    /// MIME type, e.g. "text/csv", if known.
     pub mimetype: Option<String>,
+    /// Original file name, if known.
     pub filename: Option<String>,
+    /// Text encoding, e.g. "utf-8", if known.
     pub charset: Option<String>,
 }
 
 impl StreamInfo {
+    /// Build stream info from a file path (extension and file name).
     pub fn from_path(path: &Path) -> Self {
         Self {
             extension: path
@@ -23,6 +27,7 @@ impl StreamInfo {
         }
     }
 
+    /// Build stream info from an extension, with or without the leading dot.
     pub fn with_extension(ext: &str) -> Self {
         let ext = ext.trim_start_matches('.').to_lowercase();
         Self {
@@ -56,11 +61,14 @@ impl Default for ConversionOptions {
 /// The output, matching MarkItDown's `DocumentConverterResult`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentConverterResult {
+    /// The converted Markdown.
     pub markdown: String,
+    /// The document title, if the format carries one.
     pub title: Option<String>,
 }
 
 impl DocumentConverterResult {
+    /// A result with Markdown and no title.
     pub fn new(markdown: impl Into<String>) -> Self {
         Self {
             markdown: markdown.into(),

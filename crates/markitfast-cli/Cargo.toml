@@ -16,3 +16,6 @@ path = "src/main.rs"
 [dependencies]
 markitfast-core.workspace = true
 clap = { version = "4", features = ["derive"] }
+
+[lints]
+workspace = true

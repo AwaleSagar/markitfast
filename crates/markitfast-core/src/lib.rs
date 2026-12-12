@@ -15,16 +15,24 @@ use std::path::Path;
 /// Errors returned by a conversion.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    /// No registered converter accepts this input. Holds the detected extension.
     #[error("unsupported format: {0}")]
     UnsupportedFormat(String),
+    /// The input exceeds [`ConversionOptions::max_input_bytes`].
     #[error("input is larger than the {limit}-byte limit")]
-    InputTooLarge { limit: usize },
+    InputTooLarge {
+        /// The limit that was exceeded, in bytes.
+        limit: usize,
+    },
+    /// A converter accepted the input but could not convert it.
     #[error("conversion failed: {0}")]
     Conversion(String),
+    /// Reading the input failed.
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
 
+/// Result type used throughout this crate.
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// The entry point, equivalent to MarkItDown's `MarkItDown` class.
@@ -45,6 +53,7 @@ impl MarkItFast {
         Self::with_options(ConversionOptions::default())
     }
 
+    /// Create a converter with every built-in format registered and custom limits.
     pub fn with_options(options: ConversionOptions) -> Self {
         let mut md = Self {
             converters: Vec::new(),
@@ -87,7 +96,7 @@ impl MarkItFast {
             }
         }
         Err(Error::UnsupportedFormat(
-            info.extension.clone().unwrap_or_else(|| "unknown".into()),
+            info.extension.unwrap_or_else(|| "unknown".into()),
         ))
     }
 }

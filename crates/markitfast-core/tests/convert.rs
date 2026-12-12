@@ -1,3 +1,5 @@
+//! Integration tests for converting whole inputs through `MarkItFast`.
+
 use markitfast_core::{MarkItFast, StreamInfo};
 
 #[test]
@@ -36,9 +38,10 @@ fn plain_text_passes_through() {
 #[test]
 fn unsupported_format_is_an_error() {
     let md = MarkItFast::new();
-    assert!(md
-        .convert_bytes(b"%PDF-1.7", &StreamInfo::default())
-        .is_err());
+    assert!(
+        md.convert_bytes(b"%PDF-1.7", &StreamInfo::default())
+            .is_err()
+    );
 }
 
 #[test]
