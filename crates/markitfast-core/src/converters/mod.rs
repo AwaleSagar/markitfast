@@ -4,10 +4,16 @@
 //! priority order is documented in `docs/COMPATIBILITY_SPEC.md`.
 
 mod csv;
+mod docx;
 mod plain_text;
+mod pptx;
+mod xlsx;
 
 pub use self::csv::CsvConverter;
+pub use docx::DocxConverter;
 pub use plain_text::PlainTextConverter;
+pub use pptx::PptxConverter;
+pub use xlsx::{XlsConverter, XlsxConverter};
 
 use crate::{Error, Result};
 

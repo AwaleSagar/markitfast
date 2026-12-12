@@ -186,6 +186,22 @@ impl MarkItFast {
             Box::new(converters::CsvConverter),
             PRIORITY_SPECIFIC_FILE_FORMAT,
         );
+        md.register_with_priority(
+            Box::new(converters::PptxConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::XlsConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::XlsxConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
+        md.register_with_priority(
+            Box::new(converters::DocxConverter),
+            PRIORITY_SPECIFIC_FILE_FORMAT,
+        );
         // Plain text goes last at generic priority: it is the fallback for text inputs.
         md.register_with_priority(
             Box::new(converters::PlainTextConverter),
