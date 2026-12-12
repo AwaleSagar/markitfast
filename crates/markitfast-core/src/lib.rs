@@ -74,7 +74,9 @@ pub enum Error {
     },
 
     /// An archive member uses a compression method other than stored or deflated.
-    #[error("unsupported archive compression method: {method}")]
+    #[error(
+        "Unsupported ZIP compression method ({method}); only stored and deflated members are supported"
+    )]
     UnsupportedArchiveCodec {
         /// Description of the disallowed compression method.
         method: String,
@@ -401,9 +403,17 @@ impl MarkItFast {
         self.convert_bytes_in_context(bytes, info, &ctx)
     }
 
-    /// Internal dispatch entry shared by top-level conversions and recursive
+    /// Dispatch entry shared by top-level conversions and recursive
     /// [`ConversionContext::convert_nested`] calls.
-    pub(crate) fn convert_bytes_in_context(
+    ///
+    /// Callers that keep one [`ConversionContext`] across several calls (such as
+    /// the Python bindings) share resource budgets between those calls.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InputTooLarge`], [`Error::Timeout`], [`Error::UnsupportedFormat`],
+    /// [`Error::FeatureDisabled`], or converter errors.
+    pub fn convert_bytes_in_context(
         &self,
         bytes: &[u8],
         info: &StreamInfo,

@@ -25,14 +25,20 @@ markitfast -x csv < tests/fixtures/people.csv
 
 | Argument | Behavior |
 |---|---|
-| `FILENAME` | Open a local file. Omit it to read standard input. |
-| `-x`, `--extension` | Supply a format hint for standard input, such as `csv` or `.csv`. File paths use their own extension. |
-| `-o`, `--output` | Write UTF-8 Markdown to the given path, replacing its contents. The default is standard output. |
-| `-h`, `--help` | Show the available options. |
-| `-V`, `--version` | Print the CLI version. |
+| `FILENAME` | Open a local path, or a `file:` or `data:` URI. Omit it to read standard input, which is bounded by `max_input_bytes`. |
+| `-x`, `--extension` | Extension hint (trimmed, lower-cased, leading `.` added). Applies to standard input and files. |
+| `-m`, `--mime-type` | MIME hint with exactly one `/`, else `Invalid MIME type: ...` on standard output and exit `1`. |
+| `-c`, `--charset` | Charset hint, else `Invalid charset: ...` on standard output and exit `1`. |
+| `-o`, `--output` | Write UTF-8 Markdown to the path with no added newline. The default is standard output, which gets one trailing newline as Python's `print` does. |
+| `-d`, `--use-docintel`, `-e`, `--endpoint`, `--docintel-model-id`, `--docintel-features`, `--docintel-query-fields` | Azure Document Intelligence. The endpoint defaults to `MARKITDOWN_DOCINTEL_ENDPOINT`. Requires a filename. REST calls need the `llm` Cargo feature. |
+| `--use-cu`, `--use-content-understanding`, `--cu-endpoint`, `--cu-analyzer`, `--cu-file-types` | Azure Content Understanding, mutually exclusive with `-d`. The endpoint defaults to `MARKITDOWN_CU_ENDPOINT`. REST calls need the `llm` Cargo feature. |
+| `-p`, `--use-plugins`, `--list-plugins` | Accepted for compatibility. Python entry-point plugins cannot be loaded, so `--list-plugins` always reports none installed. |
+| `--keep-data-uris` | Keep full `data:` URIs in the output. |
+| `-h`, `--help` | Show the `markitdown` help text. |
+| `-v`, `--version` | Print `markitfast <version>`. |
 
 A successful conversion exits with code `0`. A conversion or file error exits
-with `1` and writes a diagnostic to standard error. Invalid arguments exit with `2`.
+with `1` and writes a diagnostic to standard error. Invalid arguments print the usage and an `argparse`-style message to standard error and exit with `2`. Invalid hints and missing service settings print their message to standard output and exit `1`, as `markitdown` does.
 
 ## Python
 

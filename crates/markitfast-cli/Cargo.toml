@@ -15,7 +15,14 @@ path = "src/main.rs"
 
 [dependencies]
 markitfast-core.workspace = true
-clap = { version = "4", features = ["derive"] }
+encoding_rs.workspace = true
+codepage.workspace = true
+base64.workspace = true
+percent-encoding.workspace = true
+
+[features]
+# Enable the Azure Document Intelligence / Content Understanding REST clients.
+llm = ["markitfast-core/llm"]
 
 [lints]
 workspace = true

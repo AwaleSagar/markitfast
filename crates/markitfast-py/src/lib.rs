@@ -1,77 +1,376 @@
 //! Python bindings. The Python package in `python/markitfast` wraps these
 //! to match MarkItDown's interface (`MarkItDown().convert(...)`).
+//!
+//! The native layer is deliberately small and policy free. Python owns the
+//! registry, plugin discovery and exception hierarchy, while this module exposes:
+//!
+//! * [`Session`]: one conversion's limits and shared resource budgets, with
+//!   whole-registry dispatch and per-converter `accepts` / `convert` calls.
+//! * [`NativeError`]: a single exception carrying a `kind` string that the
+//!   Python layer maps onto MarkItDown's typed exceptions.
+//!
+//! The GIL is released for every conversion. Immutable Python `bytes` are
+//! borrowed while the GIL is released; other buffers are snapshotted first.
 
-use pyo3::exceptions::PyValueError;
+use std::collections::HashMap;
+use std::fs::File;
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use pyo3::create_exception;
+use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-use markitfast_core::{MarkItFast, StreamInfo};
+use markitfast_core::converters::{
+    AudioConverter, BingSerpConverter, CsvConverter, DocxConverter, EpubConverter, HtmlConverter,
+    ImageConverter, IpynbConverter, OutlookMsgConverter, PlainTextConverter, PptxConverter,
+    RssConverter, WikipediaConverter, XlsConverter, XlsxConverter, YouTubeConverter, ZipConverter,
+};
+use markitfast_core::{
+    ArchiveLimits, ConversionContext, ConversionOptions, Converter, DocumentConverterResult, Error,
+    MarkItFast, PdfLimits, ResourceTracker, StreamInfo, detect_guesses, read_bounded,
+};
 
-#[pyclass(name = "DocumentConverterResult", frozen)]
-struct PyResult_ {
-    #[pyo3(get)]
-    markdown: String,
-    #[pyo3(get)]
-    title: Option<String>,
+create_exception!(
+    _markitfast,
+    NativeError,
+    PyException,
+    "A conversion failed. `args` is `(kind, message)`."
+);
+
+/// `(mimetype, extension, charset, filename, local_path, url)`, the field order
+/// of the Python `StreamInfo`.
+type InfoTuple = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// `(markdown, title)`.
+type ResultTuple = (String, Option<String>);
+
+fn info_from(t: InfoTuple) -> StreamInfo {
+    StreamInfo {
+        mimetype: t.0,
+        extension: t.1,
+        charset: t.2,
+        filename: t.3,
+        local_path: t.4,
+        url: t.5,
+    }
 }
 
-#[pymethods]
-impl PyResult_ {
-    /// MarkItDown's older name for `markdown`.
-    #[getter]
-    fn text_content(&self) -> &str {
-        &self.markdown
-    }
+fn info_to(i: StreamInfo) -> InfoTuple {
+    (
+        i.mimetype,
+        i.extension,
+        i.charset,
+        i.filename,
+        i.local_path,
+        i.url,
+    )
+}
 
-    fn __str__(&self) -> &str {
-        &self.markdown
+fn error_kind(e: &Error) -> &'static str {
+    if e.is_archive_limit() {
+        "archive_limit"
+    } else if e.is_resource_limit() {
+        "resource_limit"
+    } else {
+        match e {
+            Error::UnsupportedFormat(_) => "unsupported",
+            Error::FeatureDisabled { .. } | Error::MissingDependency(_) => "missing_dependency",
+            Error::Io(_) => "io",
+            _ => "conversion",
+        }
     }
 }
 
-fn wrap(
-    r: markitfast_core::Result<markitfast_core::DocumentConverterResult>,
-) -> PyResult<PyResult_> {
-    let r = r.map_err(|e| PyValueError::new_err(e.to_string()))?;
-    Ok(PyResult_ {
-        markdown: r.markdown,
-        title: r.title,
+fn native_err(e: &Error) -> PyErr {
+    NativeError::new_err((error_kind(e), e.to_string()))
+}
+
+fn wrap(r: markitfast_core::Result<DocumentConverterResult>) -> PyResult<ResultTuple> {
+    r.map(|r| (r.markdown, r.title)).map_err(|e| native_err(&e))
+}
+
+/// Registry of the built-in converters, keyed by their upstream class name.
+fn builtins() -> &'static HashMap<&'static str, Box<dyn Converter>> {
+    static REGISTRY: OnceLock<HashMap<&'static str, Box<dyn Converter>>> = OnceLock::new();
+    REGISTRY.get_or_init(|| {
+        let mut map: HashMap<&'static str, Box<dyn Converter>> = HashMap::new();
+        map.insert("PlainTextConverter", Box::new(PlainTextConverter));
+        map.insert("ZipConverter", Box::new(ZipConverter));
+        map.insert("HtmlConverter", Box::new(HtmlConverter));
+        map.insert("RssConverter", Box::new(RssConverter));
+        map.insert("WikipediaConverter", Box::new(WikipediaConverter));
+        map.insert("YouTubeConverter", Box::new(YouTubeConverter::new()));
+        map.insert("BingSerpConverter", Box::new(BingSerpConverter::new()));
+        map.insert("DocxConverter", Box::new(DocxConverter));
+        map.insert("XlsxConverter", Box::new(XlsxConverter));
+        map.insert("XlsConverter", Box::new(XlsConverter));
+        map.insert("PptxConverter", Box::new(PptxConverter));
+        map.insert("AudioConverter", Box::new(AudioConverter::new()));
+        map.insert("ImageConverter", Box::new(ImageConverter::new()));
+        map.insert("IpynbConverter", Box::new(IpynbConverter));
+        map.insert(
+            "PdfConverter",
+            Box::new(markitfast_core::converters::PdfConverter::new()),
+        );
+        map.insert("OutlookMsgConverter", Box::new(OutlookMsgConverter));
+        map.insert("EpubConverter", Box::new(EpubConverter));
+        map.insert("CsvConverter", Box::new(CsvConverter));
+        map
     })
 }
 
-/// Convert a local file. The GIL is released while converting.
-#[pyfunction]
-fn convert_local(py: Python<'_>, path: String) -> PyResult<PyResult_> {
-    wrap(py.allow_threads(|| MarkItFast::new().convert_file(path)))
+/// A dispatcher with the core's registration order, minus `ImageConverter`,
+/// `AudioConverter` and `ZipConverter`.
+///
+/// MarkItDown reads image metadata only through ExifTool and LLM captions, both
+/// of which live in the Python `ImageConverter`. Leaving the native image
+/// converter out sends images through that class and keeps output identical.
+/// Audio likewise goes through the Python `AudioConverter`, which adds optional
+/// speech transcription to the native metadata.
+/// ZIP members are converted by the Python `ZipConverter` through the owning
+/// `MarkItDown`, so registered converters also apply inside archives.
+fn dispatcher(options: ConversionOptions) -> MarkItFast {
+    use markitfast_core::converters::{JsonConverter, PdfConverter, XmlConverter};
+    use markitfast_core::{
+        PRIORITY_GENERIC_FILE_FORMAT as GENERIC, PRIORITY_SPECIFIC_FILE_FORMAT as SPECIFIC,
+    };
+    let mut md = MarkItFast::empty(options);
+    let specific: Vec<Box<dyn Converter>> = vec![
+        Box::new(CsvConverter),
+        Box::new(EpubConverter),
+        Box::new(OutlookMsgConverter),
+        Box::new(PdfConverter::new()),
+        Box::new(IpynbConverter),
+        Box::new(PptxConverter),
+        Box::new(XlsConverter),
+        Box::new(XlsxConverter),
+        Box::new(DocxConverter),
+        Box::new(BingSerpConverter::new()),
+        Box::new(YouTubeConverter::new()),
+        Box::new(WikipediaConverter),
+        Box::new(RssConverter),
+        Box::new(JsonConverter),
+        Box::new(XmlConverter),
+    ];
+    for converter in specific {
+        md.register_with_priority(converter, SPECIFIC);
+    }
+    let generic: Vec<Box<dyn Converter>> =
+        vec![Box::new(HtmlConverter), Box::new(PlainTextConverter)];
+    for converter in generic {
+        md.register_with_priority(converter, GENERIC);
+    }
+    md
 }
 
-/// Convert bytes, with an optional extension hint such as ".csv".
-#[pyfunction]
-#[pyo3(signature = (data, file_extension=None))]
-fn convert_bytes(
+fn lookup(name: &str) -> PyResult<&'static dyn Converter> {
+    builtins().get(name).map(|b| b.as_ref()).ok_or_else(|| {
+        NativeError::new_err(("missing_dependency", format!("no native converter {name}")))
+    })
+}
+
+fn to_usize(value: u64) -> usize {
+    usize::try_from(value).unwrap_or(usize::MAX)
+}
+
+/// Run `f` on the bytes of `data` with the GIL released.
+///
+/// Immutable `bytes` are borrowed. Anything else (bytearray, memoryview, ...) is
+/// copied first, since another thread could mutate it once the GIL is released.
+fn with_bytes<R: Send>(
     py: Python<'_>,
     data: &Bound<'_, PyAny>,
-    file_extension: Option<String>,
-) -> PyResult<PyResult_> {
-    let info = file_extension
-        .as_deref()
-        .map(StreamInfo::with_extension)
-        .unwrap_or_default();
-    // Python bytes are immutable and the bound reference lives through allow_threads.
-    // Snapshot other inputs before releasing the GIL, as they may be mutable.
-    let owned;
-    let bytes = if let Ok(buffer) = data.downcast::<PyBytes>() {
-        buffer.as_bytes()
-    } else {
-        owned = data.extract::<Vec<u8>>()?;
-        owned.as_slice()
-    };
-    wrap(py.allow_threads(|| MarkItFast::new().convert_bytes(bytes, &info)))
+    f: impl FnOnce(&[u8]) -> R + Send,
+) -> PyResult<R> {
+    if let Ok(buffer) = data.downcast::<PyBytes>() {
+        let bytes = buffer.as_bytes();
+        return Ok(py.allow_threads(|| f(bytes)));
+    }
+    let snapshot = py.get_type::<PyBytes>().call1((data,))?;
+    let snapshot = snapshot.downcast::<PyBytes>()?;
+    let owned = snapshot.as_bytes();
+    Ok(py.allow_threads(|| f(owned)))
+}
+
+/// One top-level conversion: options plus resource budgets shared by every
+/// attempt made through it (guesses, converter fallbacks and nested archives).
+#[pyclass(name = "Session", frozen)]
+struct Session {
+    options: ConversionOptions,
+    tracker: ResourceTracker,
+    dispatcher: MarkItFast,
+}
+
+#[pymethods]
+impl Session {
+    /// `archive` is `(max_member_bytes, max_total_bytes, max_entries, max_depth,
+    /// max_compression_ratio, ratio_grace_bytes)`, `pdf` is `(max_input_bytes,
+    /// max_chars_per_page, max_total_chars, max_output_chars)`.
+    #[new]
+    #[pyo3(signature = (archive=None, pdf=None, keep_data_uris=false, style_map=None,
+                        llm_prompt=None, language=None, timeout=None, max_input_bytes=None,
+                        strict=false))]
+    #[expect(clippy::too_many_arguments, reason = "mirrors the Python keyword set")]
+    fn new(
+        archive: Option<(u64, u64, u64, u32, f64, u64)>,
+        pdf: Option<(u64, u64, u64, u64)>,
+        keep_data_uris: bool,
+        style_map: Option<String>,
+        llm_prompt: Option<String>,
+        language: Option<String>,
+        timeout: Option<f64>,
+        max_input_bytes: Option<u64>,
+        strict: bool,
+    ) -> PyResult<Self> {
+        let mut options = ConversionOptions::default();
+        if let Some((member, total, entries, depth, ratio, grace)) = archive {
+            let limits = ArchiveLimits {
+                max_member_bytes: to_usize(member),
+                max_total_bytes: to_usize(total),
+                max_entries: to_usize(entries),
+                max_depth: depth,
+                max_compression_ratio: ratio,
+                ratio_grace_bytes: to_usize(grace),
+            };
+            limits.validate().map_err(|e| native_err(&e))?;
+            options = options.with_archive_limits(limits);
+        }
+        if let Some((input, per_page, total, output)) = pdf {
+            let limits = PdfLimits {
+                max_input_bytes: to_usize(input),
+                max_chars_per_page: to_usize(per_page),
+                max_total_chars: to_usize(total),
+                max_output_chars: to_usize(output),
+            };
+            limits.validate().map_err(|e| native_err(&e))?;
+            options = options.with_pdf_limits(limits);
+        }
+        options.keep_data_uris = keep_data_uris;
+        options.style_map = style_map;
+        options.llm_prompt = llm_prompt;
+        options.language = language;
+        options.strict = strict;
+        if let Some(limit) = max_input_bytes {
+            options.max_input_bytes = to_usize(limit);
+        }
+        if let Some(seconds) = timeout.filter(|s| s.is_finite() && *s > 0.0) {
+            options = options.with_timeout(Duration::from_secs_f64(seconds));
+        }
+        let tracker = ResourceTracker::from_options(&options);
+        let dispatcher = dispatcher(options.clone());
+        Ok(Self {
+            options,
+            tracker,
+            dispatcher,
+        })
+    }
+
+    /// Whether the named built-in converter accepts `data` with `info`.
+    fn accepts(
+        &self,
+        py: Python<'_>,
+        name: &str,
+        data: &Bound<'_, PyAny>,
+        info: InfoTuple,
+    ) -> PyResult<bool> {
+        let converter = lookup(name)?;
+        let info = info_from(info);
+        with_bytes(py, data, |bytes| converter.accepts_bytes(bytes, &info))
+    }
+
+    /// Run only the named built-in converter.
+    fn convert_one(
+        &self,
+        py: Python<'_>,
+        name: &str,
+        data: &Bound<'_, PyAny>,
+        info: InfoTuple,
+    ) -> PyResult<ResultTuple> {
+        let converter = lookup(name)?;
+        let info = info_from(info);
+        let result = with_bytes(py, data, |bytes| {
+            let ctx = ConversionContext::new(&self.options, &self.tracker, Some(&self.dispatcher));
+            ctx.check_timeout()?;
+            converter
+                .convert_with_context(bytes, &info, &ctx)
+                .map(|mut r| {
+                    r.markdown = markitfast_core::markdown::normalize_output(&r.markdown);
+                    r
+                })
+        })?;
+        wrap(result)
+    }
+
+    /// Dispatch `data` through the complete built-in registry.
+    fn convert(
+        &self,
+        py: Python<'_>,
+        data: &Bound<'_, PyAny>,
+        info: InfoTuple,
+    ) -> PyResult<ResultTuple> {
+        let info = info_from(info);
+        let result = with_bytes(py, data, |bytes| {
+            let ctx = ConversionContext::new(&self.options, &self.tracker, Some(&self.dispatcher));
+            self.dispatcher.convert_bytes_in_context(bytes, &info, &ctx)
+        })?;
+        wrap(result)
+    }
+
+    /// Read `path` (bounded) and dispatch it through the built-in registry.
+    fn convert_path(&self, py: Python<'_>, path: &str, info: InfoTuple) -> PyResult<ResultTuple> {
+        let info = info_from(info);
+        let result = py.allow_threads(|| {
+            let file = File::open(path)?;
+            let limit = self.options.max_input_bytes;
+            if let Ok(meta) = file.metadata() {
+                if meta.is_file() && meta.len() > u64::try_from(limit).unwrap_or(u64::MAX) {
+                    return Err(Error::InputTooLarge { limit });
+                }
+            }
+            let bytes = read_bounded(file, limit)?;
+            let ctx = ConversionContext::new(&self.options, &self.tracker, Some(&self.dispatcher));
+            self.dispatcher
+                .convert_bytes_in_context(&bytes, &info, &ctx)
+        });
+        wrap(result)
+    }
+}
+
+/// Ordered stream-info guesses for `data`, as `StreamInfo`-ordered tuples.
+#[pyfunction]
+fn guess_stream_info(
+    py: Python<'_>,
+    data: &Bound<'_, PyAny>,
+    info: InfoTuple,
+) -> PyResult<Vec<InfoTuple>> {
+    let info = info_from(info);
+    let guesses = with_bytes(py, data, |bytes| detect_guesses(bytes, &info))?;
+    Ok(guesses.into_iter().map(info_to).collect())
+}
+
+/// Names of the converters that can be run natively.
+#[pyfunction]
+fn native_converters() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = builtins().keys().copied().collect();
+    names.sort_unstable();
+    names
 }
 
 #[pymodule]
 fn _markitfast(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyResult_>()?;
-    m.add_function(wrap_pyfunction!(convert_local, m)?)?;
-    m.add_function(wrap_pyfunction!(convert_bytes, m)?)?;
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    m.add("NativeError", m.py().get_type::<NativeError>())?;
+    m.add_class::<Session>()?;
+    m.add_function(wrap_pyfunction!(guess_stream_info, m)?)?;
+    m.add_function(wrap_pyfunction!(native_converters, m)?)?;
     Ok(())
 }

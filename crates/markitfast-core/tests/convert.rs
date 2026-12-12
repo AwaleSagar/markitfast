@@ -13,7 +13,7 @@ fn csv_becomes_markdown_table() {
         .unwrap();
     assert_eq!(
         out.markdown,
-        "| Name | Age |\n| --- | --- |\n| Alice | 30 |\n| Bob | 25 |\n"
+        "| Name | Age |\n| --- | --- |\n| Alice | 30 |\n| Bob | 25 |"
     );
 }
 
