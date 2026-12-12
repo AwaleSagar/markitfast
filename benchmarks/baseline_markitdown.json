@@ -1,0 +1,2390 @@
+{
+  "schema_version": 1,
+  "environment": {
+    "captured_at_utc": "2026-12-12T04:05:53.428154+00:00",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "cpu_count": 10,
+    "python": "3.12.14",
+    "tools": {
+      "markitdown": {
+        "available": true,
+        "path": "/tmp/markitfast-ref-venv/bin/markitdown",
+        "version": "0.1.10 (Python 3.12.14)"
+      },
+      "markitfast_cli": {
+        "available": false,
+        "path": null,
+        "version": null
+      },
+      "pandoc": {
+        "available": false,
+        "path": null,
+        "version": null
+      },
+      "anydoc": {
+        "available": false,
+        "path": null,
+        "version": null
+      },
+      "docling": {
+        "available": false,
+        "path": null,
+        "version": null
+      },
+      "exiftool": {
+        "available": false,
+        "path": null,
+        "version": null
+      },
+      "ffmpeg": {
+        "available": false,
+        "path": null,
+        "version": null
+      }
+    }
+  },
+  "markitdown_py_init_ms": 33.195,
+  "markitdown_py_process_peak_rss_mb": 423.34,
+  "format_summary": {
+    "atom": {
+      "files_measured": 1,
+      "py_warm_median_ms": 3.329,
+      "py_warm_mean_ms": 3.329,
+      "cli_cold_median_ms": 483.261,
+      "cli_peak_rss_mb": 160.17,
+      "speedup_target": 10.0
+    },
+    "audio": {
+      "files_measured": 1,
+      "py_warm_median_ms": 1.768,
+      "py_warm_mean_ms": 1.768,
+      "cli_cold_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "speedup_target": 10.0
+    },
+    "bing_serp": {
+      "files_measured": 1,
+      "py_warm_median_ms": 2.755,
+      "py_warm_mean_ms": 2.755,
+      "cli_cold_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "speedup_target": 10.0
+    },
+    "csv": {
+      "files_measured": 3,
+      "py_warm_median_ms": 2.637,
+      "py_warm_mean_ms": 2.758,
+      "cli_cold_median_ms": 487.133,
+      "cli_peak_rss_mb": 159.91,
+      "speedup_target": 10.0
+    },
+    "docx": {
+      "files_measured": 2,
+      "py_warm_median_ms": 14.513,
+      "py_warm_mean_ms": 14.513,
+      "cli_cold_median_ms": 495.874,
+      "cli_peak_rss_mb": 162.17,
+      "speedup_target": 20.0
+    },
+    "epub": {
+      "files_measured": 2,
+      "py_warm_median_ms": 4.842,
+      "py_warm_mean_ms": 4.842,
+      "cli_cold_median_ms": 479.563,
+      "cli_peak_rss_mb": 159.58,
+      "speedup_target": 10.0
+    },
+    "html": {
+      "files_measured": 2,
+      "py_warm_median_ms": 5.741,
+      "py_warm_mean_ms": 5.741,
+      "cli_cold_median_ms": 486.967,
+      "cli_peak_rss_mb": 160.97,
+      "speedup_target": 10.0
+    },
+    "image": {
+      "files_measured": 3,
+      "py_warm_median_ms": 1.725,
+      "py_warm_mean_ms": 1.756,
+      "cli_cold_median_ms": 484.253,
+      "cli_peak_rss_mb": 159.66,
+      "speedup_target": 10.0
+    },
+    "ipynb": {
+      "files_measured": 2,
+      "py_warm_median_ms": 3.326,
+      "py_warm_mean_ms": 3.326,
+      "cli_cold_median_ms": 478.476,
+      "cli_peak_rss_mb": 159.55,
+      "speedup_target": 10.0
+    },
+    "json": {
+      "files_measured": 2,
+      "py_warm_median_ms": 3.0,
+      "py_warm_mean_ms": 3.0,
+      "cli_cold_median_ms": 481.021,
+      "cli_peak_rss_mb": 160.25,
+      "speedup_target": 10.0
+    },
+    "msg": {
+      "files_measured": 3,
+      "py_warm_median_ms": 4.433,
+      "py_warm_mean_ms": 5.016,
+      "cli_cold_median_ms": 479.73,
+      "cli_peak_rss_mb": 159.17,
+      "speedup_target": 10.0
+    },
+    "pdf": {
+      "files_measured": 9,
+      "py_warm_median_ms": 23.082,
+      "py_warm_mean_ms": 600.146,
+      "cli_cold_median_ms": 513.114,
+      "cli_peak_rss_mb": 394.72,
+      "speedup_target": 10.0
+    },
+    "pptx": {
+      "files_measured": 2,
+      "py_warm_median_ms": 10.25,
+      "py_warm_mean_ms": 10.25,
+      "cli_cold_median_ms": 499.673,
+      "cli_peak_rss_mb": 162.2,
+      "speedup_target": 20.0
+    },
+    "rss": {
+      "files_measured": 2,
+      "py_warm_median_ms": 25.211,
+      "py_warm_mean_ms": 25.211,
+      "cli_cold_median_ms": 509.145,
+      "cli_peak_rss_mb": 162.83,
+      "speedup_target": 10.0
+    },
+    "text": {
+      "files_measured": 3,
+      "py_warm_median_ms": 2.772,
+      "py_warm_mean_ms": 2.595,
+      "cli_cold_median_ms": 596.312,
+      "cli_peak_rss_mb": 160.06,
+      "speedup_target": 10.0
+    },
+    "wikipedia": {
+      "files_measured": 2,
+      "py_warm_median_ms": 50.54,
+      "py_warm_mean_ms": 50.54,
+      "cli_cold_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "speedup_target": 10.0
+    },
+    "xls": {
+      "files_measured": 2,
+      "py_warm_median_ms": 6.197,
+      "py_warm_mean_ms": 6.197,
+      "cli_cold_median_ms": 485.778,
+      "cli_peak_rss_mb": 160.48,
+      "speedup_target": 10.0
+    },
+    "xlsx": {
+      "files_measured": 2,
+      "py_warm_median_ms": 7.904,
+      "py_warm_mean_ms": 7.904,
+      "cli_cold_median_ms": 487.579,
+      "cli_peak_rss_mb": 161.03,
+      "speedup_target": 20.0
+    },
+    "xml": {
+      "files_measured": 1,
+      "py_warm_median_ms": 2.475,
+      "py_warm_mean_ms": 2.475,
+      "cli_cold_median_ms": 476.976,
+      "cli_peak_rss_mb": 159.55,
+      "speedup_target": 10.0
+    },
+    "youtube": {
+      "files_measured": 1,
+      "py_warm_median_ms": 2.807,
+      "py_warm_mean_ms": 2.807,
+      "cli_cold_median_ms": null,
+      "cli_peak_rss_mb": null,
+      "speedup_target": 10.0
+    },
+    "zip": {
+      "files_measured": 2,
+      "py_warm_median_ms": 117.237,
+      "py_warm_mean_ms": 117.237,
+      "cli_cold_median_ms": 624.183,
+      "cli_peak_rss_mb": 177.97,
+      "speedup_target": 10.0
+    }
+  },
+  "items": [
+    {
+      "id": "fixture:text/sample.txt",
+      "path": "text/sample.txt",
+      "format": "text",
+      "kind": "normal",
+      "bytes": 201,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 195,
+      "markdown_sha256": "e141cd263f47cae815dbec65d175212ab07d5a913da6858d45fe108cc953c694",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.774,
+        "mean_ms": 2.875,
+        "min_ms": 2.538,
+        "p95_ms": 3.476
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 707.671,
+        "mean_ms": 917.602,
+        "min_ms": 699.72,
+        "p95_ms": 1345.416,
+        "peak_rss_mb": 159.97
+      }
+    },
+    {
+      "id": "fixture:text/sample_utf16.txt",
+      "path": "text/sample_utf16.txt",
+      "format": "text",
+      "kind": "normal",
+      "bytes": 84,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 41,
+      "markdown_sha256": "1e3e34cd71de72c6bcf2052c4e0d55a7469c27399c4d1464461c53168e370fa2",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.238,
+        "mean_ms": 2.341,
+        "min_ms": 2.06,
+        "p95_ms": 2.894
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 596.312,
+        "mean_ms": 607.582,
+        "min_ms": 556.131,
+        "p95_ms": 670.304,
+        "peak_rss_mb": 160.06
+      }
+    },
+    {
+      "id": "fixture:text/empty.txt",
+      "path": "text/empty.txt",
+      "format": "text",
+      "kind": "empty",
+      "bytes": 0,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 0.055,
+        "mean_ms": 0.057,
+        "min_ms": 0.052,
+        "p95_ms": 0.066
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:people.csv",
+      "path": "people.csv",
+      "format": "csv",
+      "kind": "normal",
+      "bytes": 36,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 67,
+      "markdown_sha256": "deffabb7aaa9b6658964dfde3d101a8df271ff22970f0d24b24a02c2e6ab8b61",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.463,
+        "mean_ms": 2.455,
+        "min_ms": 2.279,
+        "p95_ms": 2.631
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 583.32,
+        "mean_ms": 563.868,
+        "min_ms": 521.294,
+        "p95_ms": 586.989,
+        "peak_rss_mb": 159.88
+      }
+    },
+    {
+      "id": "fixture:csv/sample.csv",
+      "path": "csv/sample.csv",
+      "format": "csv",
+      "kind": "normal",
+      "bytes": 171,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 219,
+      "markdown_sha256": "0f3f3f2dbe086e664f43a3bf53f2e1ea5ad0d85d0dae86968b79710f89ede613",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.637,
+        "mean_ms": 2.707,
+        "min_ms": 2.181,
+        "p95_ms": 3.537
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 487.133,
+        "mean_ms": 487.603,
+        "min_ms": 482.428,
+        "p95_ms": 493.248,
+        "peak_rss_mb": 159.91
+      }
+    },
+    {
+      "id": "fixture:csv/empty.csv",
+      "path": "csv/empty.csv",
+      "format": "csv",
+      "kind": "empty",
+      "bytes": 0,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 0.192,
+        "mean_ms": 0.178,
+        "min_ms": 0.046,
+        "p95_ms": 0.333
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:csv/malformed.csv",
+      "path": "csv/malformed.csv",
+      "format": "csv",
+      "kind": "malformed",
+      "bytes": 36,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 62,
+      "markdown_sha256": "869d09f1bba09923ab0acc49edb95a7363c88a55885691663cf496c54c158513",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 4.399,
+        "mean_ms": 4.399,
+        "min_ms": 4.399,
+        "p95_ms": 4.399
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:json/sample.json",
+      "path": "json/sample.json",
+      "format": "json",
+      "kind": "normal",
+      "bytes": 213,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 206,
+      "markdown_sha256": "b1d1e350af4c09db24a29f08496451d8ddfb670d291245841fe8d6a0e7420239",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 3.649,
+        "mean_ms": 3.845,
+        "min_ms": 3.507,
+        "p95_ms": 4.252
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 485.371,
+        "mean_ms": 480.339,
+        "min_ms": 469.534,
+        "p95_ms": 486.113,
+        "peak_rss_mb": 160.25
+      }
+    },
+    {
+      "id": "fixture:json/empty.json",
+      "path": "json/empty.json",
+      "format": "json",
+      "kind": "empty",
+      "bytes": 0,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 0.064,
+        "mean_ms": 0.069,
+        "min_ms": 0.062,
+        "p95_ms": 0.085
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:json/malformed.json",
+      "path": "json/malformed.json",
+      "format": "json",
+      "kind": "malformed",
+      "bytes": 18,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 17,
+      "markdown_sha256": "d5f96ac68d31c849294484323ddef3b1badbe6fd523dd60a350b6750fbf70965",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 2.363,
+        "mean_ms": 2.363,
+        "min_ms": 2.363,
+        "p95_ms": 2.363
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:xml/sample.xml",
+      "path": "xml/sample.xml",
+      "format": "xml",
+      "kind": "normal",
+      "bytes": 196,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 196,
+      "markdown_sha256": "6d17b6370e3c0f7d4d6a6bc2d25f794780ba09db474133ba32eaf1b1d643a184",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.475,
+        "mean_ms": 2.506,
+        "min_ms": 2.152,
+        "p95_ms": 3.036
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 476.976,
+        "mean_ms": 470.777,
+        "min_ms": 456.989,
+        "p95_ms": 478.366,
+        "peak_rss_mb": 159.55
+      }
+    },
+    {
+      "id": "fixture:xml/empty.xml",
+      "path": "xml/empty.xml",
+      "format": "xml",
+      "kind": "empty",
+      "bytes": 0,
+      "status": "error",
+      "error_type": "UnsupportedFormatException",
+      "error_message": "Could not convert stream to Markdown. No converter attempted a conversion, suggesting that the filetype is simply not supported.",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 0.212,
+        "mean_ms": 0.212,
+        "min_ms": 0.212,
+        "p95_ms": 0.212
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:xml/malformed.xml",
+      "path": "xml/malformed.xml",
+      "format": "xml",
+      "kind": "malformed",
+      "bytes": 35,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 35,
+      "markdown_sha256": "89e0fbab697ad7926d09420e73a520d58e49b1210822c4c74fb889e4136895f5",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 2.644,
+        "mean_ms": 2.644,
+        "min_ms": 2.644,
+        "p95_ms": 2.644
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:rss/sample_rss.xml",
+      "path": "rss/sample_rss.xml",
+      "format": "rss",
+      "kind": "normal",
+      "bytes": 885,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "MarkItFast Engineering Feed",
+      "markdown_chars": 360,
+      "markdown_sha256": "95e4347d6d76079700027d137fd427418931cab391c3fa905db4adeea0034f53",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 3.726,
+        "mean_ms": 3.849,
+        "min_ms": 3.272,
+        "p95_ms": 4.931
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 482.05,
+        "mean_ms": 480.061,
+        "min_ms": 466.182,
+        "p95_ms": 491.952,
+        "peak_rss_mb": 159.25
+      }
+    },
+    {
+      "id": "fixture:rss/sample_atom.xml",
+      "path": "rss/sample_atom.xml",
+      "format": "atom",
+      "kind": "normal",
+      "bytes": 753,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "MarkItFast Releases",
+      "markdown_chars": 302,
+      "markdown_sha256": "bf98e9209f93dc0912ecb11ea918ef184095eb7314d824e4ca42fccdebcfd807",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 3.329,
+        "mean_ms": 3.249,
+        "min_ms": 2.802,
+        "p95_ms": 3.615
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 483.261,
+        "mean_ms": 491.558,
+        "min_ms": 478.649,
+        "p95_ms": 512.765,
+        "peak_rss_mb": 160.17
+      }
+    },
+    {
+      "id": "fixture:rss/malformed.rss",
+      "path": "rss/malformed.rss",
+      "format": "rss",
+      "kind": "malformed",
+      "bytes": 27,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "Broken",
+      "markdown_chars": 6,
+      "markdown_sha256": "cab6a859fda3243ec15a665bdaa8c94bc9e0e6cc0e662c318813d3dc86cf9b0b",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 3.211,
+        "mean_ms": 3.211,
+        "min_ms": 3.211,
+        "p95_ms": 3.211
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:html/sample.html",
+      "path": "html/sample.html",
+      "format": "html",
+      "kind": "normal",
+      "bytes": 1384,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "MarkItFast HTML Fixture",
+      "markdown_chars": 559,
+      "markdown_sha256": "054aa0fb524ad6975188d43df30d06e5efa3654181e1923bbd561877d718de4e",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 3.314,
+        "mean_ms": 3.37,
+        "min_ms": 2.982,
+        "p95_ms": 3.693
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 478.881,
+        "mean_ms": 476.755,
+        "min_ms": 465.474,
+        "p95_ms": 485.91,
+        "peak_rss_mb": 159.02
+      }
+    },
+    {
+      "id": "fixture:html/empty.html",
+      "path": "html/empty.html",
+      "format": "html",
+      "kind": "empty",
+      "bytes": 0,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 0.138,
+        "mean_ms": 0.144,
+        "min_ms": 0.135,
+        "p95_ms": 0.167
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:html/malformed.html",
+      "path": "html/malformed.html",
+      "format": "html",
+      "kind": "malformed",
+      "bytes": 58,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 51,
+      "markdown_sha256": "74e5df2fba0a6141c932642c2a58ca5661d04b4159e093b768823e89f84806aa",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 2.722,
+        "mean_ms": 2.722,
+        "min_ms": 2.722,
+        "p95_ms": 2.722
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:html/wikipedia.html",
+      "path": "html/wikipedia.html",
+      "format": "wikipedia",
+      "kind": "normal",
+      "bytes": 588,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "Rust (programming language)",
+      "markdown_chars": 222,
+      "markdown_sha256": "76961aa0eea1d0e68593a0f6ec43a262da52e98fcb4d8b17340b6efe220d4c83",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.885,
+        "mean_ms": 2.941,
+        "min_ms": 2.599,
+        "p95_ms": 3.533
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:html/bing_serp.html",
+      "path": "html/bing_serp.html",
+      "format": "bing_serp",
+      "kind": "normal",
+      "bytes": 329,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "rust markdown - Search",
+      "markdown_chars": 183,
+      "markdown_sha256": "82fb47e7724276e4b0b2268ba53af68ea7b7def20b25271869cc2e9de309bcfb",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.755,
+        "mean_ms": 2.746,
+        "min_ms": 2.433,
+        "p95_ms": 3.012
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:html/youtube.html",
+      "path": "html/youtube.html",
+      "format": "youtube",
+      "kind": "normal",
+      "bytes": 444,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "MarkItFast Demo Video",
+      "markdown_chars": 214,
+      "markdown_sha256": "5c770e39bceb734642fe000adbb0845d2f3adb0da2407d9c943fb0230785101f",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.807,
+        "mean_ms": 2.782,
+        "min_ms": 2.117,
+        "p95_ms": 3.258
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:docx/sample.docx",
+      "path": "docx/sample.docx",
+      "format": "docx",
+      "kind": "normal",
+      "bytes": 2898,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 483,
+      "markdown_sha256": "c06fe8997023bdac0bfd8595b7afeffc65a1deb56110f8481996f094600a9c86",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 8.192,
+        "mean_ms": 8.284,
+        "min_ms": 7.681,
+        "p95_ms": 9.299
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 492.666,
+        "mean_ms": 483.713,
+        "min_ms": 464.705,
+        "p95_ms": 493.769,
+        "peak_rss_mb": 159.84
+      }
+    },
+    {
+      "id": "fixture:docx/empty.docx",
+      "path": "docx/empty.docx",
+      "format": "docx",
+      "kind": "empty",
+      "bytes": 925,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 3.355,
+        "mean_ms": 3.368,
+        "min_ms": 2.831,
+        "p95_ms": 3.815
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:docx/malformed.docx",
+      "path": "docx/malformed.docx",
+      "format": "docx",
+      "kind": "malformed",
+      "bytes": 24,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 12,
+      "markdown_sha256": "b3f2acd9cac44fa9ce55c830d762607f42a637143619b121384fdbcf9601f4e0",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 3.071,
+        "mean_ms": 3.071,
+        "min_ms": 3.071,
+        "p95_ms": 3.071
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:pptx/sample.pptx",
+      "path": "pptx/sample.pptx",
+      "format": "pptx",
+      "kind": "normal",
+      "bytes": 44984,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 546,
+      "markdown_sha256": "ada3b86b18f9ddc55b4a04b7b7417349a264b2fea174adbf84cb64af78f409de",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 10.305,
+        "mean_ms": 10.969,
+        "min_ms": 9.538,
+        "p95_ms": 12.963
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 500.072,
+        "mean_ms": 494.28,
+        "min_ms": 480.099,
+        "p95_ms": 502.668,
+        "peak_rss_mb": 161.36
+      }
+    },
+    {
+      "id": "fixture:pptx/empty.pptx",
+      "path": "pptx/empty.pptx",
+      "format": "pptx",
+      "kind": "empty",
+      "bytes": 27393,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 4.172,
+        "mean_ms": 3.893,
+        "min_ms": 3.353,
+        "p95_ms": 4.318
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:pptx/malformed.pptx",
+      "path": "pptx/malformed.pptx",
+      "format": "pptx",
+      "kind": "malformed",
+      "bytes": 24,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 12,
+      "markdown_sha256": "e8b652344bbc07390056c9b85dc50299491e5cbdfb9af51c012e9354ed5e93a6",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 2.829,
+        "mean_ms": 2.829,
+        "min_ms": 2.829,
+        "p95_ms": 2.829
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:xlsx/sample.xlsx",
+      "path": "xlsx/sample.xlsx",
+      "format": "xlsx",
+      "kind": "normal",
+      "bytes": 5540,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 295,
+      "markdown_sha256": "e55296917cc868d91cca0af8707c4bd7bdaafd5a68585bd4679f76685afcc9f7",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 6.363,
+        "mean_ms": 6.703,
+        "min_ms": 6.289,
+        "p95_ms": 7.709
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 482.603,
+        "mean_ms": 484.766,
+        "min_ms": 482.574,
+        "p95_ms": 489.12,
+        "peak_rss_mb": 160.41
+      }
+    },
+    {
+      "id": "fixture:xlsx/empty.xlsx",
+      "path": "xlsx/empty.xlsx",
+      "format": "xlsx",
+      "kind": "empty",
+      "bytes": 4787,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 15,
+      "markdown_sha256": "ce01270cc508503a274094497e6fb60325575ecf9ed5c4498448b84b92260e8c",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 4.425,
+        "mean_ms": 4.878,
+        "min_ms": 3.922,
+        "p95_ms": 7.109
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:xlsx/malformed.xlsx",
+      "path": "xlsx/malformed.xlsx",
+      "format": "xlsx",
+      "kind": "malformed",
+      "bytes": 16,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 8,
+      "markdown_sha256": "156c1f42d5506a4e63d3b40cf2448b3e2295d07f3476fb8c3f3b51ba1db04860",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 4.391,
+        "mean_ms": 4.391,
+        "min_ms": 4.391,
+        "p95_ms": 4.391
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:xls/sample.xls",
+      "path": "xls/sample.xls",
+      "format": "xls",
+      "kind": "normal",
+      "bytes": 5632,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 178,
+      "markdown_sha256": "6f84148a2da75e148f913f9242ac4f1faf76f23560dcbc863c61b009e934ba9c",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 5.088,
+        "mean_ms": 5.011,
+        "min_ms": 4.098,
+        "p95_ms": 5.814
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 489.067,
+        "mean_ms": 491.106,
+        "min_ms": 486.736,
+        "p95_ms": 497.514,
+        "peak_rss_mb": 160.48
+      }
+    },
+    {
+      "id": "fixture:xls/empty.xls",
+      "path": "xls/empty.xls",
+      "format": "xls",
+      "kind": "empty",
+      "bytes": 5632,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 20,
+      "markdown_sha256": "155797eeff57c6eedc2ed2436850596f545d0620d174b8da62c1b751efa9e5e9",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 4.299,
+        "mean_ms": 4.274,
+        "min_ms": 3.472,
+        "p95_ms": 5.114
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:xls/malformed.xls",
+      "path": "xls/malformed.xls",
+      "format": "xls",
+      "kind": "malformed",
+      "bytes": 19,
+      "status": "error",
+      "error_type": "FileConversionException",
+      "error_message": "File conversion failed after 1 attempts:\n - XlsConverter threw CompDocError with message: Expected \"little-endian\" marker, found b''\n",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 3.71,
+        "mean_ms": 3.71,
+        "min_ms": 3.71,
+        "p95_ms": 3.71
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:epub/sample.epub",
+      "path": "epub/sample.epub",
+      "format": "epub",
+      "kind": "normal",
+      "bytes": 1668,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "The Rust Document Handbook",
+      "markdown_chars": 519,
+      "markdown_sha256": "6463d456d32dd95f43357683cd96df354e6f6c2637f11957346ee9394e9fcacf",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 4.829,
+        "mean_ms": 4.982,
+        "min_ms": 3.298,
+        "p95_ms": 7.409
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 480.037,
+        "mean_ms": 479.903,
+        "min_ms": 479.12,
+        "p95_ms": 480.553,
+        "peak_rss_mb": 159.2
+      }
+    },
+    {
+      "id": "fixture:epub/empty.epub",
+      "path": "epub/empty.epub",
+      "format": "epub",
+      "kind": "empty",
+      "bytes": 680,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.109,
+        "mean_ms": 2.16,
+        "min_ms": 1.873,
+        "p95_ms": 2.439
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:epub/malformed.epub",
+      "path": "epub/malformed.epub",
+      "format": "epub",
+      "kind": "malformed",
+      "bytes": 16,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 8,
+      "markdown_sha256": "482acdb50249026f350bd1482079fe840aeb91204231c463c1eaba6f79bdfc4f",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 3.53,
+        "mean_ms": 3.53,
+        "min_ms": 3.53,
+        "p95_ms": 3.53
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:ipynb/sample.ipynb",
+      "path": "ipynb/sample.ipynb",
+      "format": "ipynb",
+      "kind": "normal",
+      "bytes": 1248,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "Benchmark Analysis Notebook",
+      "markdown_chars": 232,
+      "markdown_sha256": "cb6e8e667b027d84928633642f32e2529974adce4780fec4685c6c0d66f1efc0",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 4.258,
+        "mean_ms": 4.298,
+        "min_ms": 3.121,
+        "p95_ms": 5.255
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 478.672,
+        "mean_ms": 479.628,
+        "min_ms": 477.972,
+        "p95_ms": 482.241,
+        "peak_rss_mb": 159.55
+      }
+    },
+    {
+      "id": "fixture:ipynb/empty.ipynb",
+      "path": "ipynb/empty.ipynb",
+      "format": "ipynb",
+      "kind": "empty",
+      "bytes": 66,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 3.382,
+        "mean_ms": 3.698,
+        "min_ms": 2.868,
+        "p95_ms": 4.848
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:ipynb/malformed.ipynb",
+      "path": "ipynb/malformed.ipynb",
+      "format": "ipynb",
+      "kind": "malformed",
+      "bytes": 40,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 40,
+      "markdown_sha256": "5d66ec0199d51366fe0e016230c329187d2788f07e0a3b13d9b5efb572db6fd4",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 3.199,
+        "mean_ms": 3.199,
+        "min_ms": 3.199,
+        "p95_ms": 3.199
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:zip/sample.zip",
+      "path": "zip/sample.zip",
+      "format": "zip",
+      "kind": "normal",
+      "bytes": 726,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 543,
+      "markdown_sha256": "cf582c8169cbab4a04d1d0ced25ea5681e24f19b277f4f2a120444939553d425",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 19.144,
+        "mean_ms": 19.912,
+        "min_ms": 18.55,
+        "p95_ms": 22.047
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 494.191,
+        "mean_ms": 501.236,
+        "min_ms": 493.094,
+        "p95_ms": 516.421,
+        "peak_rss_mb": 161.66
+      }
+    },
+    {
+      "id": "fixture:zip/nested_deep.zip",
+      "path": "zip/nested_deep.zip",
+      "format": "zip",
+      "kind": "limit",
+      "bytes": 1694,
+      "status": "error",
+      "error_type": "ArchiveLimitExceeded",
+      "error_message": "Archive nesting depth limit exceeded",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 51.17,
+        "mean_ms": 51.17,
+        "min_ms": 51.17,
+        "p95_ms": 51.17
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:zip/zip_bomb_metadata.zip",
+      "path": "zip/zip_bomb_metadata.zip",
+      "format": "zip",
+      "kind": "limit",
+      "bytes": 2165,
+      "status": "error",
+      "error_type": "ArchiveLimitExceeded",
+      "error_message": "Archive compression ratio limit exceeded: 'zeros.txt'",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 3.608,
+        "mean_ms": 3.608,
+        "min_ms": 3.608,
+        "p95_ms": 3.608
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:zip/empty.zip",
+      "path": "zip/empty.zip",
+      "format": "zip",
+      "kind": "empty",
+      "bytes": 22,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 164,
+      "markdown_sha256": "e99f2b14a52ab105fe1f8329b6063d39b10f838e0c8c46402c9d0de15b415d6c",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 3.726,
+        "mean_ms": 3.814,
+        "min_ms": 3.26,
+        "p95_ms": 4.441
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:zip/malformed.zip",
+      "path": "zip/malformed.zip",
+      "format": "zip",
+      "kind": "malformed",
+      "bytes": 25,
+      "status": "error",
+      "error_type": "FileConversionException",
+      "error_message": "File conversion failed after 1 attempts:\n - ZipConverter threw BadZipFile with message: File is not a zip file\n",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 4.23,
+        "mean_ms": 4.23,
+        "min_ms": 4.23,
+        "p95_ms": 4.23
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:msg/sample.msg",
+      "path": "msg/sample.msg",
+      "format": "msg",
+      "kind": "normal",
+      "bytes": 3072,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "Milestone 1 Benchmark Ready",
+      "markdown_chars": 200,
+      "markdown_sha256": "1940ed64c102b6a8f03aac8bdc5dea3982fbe798e6cb664f452eb0125738b463",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 4.433,
+        "mean_ms": 4.352,
+        "min_ms": 3.485,
+        "p95_ms": 5.132
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 483.955,
+        "mean_ms": 480.532,
+        "min_ms": 473.08,
+        "p95_ms": 484.562,
+        "peak_rss_mb": 159.17
+      }
+    },
+    {
+      "id": "fixture:msg/sample_ansi.msg",
+      "path": "msg/sample_ansi.msg",
+      "format": "msg",
+      "kind": "normal",
+      "bytes": 3072,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "Résumé Review",
+      "markdown_chars": 147,
+      "markdown_sha256": "200f309e034695c5762cc92473213bd48eef1930ae1e22bad4f3a479b6c09470",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 8.23,
+        "mean_ms": 8.602,
+        "min_ms": 4.9,
+        "p95_ms": 12.347
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 479.73,
+        "mean_ms": 507.393,
+        "min_ms": 479.119,
+        "p95_ms": 563.33,
+        "peak_rss_mb": 159.03
+      }
+    },
+    {
+      "id": "fixture:msg/empty.msg",
+      "path": "msg/empty.msg",
+      "format": "msg",
+      "kind": "empty",
+      "bytes": 2560,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 27,
+      "markdown_sha256": "8b407f9b0464992445824229e3a187062e100394e166d56393df3dc6454ce15a",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.74,
+        "mean_ms": 2.764,
+        "min_ms": 2.419,
+        "p95_ms": 3.373
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:msg/malformed.msg",
+      "path": "msg/malformed.msg",
+      "format": "msg",
+      "kind": "malformed",
+      "bytes": 19,
+      "status": "error",
+      "error_type": "FileConversionException",
+      "error_message": "File conversion failed after 1 attempts:\n - OutlookMsgConverter threw NotOleFileError with message: not an OLE2 structured storage file\n",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 2.739,
+        "mean_ms": 2.739,
+        "min_ms": 2.739,
+        "p95_ms": 2.739
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:pdf/sample_prose.pdf",
+      "path": "pdf/sample_prose.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 2197,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 636,
+      "markdown_sha256": "7a30beef6144f62f49d6e7df328929def7b1861fcdb5c4a3e57348d5652d4b11",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 30.82,
+        "mean_ms": 29.576,
+        "min_ms": 16.478,
+        "p95_ms": 40.315
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 528.1,
+        "mean_ms": 520.465,
+        "min_ms": 502.47,
+        "p95_ms": 530.825,
+        "peak_rss_mb": 160.41
+      }
+    },
+    {
+      "id": "fixture:pdf/sample_multicolumn.pdf",
+      "path": "pdf/sample_multicolumn.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 1757,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 473,
+      "markdown_sha256": "1111ec97892e552f640edc66d746357e1b80683be6b19814f9020428c52336a7",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 20.245,
+        "mean_ms": 21.164,
+        "min_ms": 13.869,
+        "p95_ms": 35.722
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 494.087,
+        "mean_ms": 494.583,
+        "min_ms": 493.357,
+        "p95_ms": 496.306,
+        "peak_rss_mb": 160.66
+      },
+      "pdf_ground_truth": {
+        "reading_order": {
+          "reading_order_pct": 90.38,
+          "phrase_recall": 1.0,
+          "pairwise_order_accuracy": 0.8077,
+          "found_phrases": 13,
+          "total_phrases": 13
+        }
+      }
+    },
+    {
+      "id": "fixture:pdf/sample_bordered_table.pdf",
+      "path": "pdf/sample_bordered_table.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 2316,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 479,
+      "markdown_sha256": "2f52854a87aa958b731eef12104e30e635caa0049e85488d098fcc7eb46d1886",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 7.789,
+        "mean_ms": 11.657,
+        "min_ms": 7.322,
+        "p95_ms": 27.916
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 491.655,
+        "mean_ms": 489.903,
+        "min_ms": 474.397,
+        "p95_ms": 503.657,
+        "peak_rss_mb": 160.55
+      },
+      "pdf_ground_truth": {
+        "pdf_table": {
+          "table_accuracy_pct": 100.0,
+          "positional_cell_f1": 1.0,
+          "content_cell_f1": 1.0,
+          "shape_accuracy": 1.0,
+          "plain_text_cell_recall": 1.0,
+          "expected_tables": 1,
+          "detected_tables": 1
+        }
+      }
+    },
+    {
+      "id": "fixture:pdf/sample_borderless_table.pdf",
+      "path": "pdf/sample_borderless_table.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 2173,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 464,
+      "markdown_sha256": "59c700c010ef4d88a351bf6ab3283f6513c77b0ccd7bf912f8dda8181700f224",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 8.997,
+        "mean_ms": 8.762,
+        "min_ms": 6.266,
+        "p95_ms": 11.427
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 487.074,
+        "mean_ms": 483.318,
+        "min_ms": 468.775,
+        "p95_ms": 494.104,
+        "peak_rss_mb": 159.58
+      },
+      "pdf_ground_truth": {
+        "pdf_table": {
+          "table_accuracy_pct": 100.0,
+          "positional_cell_f1": 1.0,
+          "content_cell_f1": 1.0,
+          "shape_accuracy": 1.0,
+          "plain_text_cell_recall": 1.0,
+          "expected_tables": 1,
+          "detected_tables": 1
+        }
+      }
+    },
+    {
+      "id": "fixture:pdf/sample_mixed_prose_table.pdf",
+      "path": "pdf/sample_mixed_prose_table.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 3485,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 1311,
+      "markdown_sha256": "01e578f46fe461a85e07e91b6b19bd5097be5463c084313629702916dd423281",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 23.082,
+        "mean_ms": 23.489,
+        "min_ms": 21.483,
+        "p95_ms": 26.042
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 513.114,
+        "mean_ms": 514.368,
+        "min_ms": 511.238,
+        "p95_ms": 518.751,
+        "peak_rss_mb": 162.44
+      },
+      "pdf_ground_truth": {
+        "pdf_table": {
+          "table_accuracy_pct": 0.0,
+          "positional_cell_f1": 0.0,
+          "content_cell_f1": 0.0,
+          "shape_accuracy": 0.0,
+          "plain_text_cell_recall": 1.0,
+          "expected_tables": 1,
+          "detected_tables": 0
+        }
+      }
+    },
+    {
+      "id": "fixture:pdf/sample_scanned_image.pdf",
+      "path": "pdf/sample_scanned_image.pdf",
+      "format": "pdf",
+      "kind": "edge",
+      "bytes": 58665,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.673,
+        "mean_ms": 2.717,
+        "min_ms": 2.48,
+        "p95_ms": 3.244
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:pdf/empty.pdf",
+      "path": "pdf/empty.pdf",
+      "format": "pdf",
+      "kind": "empty",
+      "bytes": 833,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.329,
+        "mean_ms": 2.43,
+        "min_ms": 2.25,
+        "p95_ms": 2.799
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:pdf/malformed.pdf",
+      "path": "pdf/malformed.pdf",
+      "format": "pdf",
+      "kind": "malformed",
+      "bytes": 42,
+      "status": "error",
+      "error_type": "FileConversionException",
+      "error_message": "File conversion failed after 1 attempts:\n - PdfConverter threw PSEOF with message: Unexpected EOF\n",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 2.144,
+        "mean_ms": 2.144,
+        "min_ms": 2.144,
+        "p95_ms": 2.144
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:image/sample_exif.jpg",
+      "path": "image/sample_exif.jpg",
+      "format": "image",
+      "kind": "normal",
+      "bytes": 3131,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 1.714,
+        "mean_ms": 1.946,
+        "min_ms": 1.645,
+        "p95_ms": 2.523
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 484.253,
+        "mean_ms": 483.296,
+        "min_ms": 473.419,
+        "p95_ms": 492.217,
+        "peak_rss_mb": 159.66
+      }
+    },
+    {
+      "id": "fixture:image/sample_meta.png",
+      "path": "image/sample_meta.png",
+      "format": "image",
+      "kind": "normal",
+      "bytes": 441,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 1.725,
+        "mean_ms": 1.788,
+        "min_ms": 1.633,
+        "p95_ms": 2.129
+      },
+      "dataset": "fixtures",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 484.609,
+        "mean_ms": 482.236,
+        "min_ms": 467.709,
+        "p95_ms": 494.391,
+        "peak_rss_mb": 158.95
+      }
+    },
+    {
+      "id": "fixture:image/malformed.jpg",
+      "path": "image/malformed.jpg",
+      "format": "image",
+      "kind": "malformed",
+      "bytes": 18,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 2.268,
+        "mean_ms": 2.268,
+        "min_ms": 2.268,
+        "p95_ms": 2.268
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:image/malformed.png",
+      "path": "image/malformed.png",
+      "format": "image",
+      "kind": "malformed",
+      "bytes": 21,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 1.809,
+        "mean_ms": 1.809,
+        "min_ms": 1.809,
+        "p95_ms": 1.809
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:audio/sample.wav",
+      "path": "audio/sample.wav",
+      "format": "audio",
+      "kind": "normal",
+      "bytes": 16158,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 1.768,
+        "mean_ms": 1.864,
+        "min_ms": 1.671,
+        "p95_ms": 2.234
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:audio/empty.wav",
+      "path": "audio/empty.wav",
+      "format": "audio",
+      "kind": "empty",
+      "bytes": 44,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.169,
+        "mean_ms": 2.282,
+        "min_ms": 1.822,
+        "p95_ms": 2.767
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "fixture:audio/malformed.wav",
+      "path": "audio/malformed.wav",
+      "format": "audio",
+      "kind": "malformed",
+      "bytes": 17,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 1,
+        "median_ms": 1.67,
+        "mean_ms": 1.67,
+        "min_ms": 1.67,
+        "p95_ms": 1.67
+      },
+      "dataset": "fixtures",
+      "cli_cold": null
+    },
+    {
+      "id": "corpus:rfc8259_json_txt",
+      "path": "text/rfc8259_json.txt",
+      "format": "text",
+      "kind": "normal",
+      "bytes": 28360,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 28172,
+      "markdown_sha256": "c229e924121e30df2ded84855cb75ded1c853c004c6d347d3eed7eea869c0397",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.772,
+        "mean_ms": 2.899,
+        "min_ms": 2.188,
+        "p95_ms": 4.128
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 488.991,
+        "mean_ms": 487.131,
+        "min_ms": 481.086,
+        "p95_ms": 491.316,
+        "peak_rss_mb": 160.05
+      }
+    },
+    {
+      "id": "corpus:upstream_test_epub",
+      "path": "epub/upstream_test.epub",
+      "format": "epub",
+      "kind": "normal",
+      "bytes": 2677,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "Test EPUB Document",
+      "markdown_chars": 485,
+      "markdown_sha256": "19fa3504f16927eda0cddb135dd8b9e04f4830c04487652a1b685618e3af00dc",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 4.855,
+        "mean_ms": 4.465,
+        "min_ms": 3.218,
+        "p95_ms": 5.387
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 479.089,
+        "mean_ms": 474.873,
+        "min_ms": 464.814,
+        "p95_ms": 480.715,
+        "peak_rss_mb": 159.58
+      }
+    },
+    {
+      "id": "corpus:upstream_test_jpg",
+      "path": "image/upstream_test.jpg",
+      "format": "image",
+      "kind": "normal",
+      "bytes": 474288,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 1.828,
+        "mean_ms": 1.969,
+        "min_ms": 1.767,
+        "p95_ms": 2.312
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 474.29,
+        "mean_ms": 479.423,
+        "min_ms": 472.862,
+        "p95_ms": 491.117,
+        "peak_rss_mb": 159.08
+      }
+    },
+    {
+      "id": "corpus:rfc8259_json_html",
+      "path": "html/rfc8259_json.html",
+      "format": "html",
+      "kind": "normal",
+      "bytes": 37946,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 28371,
+      "markdown_sha256": "d06985c08ac14b9bfb2677e0a2cd0f09a386e0fde82565ef7d2b103f09238263",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 8.168,
+        "mean_ms": 8.309,
+        "min_ms": 7.581,
+        "p95_ms": 9.67
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 495.053,
+        "mean_ms": 492.468,
+        "min_ms": 474.646,
+        "p95_ms": 507.704,
+        "peak_rss_mb": 160.97
+      }
+    },
+    {
+      "id": "corpus:arxiv_attention_pdf",
+      "path": "pdf/arxiv_1706_03762v7.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 2215244,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 40174,
+      "markdown_sha256": "50455611c3ed8b48126cc15ffb441b48dd011e8190c7a97f68568cced3624414",
+      "py_warm": {
+        "runs": 3,
+        "median_ms": 810.166,
+        "mean_ms": 820.01,
+        "min_ms": 810.035,
+        "p95_ms": 839.829
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 1,
+        "median_ms": 1338.873,
+        "mean_ms": 1338.873,
+        "min_ms": 1338.873,
+        "p95_ms": 1338.873,
+        "peak_rss_mb": 176.11
+      }
+    },
+    {
+      "id": "corpus:arxiv_lora_pdf",
+      "path": "pdf/arxiv_2106_09685v2.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 1609513,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 109352,
+      "markdown_sha256": "4dcaded5738dd4ff11d4b2e80285741383bb494ad00a8396cd0990e9fb65bb28",
+      "py_warm": {
+        "runs": 3,
+        "median_ms": 4439.127,
+        "mean_ms": 4399.947,
+        "min_ms": 4315.413,
+        "p95_ms": 4445.302
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 1,
+        "median_ms": 5018.827,
+        "mean_ms": 5018.827,
+        "min_ms": 5018.827,
+        "p95_ms": 5018.827,
+        "peak_rss_mb": 394.72
+      }
+    },
+    {
+      "id": "corpus:seaborn_penguins_csv",
+      "path": "csv/penguins.csv",
+      "format": "csv",
+      "kind": "normal",
+      "bytes": 13478,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 19041,
+      "markdown_sha256": "05c52e84ebaa195d5b3c46e35dc4299a7115c3f688b45dd04c180f7d7582a3af",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 3.173,
+        "mean_ms": 3.2,
+        "min_ms": 3.013,
+        "p95_ms": 3.424
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 482.779,
+        "mean_ms": 481.451,
+        "min_ms": 477.07,
+        "p95_ms": 484.506,
+        "peak_rss_mb": 159.58
+      }
+    },
+    {
+      "id": "corpus:upstream_test_docx",
+      "path": "docx/upstream_test.docx",
+      "format": "docx",
+      "kind": "normal",
+      "bytes": 135824,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 4651,
+      "markdown_sha256": "dd23168c57aaff38ea627ca03a6ebb368d543daf1f772d5e4ee575b27efc24e2",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 20.834,
+        "mean_ms": 25.418,
+        "min_ms": 18.939,
+        "p95_ms": 44.837
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 499.082,
+        "mean_ms": 502.646,
+        "min_ms": 498.622,
+        "p95_ms": 510.235,
+        "peak_rss_mb": 162.17
+      }
+    },
+    {
+      "id": "corpus:upstream_test_pptx",
+      "path": "pptx/upstream_test.pptx",
+      "format": "pptx",
+      "kind": "normal",
+      "bytes": 277515,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 2047,
+      "markdown_sha256": "c56bfb7203a996f609f14bb04659cc7e45ba39990c1af4dbbc3df23193090fcd",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 10.194,
+        "mean_ms": 10.066,
+        "min_ms": 9.03,
+        "p95_ms": 11.003
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 499.273,
+        "mean_ms": 501.51,
+        "min_ms": 490.622,
+        "p95_ms": 514.635,
+        "peak_rss_mb": 162.2
+      }
+    },
+    {
+      "id": "corpus:upstream_test_xlsx",
+      "path": "xlsx/upstream_test.xlsx",
+      "format": "xlsx",
+      "kind": "normal",
+      "bytes": 11562,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 808,
+      "markdown_sha256": "346eee409feebbca0bf6bf144f655c851045eb77b16fec4d873d06e8c7df8caf",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 9.444,
+        "mean_ms": 9.517,
+        "min_ms": 8.606,
+        "p95_ms": 10.755
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 492.555,
+        "mean_ms": 492.76,
+        "min_ms": 490.92,
+        "p95_ms": 494.804,
+        "peak_rss_mb": 161.03
+      }
+    },
+    {
+      "id": "corpus:upstream_test_xls",
+      "path": "xls/upstream_test.xls",
+      "format": "xls",
+      "kind": "normal",
+      "bytes": 27648,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 808,
+      "markdown_sha256": "346eee409feebbca0bf6bf144f655c851045eb77b16fec4d873d06e8c7df8caf",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 7.306,
+        "mean_ms": 7.586,
+        "min_ms": 6.937,
+        "p95_ms": 8.823
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 482.488,
+        "mean_ms": 482.806,
+        "min_ms": 475.879,
+        "p95_ms": 490.051,
+        "peak_rss_mb": 159.95
+      }
+    },
+    {
+      "id": "corpus:upstream_test_msg",
+      "path": "msg/upstream_test.msg",
+      "format": "msg",
+      "kind": "normal",
+      "bytes": 13312,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "Test Email Message",
+      "markdown_chars": 173,
+      "markdown_sha256": "1fdb3db829ce3de0cb6c9a9702ea8c14dfd1c6447ede0395eef9fc3b97deb982",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.385,
+        "mean_ms": 2.336,
+        "min_ms": 2.007,
+        "p95_ms": 2.49
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 479.471,
+        "mean_ms": 479.66,
+        "min_ms": 478.54,
+        "p95_ms": 480.968,
+        "peak_rss_mb": 159.02
+      }
+    },
+    {
+      "id": "corpus:upstream_test_ipynb",
+      "path": "ipynb/upstream_test.ipynb",
+      "format": "ipynb",
+      "kind": "normal",
+      "bytes": 1408,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "Test Notebook Title",
+      "markdown_chars": 123,
+      "markdown_sha256": "d1e20bb0de857ca09aadff95d3ee3ebdf000af13092015a8ed7c403334d65c9a",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.394,
+        "mean_ms": 2.374,
+        "min_ms": 2.242,
+        "p95_ms": 2.481
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 478.279,
+        "mean_ms": 483.338,
+        "min_ms": 477.6,
+        "p95_ms": 494.134,
+        "peak_rss_mb": 159.38
+      }
+    },
+    {
+      "id": "corpus:upstream_test_rss",
+      "path": "rss/upstream_test_rss.xml",
+      "format": "rss",
+      "kind": "normal",
+      "bytes": 280581,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "The Official Microsoft Blog",
+      "markdown_chars": 211873,
+      "markdown_sha256": "95a5d64be8e13c5f65c26493825517ab382ad88fa96c80823d3c6a8b64217a83",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 46.696,
+        "mean_ms": 46.937,
+        "min_ms": 45.405,
+        "p95_ms": 48.591
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 536.24,
+        "mean_ms": 541.527,
+        "min_ms": 529.312,
+        "p95_ms": 559.027,
+        "peak_rss_mb": 162.83
+      }
+    },
+    {
+      "id": "corpus:upstream_test_wikipedia",
+      "path": "html/upstream_wikipedia.html",
+      "format": "wikipedia",
+      "kind": "normal",
+      "bytes": 394444,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": "Microsoft",
+      "markdown_chars": 156481,
+      "markdown_sha256": "38c1753147fd0471580e32759d490c4f03b884ceba3dbe74aade413d7c31aaa9",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 98.194,
+        "mean_ms": 104.859,
+        "min_ms": 94.689,
+        "p95_ms": 117.884
+      },
+      "dataset": "corpus",
+      "cli_cold": null
+    },
+    {
+      "id": "corpus:upstream_pdf_borderless",
+      "path": "pdf/upstream_borderless_invoice.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 19649,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 2711,
+      "markdown_sha256": "52049d952e5ffa605f5d79cc2fad7bf6ceeee0c0ef630d11439fc7d90cdf3f91",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 22.602,
+        "mean_ms": 23.143,
+        "min_ms": 22.142,
+        "p95_ms": 25.398
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 506.762,
+        "mean_ms": 511.419,
+        "min_ms": 505.118,
+        "p95_ms": 522.377,
+        "peak_rss_mb": 162.2
+      }
+    },
+    {
+      "id": "corpus:upstream_pdf_multipage",
+      "path": "pdf/upstream_multipage_repair.pdf",
+      "format": "pdf",
+      "kind": "normal",
+      "bytes": 176629,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 5089,
+      "markdown_sha256": "ba2dbb8741578d92f11ed4837d2c07d91c9f8ee56d8f4b8bfe501c30819f7381",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 38.487,
+        "mean_ms": 38.745,
+        "min_ms": 38.111,
+        "p95_ms": 39.563
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 528.4,
+        "mean_ms": 525.88,
+        "min_ms": 517.316,
+        "p95_ms": 531.923,
+        "peak_rss_mb": 163.22
+      }
+    },
+    {
+      "id": "corpus:upstream_test_zip",
+      "path": "zip/upstream_test_files.zip",
+      "format": "zip",
+      "kind": "normal",
+      "bytes": 744377,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 281029,
+      "markdown_sha256": "8e2a9743cfe86298f50882d599cbc0b7ca221d797b0b038cc1b247c37dad3af5",
+      "py_warm": {
+        "runs": 3,
+        "median_ms": 215.33,
+        "mean_ms": 214.186,
+        "min_ms": 198.035,
+        "p95_ms": 229.195
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 1,
+        "median_ms": 754.175,
+        "mean_ms": 754.175,
+        "min_ms": 754.175,
+        "p95_ms": 754.175,
+        "peak_rss_mb": 177.97
+      }
+    },
+    {
+      "id": "corpus:upstream_test_json",
+      "path": "json/upstream_late_unicode.json",
+      "format": "json",
+      "kind": "normal",
+      "bytes": 10802,
+      "status": "ok",
+      "error_type": null,
+      "error_message": null,
+      "title": null,
+      "markdown_chars": 10792,
+      "markdown_sha256": "089c09ee98fc95a732fd454f905ffe8a5f808692d4b7975afc7662159d914d1f",
+      "py_warm": {
+        "runs": 5,
+        "median_ms": 2.352,
+        "mean_ms": 2.441,
+        "min_ms": 2.066,
+        "p95_ms": 2.844
+      },
+      "dataset": "corpus",
+      "cli_cold": {
+        "runs": 3,
+        "median_ms": 476.671,
+        "mean_ms": 477.552,
+        "min_ms": 474.57,
+        "p95_ms": 481.414,
+        "peak_rss_mb": 159.36
+      }
+    }
+  ]
+}

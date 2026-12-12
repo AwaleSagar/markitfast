@@ -1,0 +1,687 @@
+{
+  "reference_package": "0.1.10 (Python 3.12.14)",
+  "fixtures": {
+    "text/sample.txt": {
+      "format": "text",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 195,
+      "markdown_sha256": "e141cd263f47cae815dbec65d175212ab07d5a913da6858d45fe108cc953c694",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/text/sample.txt.md"
+    },
+    "text/sample_utf16.txt": {
+      "format": "text",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 41,
+      "markdown_sha256": "1e3e34cd71de72c6bcf2052c4e0d55a7469c27399c4d1464461c53168e370fa2",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/text/sample_utf16.txt.md"
+    },
+    "text/empty.txt": {
+      "format": "text",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/text/empty.txt.md"
+    },
+    "people.csv": {
+      "format": "csv",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 67,
+      "markdown_sha256": "deffabb7aaa9b6658964dfde3d101a8df271ff22970f0d24b24a02c2e6ab8b61",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/people.csv.md"
+    },
+    "csv/sample.csv": {
+      "format": "csv",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 219,
+      "markdown_sha256": "0f3f3f2dbe086e664f43a3bf53f2e1ea5ad0d85d0dae86968b79710f89ede613",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/csv/sample.csv.md"
+    },
+    "csv/empty.csv": {
+      "format": "csv",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/csv/empty.csv.md"
+    },
+    "csv/malformed.csv": {
+      "format": "csv",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 62,
+      "markdown_sha256": "869d09f1bba09923ab0acc49edb95a7363c88a55885691663cf496c54c158513",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/csv/malformed.csv.md"
+    },
+    "json/sample.json": {
+      "format": "json",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 206,
+      "markdown_sha256": "b1d1e350af4c09db24a29f08496451d8ddfb670d291245841fe8d6a0e7420239",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/json/sample.json.md"
+    },
+    "json/empty.json": {
+      "format": "json",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/json/empty.json.md"
+    },
+    "json/malformed.json": {
+      "format": "json",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 17,
+      "markdown_sha256": "d5f96ac68d31c849294484323ddef3b1badbe6fd523dd60a350b6750fbf70965",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/json/malformed.json.md"
+    },
+    "xml/sample.xml": {
+      "format": "xml",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 196,
+      "markdown_sha256": "6d17b6370e3c0f7d4d6a6bc2d25f794780ba09db474133ba32eaf1b1d643a184",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/xml/sample.xml.md"
+    },
+    "xml/empty.xml": {
+      "format": "xml",
+      "kind": "empty",
+      "status": "error",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "error_type": "UnsupportedFormatException",
+      "golden_file": null
+    },
+    "xml/malformed.xml": {
+      "format": "xml",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 35,
+      "markdown_sha256": "89e0fbab697ad7926d09420e73a520d58e49b1210822c4c74fb889e4136895f5",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/xml/malformed.xml.md"
+    },
+    "rss/sample_rss.xml": {
+      "format": "rss",
+      "kind": "normal",
+      "status": "ok",
+      "title": "MarkItFast Engineering Feed",
+      "markdown_chars": 360,
+      "markdown_sha256": "95e4347d6d76079700027d137fd427418931cab391c3fa905db4adeea0034f53",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/rss/sample_rss.xml.md"
+    },
+    "rss/sample_atom.xml": {
+      "format": "atom",
+      "kind": "normal",
+      "status": "ok",
+      "title": "MarkItFast Releases",
+      "markdown_chars": 302,
+      "markdown_sha256": "bf98e9209f93dc0912ecb11ea918ef184095eb7314d824e4ca42fccdebcfd807",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/rss/sample_atom.xml.md"
+    },
+    "rss/malformed.rss": {
+      "format": "rss",
+      "kind": "malformed",
+      "status": "ok",
+      "title": "Broken",
+      "markdown_chars": 6,
+      "markdown_sha256": "cab6a859fda3243ec15a665bdaa8c94bc9e0e6cc0e662c318813d3dc86cf9b0b",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/rss/malformed.rss.md"
+    },
+    "html/sample.html": {
+      "format": "html",
+      "kind": "normal",
+      "status": "ok",
+      "title": "MarkItFast HTML Fixture",
+      "markdown_chars": 559,
+      "markdown_sha256": "054aa0fb524ad6975188d43df30d06e5efa3654181e1923bbd561877d718de4e",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/html/sample.html.md"
+    },
+    "html/empty.html": {
+      "format": "html",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/html/empty.html.md"
+    },
+    "html/malformed.html": {
+      "format": "html",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 51,
+      "markdown_sha256": "74e5df2fba0a6141c932642c2a58ca5661d04b4159e093b768823e89f84806aa",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/html/malformed.html.md"
+    },
+    "html/wikipedia.html": {
+      "format": "wikipedia",
+      "kind": "normal",
+      "status": "ok",
+      "title": "Rust (programming language)",
+      "markdown_chars": 222,
+      "markdown_sha256": "76961aa0eea1d0e68593a0f6ec43a262da52e98fcb4d8b17340b6efe220d4c83",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/html/wikipedia.html.md"
+    },
+    "html/bing_serp.html": {
+      "format": "bing_serp",
+      "kind": "normal",
+      "status": "ok",
+      "title": "rust markdown - Search",
+      "markdown_chars": 183,
+      "markdown_sha256": "82fb47e7724276e4b0b2268ba53af68ea7b7def20b25271869cc2e9de309bcfb",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/html/bing_serp.html.md"
+    },
+    "html/youtube.html": {
+      "format": "youtube",
+      "kind": "normal",
+      "status": "ok",
+      "title": "MarkItFast Demo Video",
+      "markdown_chars": 214,
+      "markdown_sha256": "5c770e39bceb734642fe000adbb0845d2f3adb0da2407d9c943fb0230785101f",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/html/youtube.html.md"
+    },
+    "docx/sample.docx": {
+      "format": "docx",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 483,
+      "markdown_sha256": "c06fe8997023bdac0bfd8595b7afeffc65a1deb56110f8481996f094600a9c86",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/docx/sample.docx.md"
+    },
+    "docx/empty.docx": {
+      "format": "docx",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/docx/empty.docx.md"
+    },
+    "docx/malformed.docx": {
+      "format": "docx",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 12,
+      "markdown_sha256": "b3f2acd9cac44fa9ce55c830d762607f42a637143619b121384fdbcf9601f4e0",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/docx/malformed.docx.md"
+    },
+    "pptx/sample.pptx": {
+      "format": "pptx",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 546,
+      "markdown_sha256": "ada3b86b18f9ddc55b4a04b7b7417349a264b2fea174adbf84cb64af78f409de",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/pptx/sample.pptx.md"
+    },
+    "pptx/empty.pptx": {
+      "format": "pptx",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/pptx/empty.pptx.md"
+    },
+    "pptx/malformed.pptx": {
+      "format": "pptx",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 12,
+      "markdown_sha256": "e8b652344bbc07390056c9b85dc50299491e5cbdfb9af51c012e9354ed5e93a6",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/pptx/malformed.pptx.md"
+    },
+    "xlsx/sample.xlsx": {
+      "format": "xlsx",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 295,
+      "markdown_sha256": "e55296917cc868d91cca0af8707c4bd7bdaafd5a68585bd4679f76685afcc9f7",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/xlsx/sample.xlsx.md"
+    },
+    "xlsx/empty.xlsx": {
+      "format": "xlsx",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 15,
+      "markdown_sha256": "ce01270cc508503a274094497e6fb60325575ecf9ed5c4498448b84b92260e8c",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/xlsx/empty.xlsx.md"
+    },
+    "xlsx/malformed.xlsx": {
+      "format": "xlsx",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 8,
+      "markdown_sha256": "156c1f42d5506a4e63d3b40cf2448b3e2295d07f3476fb8c3f3b51ba1db04860",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/xlsx/malformed.xlsx.md"
+    },
+    "xls/sample.xls": {
+      "format": "xls",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 178,
+      "markdown_sha256": "6f84148a2da75e148f913f9242ac4f1faf76f23560dcbc863c61b009e934ba9c",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/xls/sample.xls.md"
+    },
+    "xls/empty.xls": {
+      "format": "xls",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 20,
+      "markdown_sha256": "155797eeff57c6eedc2ed2436850596f545d0620d174b8da62c1b751efa9e5e9",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/xls/empty.xls.md"
+    },
+    "xls/malformed.xls": {
+      "format": "xls",
+      "kind": "malformed",
+      "status": "error",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "error_type": "FileConversionException",
+      "golden_file": null
+    },
+    "epub/sample.epub": {
+      "format": "epub",
+      "kind": "normal",
+      "status": "ok",
+      "title": "The Rust Document Handbook",
+      "markdown_chars": 519,
+      "markdown_sha256": "6463d456d32dd95f43357683cd96df354e6f6c2637f11957346ee9394e9fcacf",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/epub/sample.epub.md"
+    },
+    "epub/empty.epub": {
+      "format": "epub",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/epub/empty.epub.md"
+    },
+    "epub/malformed.epub": {
+      "format": "epub",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 8,
+      "markdown_sha256": "482acdb50249026f350bd1482079fe840aeb91204231c463c1eaba6f79bdfc4f",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/epub/malformed.epub.md"
+    },
+    "ipynb/sample.ipynb": {
+      "format": "ipynb",
+      "kind": "normal",
+      "status": "ok",
+      "title": "Benchmark Analysis Notebook",
+      "markdown_chars": 232,
+      "markdown_sha256": "cb6e8e667b027d84928633642f32e2529974adce4780fec4685c6c0d66f1efc0",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/ipynb/sample.ipynb.md"
+    },
+    "ipynb/empty.ipynb": {
+      "format": "ipynb",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/ipynb/empty.ipynb.md"
+    },
+    "ipynb/malformed.ipynb": {
+      "format": "ipynb",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 40,
+      "markdown_sha256": "5d66ec0199d51366fe0e016230c329187d2788f07e0a3b13d9b5efb572db6fd4",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/ipynb/malformed.ipynb.md"
+    },
+    "zip/sample.zip": {
+      "format": "zip",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 543,
+      "markdown_sha256": "cf582c8169cbab4a04d1d0ced25ea5681e24f19b277f4f2a120444939553d425",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/zip/sample.zip.md"
+    },
+    "zip/nested_deep.zip": {
+      "format": "zip",
+      "kind": "limit",
+      "status": "error",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "error_type": "ArchiveLimitExceeded",
+      "golden_file": null
+    },
+    "zip/zip_bomb_metadata.zip": {
+      "format": "zip",
+      "kind": "limit",
+      "status": "error",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "error_type": "ArchiveLimitExceeded",
+      "golden_file": null
+    },
+    "zip/empty.zip": {
+      "format": "zip",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 164,
+      "markdown_sha256": "e99f2b14a52ab105fe1f8329b6063d39b10f838e0c8c46402c9d0de15b415d6c",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/zip/empty.zip.md"
+    },
+    "zip/malformed.zip": {
+      "format": "zip",
+      "kind": "malformed",
+      "status": "error",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "error_type": "FileConversionException",
+      "golden_file": null
+    },
+    "msg/sample.msg": {
+      "format": "msg",
+      "kind": "normal",
+      "status": "ok",
+      "title": "Milestone 1 Benchmark Ready",
+      "markdown_chars": 200,
+      "markdown_sha256": "1940ed64c102b6a8f03aac8bdc5dea3982fbe798e6cb664f452eb0125738b463",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/msg/sample.msg.md"
+    },
+    "msg/sample_ansi.msg": {
+      "format": "msg",
+      "kind": "normal",
+      "status": "ok",
+      "title": "Résumé Review",
+      "markdown_chars": 147,
+      "markdown_sha256": "200f309e034695c5762cc92473213bd48eef1930ae1e22bad4f3a479b6c09470",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/msg/sample_ansi.msg.md"
+    },
+    "msg/empty.msg": {
+      "format": "msg",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 27,
+      "markdown_sha256": "8b407f9b0464992445824229e3a187062e100394e166d56393df3dc6454ce15a",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/msg/empty.msg.md"
+    },
+    "msg/malformed.msg": {
+      "format": "msg",
+      "kind": "malformed",
+      "status": "error",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "error_type": "FileConversionException",
+      "golden_file": null
+    },
+    "pdf/sample_prose.pdf": {
+      "format": "pdf",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 636,
+      "markdown_sha256": "7a30beef6144f62f49d6e7df328929def7b1861fcdb5c4a3e57348d5652d4b11",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/pdf/sample_prose.pdf.md"
+    },
+    "pdf/sample_multicolumn.pdf": {
+      "format": "pdf",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 473,
+      "markdown_sha256": "1111ec97892e552f640edc66d746357e1b80683be6b19814f9020428c52336a7",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/pdf/sample_multicolumn.pdf.md",
+      "pdf_ground_truth": {
+        "reading_order": {
+          "reading_order_pct": 90.38,
+          "phrase_recall": 1.0,
+          "pairwise_order_accuracy": 0.8077,
+          "found_phrases": 13,
+          "total_phrases": 13
+        }
+      }
+    },
+    "pdf/sample_bordered_table.pdf": {
+      "format": "pdf",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 479,
+      "markdown_sha256": "2f52854a87aa958b731eef12104e30e635caa0049e85488d098fcc7eb46d1886",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/pdf/sample_bordered_table.pdf.md",
+      "pdf_ground_truth": {
+        "pdf_table": {
+          "table_accuracy_pct": 100.0,
+          "positional_cell_f1": 1.0,
+          "content_cell_f1": 1.0,
+          "shape_accuracy": 1.0,
+          "plain_text_cell_recall": 1.0,
+          "expected_tables": 1,
+          "detected_tables": 1
+        }
+      }
+    },
+    "pdf/sample_borderless_table.pdf": {
+      "format": "pdf",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 464,
+      "markdown_sha256": "59c700c010ef4d88a351bf6ab3283f6513c77b0ccd7bf912f8dda8181700f224",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/pdf/sample_borderless_table.pdf.md",
+      "pdf_ground_truth": {
+        "pdf_table": {
+          "table_accuracy_pct": 100.0,
+          "positional_cell_f1": 1.0,
+          "content_cell_f1": 1.0,
+          "shape_accuracy": 1.0,
+          "plain_text_cell_recall": 1.0,
+          "expected_tables": 1,
+          "detected_tables": 1
+        }
+      }
+    },
+    "pdf/sample_mixed_prose_table.pdf": {
+      "format": "pdf",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 1311,
+      "markdown_sha256": "01e578f46fe461a85e07e91b6b19bd5097be5463c084313629702916dd423281",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/pdf/sample_mixed_prose_table.pdf.md",
+      "pdf_ground_truth": {
+        "pdf_table": {
+          "table_accuracy_pct": 0.0,
+          "positional_cell_f1": 0.0,
+          "content_cell_f1": 0.0,
+          "shape_accuracy": 0.0,
+          "plain_text_cell_recall": 1.0,
+          "expected_tables": 1,
+          "detected_tables": 0
+        }
+      }
+    },
+    "pdf/sample_scanned_image.pdf": {
+      "format": "pdf",
+      "kind": "edge",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/pdf/sample_scanned_image.pdf.md"
+    },
+    "pdf/empty.pdf": {
+      "format": "pdf",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/pdf/empty.pdf.md"
+    },
+    "pdf/malformed.pdf": {
+      "format": "pdf",
+      "kind": "malformed",
+      "status": "error",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": null,
+      "error_type": "FileConversionException",
+      "golden_file": null
+    },
+    "image/sample_exif.jpg": {
+      "format": "image",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/image/sample_exif.jpg.md"
+    },
+    "image/sample_meta.png": {
+      "format": "image",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/image/sample_meta.png.md"
+    },
+    "image/malformed.jpg": {
+      "format": "image",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/image/malformed.jpg.md"
+    },
+    "image/malformed.png": {
+      "format": "image",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/image/malformed.png.md"
+    },
+    "audio/sample.wav": {
+      "format": "audio",
+      "kind": "normal",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/audio/sample.wav.md"
+    },
+    "audio/empty.wav": {
+      "format": "audio",
+      "kind": "empty",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/audio/empty.wav.md"
+    },
+    "audio/malformed.wav": {
+      "format": "audio",
+      "kind": "malformed",
+      "status": "ok",
+      "title": null,
+      "markdown_chars": 0,
+      "markdown_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "error_type": null,
+      "golden_file": "benchmarks/golden/fixtures/audio/malformed.wav.md"
+    }
+  }
+}
