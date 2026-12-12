@@ -221,9 +221,26 @@ pub fn register_service(md: &mut MarkItFast, service: Service) {
     }
 }
 
-/// Resolve a `file:` URI to a path (the host must be empty or `localhost`).
+/// Accept an absolute drive path only. Never turn a UNC or device URI
+/// into a path that may trigger a network connection.
+fn absolute_drive(path: &str) -> bool {
+    matches!(
+        path.as_bytes(),
+        [b'a'..=b'z' | b'A'..=b'Z', b':', b'/' | b'\\', ..]
+    )
+}
+
+/// Resolve a file URI to a path (the host must be empty or `localhost`).
 pub fn file_uri_to_path(uri: &str) -> Result<String, RunError> {
     let rest = uri.trim().get("file:".len()..).unwrap_or("");
+    // Windows canonicalize() emits an extended-length prefix. Strip that
+    // prefix for local drives only, never pass a device namespace to File::open.
+    if cfg!(windows)
+        && let Some(local) = rest.strip_prefix(r"//\\?\")
+        && absolute_drive(local)
+    {
+        return Ok(local.to_owned());
+    }
     let (netloc, path) = match rest.strip_prefix("//") {
         Some(after) => match after.find('/') {
             Some(i) => (after.get(..i).unwrap_or(""), after.get(i..).unwrap_or("")),
@@ -231,14 +248,26 @@ pub fn file_uri_to_path(uri: &str) -> Result<String, RunError> {
         },
         None => ("", rest),
     };
-    if !netloc.is_empty() && netloc != "localhost" {
+    if !netloc.is_empty() && !netloc.eq_ignore_ascii_case("localhost") {
         return Err(RunError::Failed(format!(
             "Unsupported file URI: {uri}. Netloc must be empty or localhost."
         )));
     }
-    Ok(percent_encoding::percent_decode_str(path)
-        .decode_utf8_lossy()
-        .into_owned())
+    let path = percent_encoding::percent_decode_str(path)
+        .decode_utf8()
+        .map_err(|_| RunError::Failed("File URI contains invalid UTF-8".into()))?;
+    if matches!(path.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..]) {
+        return Err(RunError::Failed(
+            "UNC and device URI paths are unsupported".into(),
+        ));
+    }
+    if cfg!(windows)
+        && let Some(local) = path.strip_prefix('/')
+        && absolute_drive(local)
+    {
+        return Ok(local.to_owned());
+    }
+    Ok(path.into_owned())
 }
 
 /// Decode a `data:` URI into its bytes and the MIME type / charset it declares.
@@ -454,5 +483,26 @@ mod tests {
             "/tmp/x"
         );
         assert!(file_uri_to_path("file://example.com/x").is_err());
+        for uri in [
+            "file:////host/share",
+            "file:///%5Chost/share",
+            "file:///%5C%3F/C:/x",
+            r"file://\\?\UNC\host\share",
+            r"file://\\.\device",
+        ] {
+            assert!(file_uri_to_path(uri).is_err(), "{uri}");
+        }
+        assert!(absolute_drive(r"D:\docs\a.txt"));
+        assert!(!absolute_drive(r"UNC\host\share"));
+        if cfg!(windows) {
+            assert_eq!(
+                file_uri_to_path("file:///C:/dir/a%20b").unwrap(),
+                "C:/dir/a b"
+            );
+            assert_eq!(
+                file_uri_to_path(r"file://\\?\D:\docs\a.txt").unwrap(),
+                r"D:\docs\a.txt"
+            );
+        }
     }
 }
