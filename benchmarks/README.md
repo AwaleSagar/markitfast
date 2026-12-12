@@ -1,47 +1,95 @@
-# markitfast Benchmarks & Quality Harness
+# Benchmarking markitfast
 
-Reproducible benchmark suite, golden reference outputs, and quality scorer comparing
-`markitfast` against pinned Microsoft MarkItDown `v0.1.10`.
+Run these commands from the repository root on Linux or macOS. The runner
+uses Python 3 and the Unix `resource` module. The repository includes
+[MarkItDown v0.1.10 outputs](golden/fixtures) and a [timing baseline](baseline_markitdown.json).
+You can compare against both without installing MarkItDown.
 
-## Files
+## Check one document
 
-| Path | Purpose |
-|---|---|
-| `benchmarks/REFERENCE.md` | Exact pinned `markitdown[all]==0.1.10` version, commit SHA, locked deps, MIT license notice |
-| `benchmarks/setup_reference.sh` | Reproducibly recreates `/tmp/markitfast-ref-venv` and `/tmp/markitfast-upstream-markitdown` outside git |
-| `benchmarks/generate_fixtures.py` | Deterministic generator for all synthetic MIT fixtures under `tests/fixtures/` + `pdf_table_ground_truth.json` |
-| `benchmarks/corpus_manifest.json` | Curated real-world open-licensed corpus manifest with SHA-256 digests and licenses |
-| `benchmarks/fetch_corpus.py` | Downloads and SHA-256 verifies the real-world corpus into `/tmp/markitfast-corpus` |
-| `benchmarks/pdf_table_ground_truth.json` | Exact ground-truth cell matrices & multi-column reading order for synthetic PDFs |
-| `benchmarks/golden/` | Pinned MarkItDown `v0.1.10` golden Markdown outputs + metadata for all synthetic fixtures |
-| `benchmarks/baseline_markitdown.json` | Pinned MarkItDown warm-Python + cold-CLI latency, peak RSS, and PDF ground-truth baseline |
-| `benchmarks/score.py` | Reproducible Markdown quality scorer (text, headings, tables, lists, links/code, PDF table cell F1) |
-| `benchmarks/bench.py` | Matched-condition benchmark runner (`--capture-baseline` and `--compare`) |
-| `benchmarks/REPORT.md` | Human-readable benchmark & quality report |
+Build the release binary, convert the sample DOCX, and compare the result
+with the Markdown captured from MarkItDown.
 
-## Quick Start
+```sh
+cargo build --release --locked --bin markitfast
+target/release/markitfast tests/fixtures/docx/sample.docx -o target/sample-docx.md
+python3 benchmarks/score.py \
+    --reference benchmarks/golden/fixtures/docx/sample.docx.md \
+    --candidate target/sample-docx.md
+```
+
+The composite score measures text, headings, tables, lists, links, and code.
+Even a score of 100% can hide formatting differences. For a byte comparison,
+run `diff -u benchmarks/golden/fixtures/docx/sample.docx.md target/sample-docx.md`.
+Run `python3 benchmarks/test_harness.py` to check the scorer itself.
+
+## Compare the release CLI
+
+Each timed run starts a new process. The runner includes normal fixtures and
+any available corpus files. Offline CLI runs exclude YouTube, audio, Wikipedia,
+and Bing search results.
+
+**This command replaces [REPORT.md](REPORT.md) and writes `benchmarks/latest_report.json`.**
+Use a separate checkout when you need to keep an earlier report.
+
+```sh
+python3 benchmarks/bench.py --compare --markitfast-bin target/release/markitfast
+```
+
+Check the number of successful conversions and inspect errors in the JSON
+before quoting speedups. To include repeated Python calls, follow the
+[Python setup](../docs/USAGE.md#python) and add `--markitfast-python .venv/bin/python`
+to the command. Inspect `markitfast_cli` and `markitfast_py` separately in
+the JSON. Startup time affects the CLI measurement.
+
+The checked-in timings reflect the reference machine. For a performance
+claim, measure both tools on the same hardware with the same inputs.
+
+## Optional corpus and reference setup
+
+| Task | Command | Effect |
+|---|---|---|
+| Download the [open corpus](corpus_manifest.json) | `python3 benchmarks/fetch_corpus.py` | Stores files under `/tmp/markitfast-corpus` and checks SHA-256 hashes. |
+| Verify cached files offline | `python3 benchmarks/fetch_corpus.py --verify-only` | Reports missing or changed files. |
+| Install the [pinned reference](REFERENCE.md) | `./benchmarks/setup_reference.sh` | Creates a separate Python environment and upstream checkout under `/tmp`. |
+| Recapture the baseline | `python3 benchmarks/bench.py --capture-baseline` | Requires the reference environment. Rewrites golden outputs, metadata, baseline timings, and the report. |
+| Regenerate synthetic inputs | `/tmp/markitfast-ref-venv/bin/python benchmarks/generate_fixtures.py` | Rewrites generated fixtures and PDF expectations. |
+
+Only regenerate inputs or recapture the baseline when deliberately updating
+the reference data. Review those changes separately from converter fixes.
+
+### Measure both tools on the same machine
+
+Use a disposable checkout for this sequence. It downloads the corpus and
+replaces the reference outputs and timings. Save the baseline report before
+running the comparison if you want both Markdown reports.
 
 ```sh
 # 1. Set up pinned MarkItDown v0.1.10 outside the repo
 ./benchmarks/setup_reference.sh
 
-# 2. (Optional) Regenerate deterministic synthetic fixtures
-/tmp/markitfast-ref-venv/bin/python benchmarks/generate_fixtures.py
-
-# 3. (Optional) Fetch & SHA-256 verify the real-world open-licensed corpus
+# 2. Download the same inputs for both tools
 /tmp/markitfast-ref-venv/bin/python benchmarks/fetch_corpus.py
 
+# 3. Capture the local reference timings
+/tmp/markitfast-ref-venv/bin/python benchmarks/bench.py --capture-baseline
+
 # 4. Build markitfast in release mode and compare against pinned MarkItDown
-cargo build --release --locked -p markitfast-cli
+cargo build --release --locked --bin markitfast
 /tmp/markitfast-ref-venv/bin/python benchmarks/bench.py --compare \
     --markitfast-bin target/release/markitfast
+```
 
-# 5. Score a single Markdown file against its golden or PDF ground truth
+## Check PDF tables
+
+The [PDF expectations](pdf_table_ground_truth.json) record table cells and
+reading order independently of MarkItDown. To see how the reference itself
+scores, use its saved output as the candidate. Substitute your converter’s
+Markdown for the same PDF when evaluating a change.
+
+```sh
 python3 benchmarks/score.py \
-    --reference benchmarks/golden/fixtures/docx/sample.docx.md \
-    --candidate out.md
-python3 benchmarks/score.py \
-    --candidate out.md \
+    --candidate benchmarks/golden/fixtures/pdf/sample_mixed_prose_table.pdf.md \
     --ground-truth benchmarks/pdf_table_ground_truth.json \
     --fixture pdf/sample_mixed_prose_table.pdf
 ```
@@ -50,8 +98,6 @@ python3 benchmarks/score.py \
 
 - `tests/fixtures/` and `benchmarks/golden/fixtures/` contain **only** original
   synthetic MIT-licensed files and their golden Markdown outputs.
-- Real-world third-party corpus documents (IETF RFCs, arXiv papers, Palmer Penguins,
-  upstream MarkItDown MIT samples) are downloaded on demand to `/tmp/markitfast-corpus`
-  and never committed to git; only their URLs, licenses, SHA-256 hashes, and aggregate
-  benchmark metrics are tracked in `benchmarks/corpus_manifest.json` and
-  `benchmarks/baseline_markitdown.json`.
+- Keep third-party corpus downloads outside Git. The [manifest](corpus_manifest.json)
+  records their URLs, licenses, and hashes. See the [fixture notice](../tests/fixtures/NOTICE.md)
+  for the synthetic inputs.

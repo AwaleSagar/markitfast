@@ -1,100 +1,100 @@
-# Action Plan: Porting MarkItDown to Rust
+# Roadmap
 
-## Goal
+The goal is a local Rust converter that existing MarkItDown users can adopt
+by changing one Python import. Compatibility comes first, followed by speed
+and a pure-Rust default build.
 
-Build a Rust rewrite of [microsoft/markitdown](https://github.com/microsoft/markitdown) that existing users can switch to by changing one import line, and that is much faster.
+Use the [format list](../README.md#supported-formats) to choose an input today.
+The [delivery board](BOARD.md) records owners, dependencies, and verification
+results. This roadmap describes what each phase delivers.
 
-**How it differs from what already exists:** firecrawl/anydoc already handles office formats well, so this port competes on three things:
-1. **Drop-in Python interface.** `from markitdown import MarkItDown` keeps working as before.
-2. **Strong local PDF conversion**, including tables and scanned pages, with no cloud service.
-3. **Every markitdown format**, including HTML, images, audio, ZIP, EPUB, Jupyter notebooks and Outlook MSG.
+## Release criteria
 
-**Size:** about 6,100 lines of Python in markitdown's core. Estimated effort is about 14 person-months for the core, plus extra work for PDF. With 2–3 developers, that is roughly 6 months to version 1.0.
+| Area | Target | How to check |
+|---|---|---|
+| Compatibility | Match Microsoft MarkItDown v0.1.10 across the Python API and CLI. | Require all 1,366 unchanged upstream cases to pass against markitfast. Report skips as incomplete. |
+| Output quality | At least 95% of the reference score for each format. Improve on the reference for PDF tables. | Compare Markdown structure and content. Check PDF table cells and reading order separately. |
+| Speed | At least 10× per format, including PDF, and 20× for DOCX, PPTX, and XLSX. | Compare fresh CLI processes separately from repeated Python calls. |
+| Default build | A Rust core and CLI without C libraries, Python, or subprocess dependencies. | Inspect the dependency tree and verify the default and optional builds. |
+| Reliability | Limit resource use and return clear errors for invalid input. | Run malformed input, archive limit, fuzz, and batch tests. |
 
----
+A high quality score can hide differences in whitespace, escaping, or
+metadata. Check exact output, titles, errors, and options when evaluating
+[API compatibility](COMPATIBILITY_SPEC.md).
 
-## Phase 0: Set up (Week 1)
+## Phases 0–2 · Foundation
 
-- [x] Choose a name and licence. Use MIT and keep Microsoft's copyright notice for any code derived from markitdown.
-- [x] Create a Cargo workspace with three parts: `core` (the converters), `cli` (command line) and `py` (Python bindings, built with PyO3 and maturin).
-- [ ] Set up automated builds and tests on Linux, macOS and Windows, for x86 and ARM. *(CI covers Linux x86_64, macOS ARM64, Windows x86_64, MSRV 1.85, docs, and Python; Linux/Windows ARM release wheel builds remain for Phase 7.)*
+- [x] **0. Workspace.** Create the core library, CLI, and Python bindings.
+  Check stable Rust, Rust 1.85, formatting, lints, documentation, and Python
+  builds in [CI](../.github/workflows/ci.yml).
+- [x] **1. Reference.** Pin [MarkItDown v0.1.10](../benchmarks/REFERENCE.md),
+  generate 64 [synthetic fixtures](../tests/fixtures/NOTICE.md), and record
+  19 files in the [open corpus](../benchmarks/corpus_manifest.json).
+  Capture reference output, timings, and memory use.
+- [x] **2. Core.** Implement format detection, converter dispatch, shared
+  Markdown rendering, bounded reads, archive budgets, and timeouts.
+  Define Cargo features for PDF, audio, OCR, and language model integrations.
 
-## Phase 1: Baseline (Weeks 1–2)
+## Phase 3 · Converters
 
-- [x] Collect test documents: markitdown's own test files plus about 500 real-world files of each format. *(64 deterministic synthetic fixtures in `tests/fixtures/` + 19 open-licensed real-world corpus files in `benchmarks/corpus_manifest.json` + pinned upstream `v0.1.10` reference suite in `/tmp/markitfast-upstream-markitdown`.)*
-- [x] Run the current Python markitdown on all of them and save the output as the reference ("golden") output.
-- [x] Record its speed (milliseconds per page or file) and memory use for each format.
-- [x] Write a scorer that compares new output against the reference by text similarity, preserved structure (headings, tables, lists) and speed.
+Integration means the converter is registered in the core. The board tracks
+quality and performance verification separately.
 
-## Phase 2: Core architecture (Weeks 2–3)
+| Board item | Scope | Implementation |
+|---|---|---|
+| P3-1 | Text, CSV, JSON, XML, RSS, Atom | Integrated |
+| P3-2 | HTML and Wikipedia | Integrated |
+| P3-3 | DOCX and PPTX | Integrated |
+| P3-4 | XLSX and XLS | Integrated |
+| P3-5 | EPUB, Jupyter notebooks, recursive ZIP | Integrated |
+| P3-6 | Outlook MSG | Integrated |
+| P3-7 | Local PDF text, reading order, tables, and forms | In progress |
+| P3-8 | Image and audio metadata, optional captions, transcription, and OCR | In progress |
+| P3-9 | YouTube, Bing, Azure Document Intelligence and Content Understanding | In progress |
 
-- [x] Write a `Converter` trait with two methods, `accepts(stream_info)` and `convert(bytes, options) -> Result<Markdown>`, matching markitdown's converter design.
-- [x] Detect file formats from magic bytes and file extensions (e.g. the `infer` crate), with an option to force a format.
-- [x] Give the core one shared Markdown writer, for consistent tables, headings, lists and escaping.
-- [x] Build in safety limits from the start: maximum input size, maximum ZIP expansion and nesting depth, and timeouts.
-- [x] Put the heavy or optional converters behind Cargo feature flags: `pdf`, `audio`, `ocr` and `llm`.
+- [ ] Verify every converter against its reference outputs and performance targets.
+- [ ] Evaluate scanned pages separately from PDFs with embedded text.
+  Keep OCR and audio backends optional to preserve the pure-Rust default.
 
-## Phase 3: Port the converters (Weeks 3–16)
+## Phase 4 · Python and CLI compatibility
 
-Simple formats come first, so there is a working tool early.
+- [x] Convert local files and binary streams through the Python wrapper.
+  Release the GIL during Rust conversion.
+- [ ] Match constructor options, source dispatch, URI and HTTP response handling,
+  stream metadata, result properties, and exception types.
+- [ ] Check upstream API changes monthly while keeping v0.1.10 as the reference.
+- [ ] Support converter registration, priority overrides, and Python plugins.
+- [ ] Complete the CLI flags, validation, exit codes, and bounded stdin handling.
+- [ ] Run the [upstream suite](COMPATIBILITY_SPEC.md#upstream-tests) and
+  account for every case, including platform and service requirements.
 
-| # | Format | Rust approach | Weeks |
-|---|---|---|---|
-| 1 | Plain text, CSV, JSON, XML, RSS/Atom *(implemented)* | RFC 4180 CSV, `serde_json`, `quick-xml` | 1 |
-| 2 | HTML (and Wikipedia pages) *(implemented)* | `scraper` plus our own HTML-to-Markdown converter | 2 |
-| 3 | DOCX, PPTX *(implemented)* | `zip` + `quick-xml`, converting the Office XML straight to Markdown | 3 |
-| 4 | XLSX, XLS *(implemented)* | `calamine` | 1 |
-| 5 | EPUB, Jupyter notebooks (.ipynb), ZIP (recursive) *(implemented)* | `zip`, `serde_json`, reusing the HTML converter | 1 |
-| 6 | Outlook MSG *(implemented)* | `cfb` (the compound-file format MSG uses) | 1 |
-| 7 | **PDF (the key differentiator)** | `lopdf` / `pdf-extract`, plus our own layout, reading-order and table detection | 4 |
-| 8 | Images | EXIF metadata via `kamadak-exif`; optional AI-written captions over HTTP | 1 |
-| 9 | Audio | Optional transcription via `whisper-rs` | 1 |
-| 10 | Cloud services (Azure Document Intelligence, YouTube, Bing) | Optional HTTP clients, or left as Python plugins | 1 |
+## Phase 5 · Hardening
 
-- [ ] Before moving on, each converter must reach at least 95% of the reference quality score and at least 10× the speed.
+- [ ] Extend hostile input coverage to all parsers. Include ZIP bombs, deep
+  nesting, malformed XML, corrupt Office archives, and broken PDFs.
+- [ ] Fuzz detection and parsing with `cargo-fuzz`.
+- [ ] Audit dependencies with `cargo audit` and `cargo deny`. Check licenses,
+  the minimum supported Rust version, and the absence of unsafe core code.
+- [ ] Profile memory and run a batch of at least 10,000 documents.
 
-## Phase 4: Python drop-in package (Weeks 12–18)
+## Phase 6 · Benchmarks
 
-- [ ] Match markitdown's Python interface exactly: `MarkItDown()`, `.convert()`, `.convert_stream()`, `.convert_local()` and `.convert_uri()`, returning a `DocumentConverterResult` with `.markdown` and `.title`.
-- [x] Release the GIL during conversion so Python programs can convert many files in parallel threads.
-- [ ] Keep markitdown's plugin system working: discover Python plugins and call them when the Rust core can't handle a format.
-- [ ] Copy the command-line options and flags exactly (`-o`, `-x`, `-m`, `--use-plugins`, `-d`).
-- [ ] Run markitdown's own test suite against the new package; it must pass unchanged.
+- [ ] Expand the real-world corpus toward 500 documents per format.
+- [ ] Publish [reproducible comparisons](../benchmarks/README.md) against
+  MarkItDown, anydoc, Docling, and Pandoc where each supports the input.
+- [ ] Include PDF results, memory usage, failed conversions, and coverage.
+  Report startup costs separately from repeated conversion times.
 
-## Phase 5: Hardening (Weeks 16–20)
+## Phase 7 · Release
 
-- [ ] Fuzz-test every parser with `cargo-fuzz`, because these files come from untrusted sources.
-- [ ] Test against hostile inputs: ZIP bombs, malformed XML and broken PDFs.
-- [ ] Keep `unsafe` code out of the core and audit dependencies with `cargo audit` and `cargo deny`.
-- [ ] Run memory profiling, and test batch conversion of 10,000+ files.
+- [ ] Test distribution packages across Linux, macOS, and Windows. Complete
+  the remaining ARM wheel builds, including Linux and Windows.
+- [ ] Publish Python wheels on PyPI, Rust crates on crates.io, and binaries
+  through GitHub Releases and Homebrew.
+- [ ] Document migration and remaining differences. Ship the MCP server.
+- [ ] Publish launch notes with benchmark methods and results.
 
-## Phase 6: Benchmark and publish (Weeks 20–22)
-
-- [ ] Benchmark against markitdown, anydoc, docling and pandoc on a test set **anyone can download and rerun**. anydoc's benchmark files can't be shared, so an open benchmark is an advantage.
-- [ ] Include PDF in the benchmark, since competitors leave it out.
-- [ ] Time every tool the same way, either all including program startup or all excluding it.
-
-## Phase 7: Release (Weeks 22–24)
-
-- [ ] Publish Python wheels for every platform to PyPI, the Rust crate to crates.io, and binaries via GitHub Releases and Homebrew.
-- [ ] Write a migration guide: "change `pip install markitdown` to `pip install <name>`; no code changes."
-- [ ] Ship an MCP server, as markitdown does, for AI-agent workflows.
-- [ ] Launch with a blog post showing the benchmark results.
-
----
-
-## Risks
-
-| Risk | Mitigation |
-|---|---|
-| PDF quality falls short of pdfminer/pdfplumber | Budget 4+ weeks; score against the reference outputs; allow falling back to the Python version |
-| markitdown's Python interface changes | Pin to a release; check monthly for interface differences |
-| anydoc adds the same features first | Ship the drop-in Python package early, since compatibility is the hardest thing for them to copy |
-| Audio and OCR pull in C/C++ libraries | Keep them as optional feature flags so the default build stays pure Rust |
-
-## How success is measured
-
-- **Speed:** at least 20× faster than markitdown on DOCX, PPTX and XLSX, and at least 10× on PDF.
-- **Quality:** at least 95% of markitdown's reference score on every format, and better on PDF tables.
-- **Compatibility:** 100% of markitdown's test suite passes against the Python package.
-- **Adoption:** 1,000 GitHub stars or 10,000 PyPI downloads a month within 3 months of launch.
+The original planning estimate was roughly 24 weeks with two or three
+developers. Release readiness depends on the checks above. The adoption
+goal is 1,000 GitHub stars or 10,000 monthly PyPI downloads within three
+months of launch.
