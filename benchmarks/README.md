@@ -32,7 +32,7 @@ Reproducible benchmark suite, golden reference outputs, and quality scorer compa
 /tmp/markitfast-ref-venv/bin/python benchmarks/fetch_corpus.py
 
 # 4. Build markitfast in release mode and compare against pinned MarkItDown
-cargo build --release --locked -p markitfast-cli
+cargo build --release --locked --bin markitfast
 /tmp/markitfast-ref-venv/bin/python benchmarks/bench.py --compare \
     --markitfast-bin target/release/markitfast
 
@@ -45,6 +45,28 @@ python3 benchmarks/score.py \
     --ground-truth benchmarks/pdf_table_ground_truth.json \
     --fixture pdf/sample_mixed_prose_table.pdf
 ```
+
+## Reading a comparison
+
+Pass `--markitfast-python /path/to/venv/bin/python` for a warm Python run.
+Specify both that interpreter and `--markitfast-bin` to compare both modes.
+If neither is specified, the runner looks for a release or debug CLI build.
+
+In version 2 of `latest_report.json`, read `format_comparison.cli[format]`
+and `format_comparison.py[format]` independently. Each mode reports coverage,
+median per-file speedup, mean fixture quality and its own verdict. The JSON
+baseline remains version 1. The runner checks the normal fixture inventory
+and golden Markdown hashes against that baseline before comparison.
+
+A format passes when every selected file converts and has a paired timing,
+every synthetic fixture has a quality score, the mean reaches 95% and the
+median speedup meets the format target. The optional corpus contributes
+timings and conversion counts. The separate exact-match count uses SHA-256
+against reference Python Markdown for fixtures and corpus alike. Differences
+in whitespace or in a ZIP header's absolute path affect this count even when
+the quality threshold is met. A successful command means the report
+was generated. Inspect each row for its verdict. Run the regression tests
+with `python3 benchmarks/test_comparison.py` and `python3 benchmarks/test_harness.py`.
 
 ## Notes on Redistribution & Licensing
 
