@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/AwaleSagar/markitfast/security/advisories/new
+    about: Crashes, hangs or memory blowups on crafted files. Please report privately.
+  - name: Usage guide
+    url: https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md
+    about: Installation, examples, limits and troubleshooting.

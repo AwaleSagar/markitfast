@@ -1,0 +1,43 @@
+name: Bug report
+description: markitfast crashed, errored, or did something wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! If a file crashes, hangs or uses huge memory, it may be a
+        security issue: please [report it privately](https://github.com/AwaleSagar/markitfast/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you ran, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The command or code, and the input file (attach it, or a smaller one that shows the problem).
+      render: shell
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Which part?
+      options: [CLI, Python package, MCP server, Rust library]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: "0.0.1, or the output of git rev-parse --short HEAD"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: "macOS 15 arm64, Windows 11 x64, Ubuntu 24.04, Python 3.12…"

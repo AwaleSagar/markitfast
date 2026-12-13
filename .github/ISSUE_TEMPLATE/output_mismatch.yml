@@ -1,0 +1,43 @@
+name: Output differs from MarkItDown
+description: markitfast's Markdown differs from MarkItDown's for the same file.
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These reports are some of the most useful we get. Please compare against
+        MarkItDown **0.1.10**, the version markitfast targets.
+  - type: input
+    id: format
+    attributes:
+      label: File format
+      placeholder: "PDF, DOCX, XLSX…"
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Input file
+      description: Attach the file, or a smaller one with the same problem. Only share files you're allowed to share publicly.
+    validations:
+      required: true
+  - type: textarea
+    id: markitdown
+    attributes:
+      label: MarkItDown 0.1.10 output
+      render: markdown
+    validations:
+      required: true
+  - type: textarea
+    id: markitfast
+    attributes:
+      label: markitfast output
+      render: markdown
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: markitfast version or commit
+    validations:
+      required: true

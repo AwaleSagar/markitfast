@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use markitfast in your work, please cite it as below."
+title: "markitfast: fast document-to-Markdown conversion for LLMs"
+abstract: "A Rust rewrite of Microsoft MarkItDown with a command-line tool, a drop-in Python package, an MCP server and a Rust library."
+type: software
+authors:
+  - given-names: Sagar
+    family-names: Awale
+repository-code: "https://github.com/AwaleSagar/markitfast"
+license: MIT
+version: 0.0.1
+date-released: 2026-12-13
+keywords: [markdown, pdf, document-conversion, llm, rag, rust]
