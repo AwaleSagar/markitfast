@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120" role="img" aria-labelledby="t">
+  <title id="t">markitfast logo: a slanted Markdown M and down arrow</title>
+  <rect width="120" height="120" rx="28" fill="#e13a01"/>
+  <g transform="translate(60 60) skewX(-12) translate(-60 -60)" fill="none" stroke="#ffffff"
+     stroke-width="11" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 84 V38 L44 62 L64 38 V84"/>
+    <path d="M92 38 V82 M79 69 L92 83 L105 69"/>
+  </g>
+</svg>

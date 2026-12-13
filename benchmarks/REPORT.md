@@ -1,6 +1,6 @@
 # markitfast Benchmark Report
 
-- **Captured (UTC):** `2026-12-13T01:20:45.381040+00:00`
+- **Captured (UTC):** `2026-12-13T01:30:07.212368+00:00`
 - **Platform:** `macOS-27.2.1-arm64-arm-64bit` (`arm64`, 10 CPUs)
 - **Pinned Reference:** `markitdown 0.1.10 (Python 3.12.14)`
 - **markitfast CLI:** `markitfast 0.0.1`
@@ -62,51 +62,51 @@ Exact matches compare each output with the reference Python Markdown, including 
 
 | Format | Mode | Files OK | Exact matches | Median (ms) | Peak RSS (MiB) | Speedup | Fixtures scored | Quality | Status |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| `atom` | CLI (cold) | 1/1 | 0/1 | 3.595 | 3.5 | 134.43x | 1/1 | 100.00% | PASS |
-| `csv` | CLI (cold) | 3/3 | 0/3 | 3.756 | 2.8 | 129.69x | 2/2 | 100.00% | PASS |
-| `docx` | CLI (cold) | 2/2 | 0/2 | 3.987 | 3.9 | 124.36x | 1/1 | 100.00% | PASS |
-| `epub` | CLI (cold) | 2/2 | 0/2 | 3.990 | 3.9 | 120.19x | 1/1 | 100.00% | PASS |
-| `html` | CLI (cold) | 2/2 | 0/2 | 4.183 | 4.0 | 116.42x | 1/1 | 100.00% | PASS |
-| `image` | CLI (cold) | 3/3 | 0/3 | 3.885 | 3.5 | 123.25x | 2/2 | 0.00% | FAIL |
-| `ipynb` | CLI (cold) | 2/2 | 0/2 | 3.806 | 3.0 | 126.24x | 1/1 | 100.00% | PASS |
-| `json` | CLI (cold) | 2/2 | 0/2 | 3.694 | 2.9 | 130.79x | 1/1 | 100.00% | PASS |
-| `msg` | CLI (cold) | 3/3 | 0/3 | 3.826 | 3.2 | 125.32x | 2/2 | 100.00% | PASS |
-| `pdf` | CLI (cold) | 9/9 | 0/9 | 3.958 | 19.3 | 128.45x | 5/5 | 87.93% | FAIL |
-| `pptx` | CLI (cold) | 2/2 | 0/2 | 4.044 | 4.0 | 123.60x | 1/1 | 100.00% | PASS |
-| `rss` | CLI (cold) | 2/2 | 0/2 | 5.131 | 6.3 | 103.75x | 1/1 | 100.00% | PASS |
-| `text` | CLI (cold) | 3/3 | 0/3 | 3.398 | 2.8 | 176.11x | 2/2 | 100.00% | PASS |
-| `xls` | CLI (cold) | 2/2 | 0/2 | 3.680 | 3.3 | 131.99x | 1/1 | 100.00% | PASS |
-| `xlsx` | CLI (cold) | 2/2 | 0/2 | 4.019 | 3.7 | 121.35x | 1/1 | 97.85% | PASS |
-| `xml` | CLI (cold) | 1/1 | 0/1 | 3.810 | 2.9 | 125.19x | 1/1 | 100.00% | PASS |
-| `zip` | CLI (cold) | 2/2 | 0/2 | 9.181 | 11.4 | 81.75x | 1/1 | 88.68% | FAIL |
-| `atom` | Python (warm) | 1/1 | 1/1 | 0.025 | — | 133.16x | 1/1 | 100.00% | PASS |
-| `audio` | Python (warm) | 1/1 | 0/1 | 0.067 | — | 26.39x | 1/1 | 0.00% | FAIL |
-| `bing_serp` | Python (warm) | 1/1 | 1/1 | 0.026 | — | 105.96x | 1/1 | 100.00% | PASS |
-| `csv` | Python (warm) | 3/3 | 3/3 | 0.016 | — | 153.94x | 2/2 | 100.00% | PASS |
-| `docx` | Python (warm) | 2/2 | 2/2 | 0.122 | — | 127.57x | 1/1 | 100.00% | PASS |
-| `epub` | Python (warm) | 2/2 | 2/2 | 0.049 | — | 101.62x | 1/1 | 100.00% | PASS |
-| `html` | Python (warm) | 2/2 | 2/2 | 0.154 | — | 54.81x | 1/1 | 100.00% | PASS |
-| `image` | Python (warm) | 3/3 | 3/3 | 0.056 | — | 30.61x | 2/2 | 100.00% | PASS |
-| `ipynb` | Python (warm) | 2/2 | 2/2 | 0.018 | — | 182.46x | 1/1 | 100.00% | PASS |
-| `json` | Python (warm) | 2/2 | 2/2 | 0.018 | — | 177.63x | 1/1 | 100.00% | PASS |
-| `msg` | Python (warm) | 3/3 | 3/3 | 0.025 | — | 177.32x | 2/2 | 100.00% | PASS |
-| `pdf` | Python (warm) | 9/9 | 0/9 | 0.183 | — | 111.27x | 5/5 | 87.93% | FAIL |
-| `pptx` | Python (warm) | 2/2 | 0/2 | 0.154 | — | 73.07x | 1/1 | 100.00% | PASS |
-| `rss` | Python (warm) | 2/2 | 1/2 | 1.016 | — | 75.89x | 1/1 | 100.00% | PASS |
-| `text` | Python (warm) | 3/3 | 3/3 | 0.018 | — | 139.88x | 2/2 | 100.00% | PASS |
-| `wikipedia` | Python (warm) | 2/2 | 0/2 | 2.090 | — | 61.57x | 1/1 | 100.00% | PASS |
-| `xls` | Python (warm) | 2/2 | 2/2 | 0.031 | — | 202.13x | 1/1 | 100.00% | PASS |
-| `xlsx` | Python (warm) | 2/2 | 1/2 | 0.112 | — | 71.65x | 1/1 | 97.85% | PASS |
-| `xml` | Python (warm) | 1/1 | 1/1 | 0.016 | — | 154.69x | 1/1 | 100.00% | PASS |
+| `atom` | CLI (cold) | 1/1 | 0/1 | 3.665 | 3.5 | 131.86x | 1/1 | 100.00% | PASS |
+| `csv` | CLI (cold) | 3/3 | 0/3 | 3.648 | 2.8 | 133.53x | 2/2 | 100.00% | PASS |
+| `docx` | CLI (cold) | 2/2 | 0/2 | 3.985 | 3.9 | 124.51x | 1/1 | 100.00% | PASS |
+| `epub` | CLI (cold) | 2/2 | 0/2 | 3.790 | 3.9 | 126.70x | 1/1 | 100.00% | PASS |
+| `html` | CLI (cold) | 2/2 | 0/2 | 4.054 | 4.0 | 120.58x | 1/1 | 100.00% | PASS |
+| `image` | CLI (cold) | 3/3 | 0/3 | 3.777 | 3.5 | 128.21x | 2/2 | 0.00% | FAIL |
+| `ipynb` | CLI (cold) | 2/2 | 0/2 | 3.580 | 3.0 | 133.73x | 1/1 | 100.00% | PASS |
+| `json` | CLI (cold) | 2/2 | 0/2 | 3.774 | 2.9 | 128.15x | 1/1 | 100.00% | PASS |
+| `msg` | CLI (cold) | 3/3 | 0/3 | 3.572 | 3.2 | 134.30x | 2/2 | 100.00% | PASS |
+| `pdf` | CLI (cold) | 9/9 | 0/9 | 4.081 | 19.3 | 132.71x | 5/5 | 87.93% | FAIL |
+| `pptx` | CLI (cold) | 2/2 | 0/2 | 3.859 | 4.0 | 129.71x | 1/1 | 100.00% | PASS |
+| `rss` | CLI (cold) | 2/2 | 0/2 | 5.036 | 6.3 | 107.82x | 1/1 | 100.00% | PASS |
+| `text` | CLI (cold) | 3/3 | 0/3 | 3.671 | 2.8 | 166.61x | 2/2 | 100.00% | PASS |
+| `xls` | CLI (cold) | 2/2 | 0/2 | 3.712 | 3.3 | 131.08x | 1/1 | 100.00% | PASS |
+| `xlsx` | CLI (cold) | 2/2 | 0/2 | 3.657 | 3.7 | 133.41x | 1/1 | 97.85% | PASS |
+| `xml` | CLI (cold) | 1/1 | 0/1 | 3.599 | 2.9 | 132.53x | 1/1 | 100.00% | PASS |
+| `zip` | CLI (cold) | 2/2 | 0/2 | 8.823 | 11.4 | 94.82x | 1/1 | 88.68% | FAIL |
+| `atom` | Python (warm) | 1/1 | 1/1 | 0.028 | — | 118.89x | 1/1 | 100.00% | PASS |
+| `audio` | Python (warm) | 1/1 | 0/1 | 0.060 | — | 29.47x | 1/1 | 0.00% | FAIL |
+| `bing_serp` | Python (warm) | 1/1 | 1/1 | 0.027 | — | 102.04x | 1/1 | 100.00% | PASS |
+| `csv` | Python (warm) | 3/3 | 3/3 | 0.032 | — | 82.41x | 2/2 | 100.00% | PASS |
+| `docx` | Python (warm) | 2/2 | 2/2 | 0.124 | — | 123.38x | 1/1 | 100.00% | PASS |
+| `epub` | Python (warm) | 2/2 | 2/2 | 0.053 | — | 92.95x | 1/1 | 100.00% | PASS |
+| `html` | Python (warm) | 2/2 | 2/2 | 0.162 | — | 55.81x | 1/1 | 100.00% | PASS |
+| `image` | Python (warm) | 3/3 | 3/3 | 0.058 | — | 29.55x | 2/2 | 100.00% | PASS |
+| `ipynb` | Python (warm) | 2/2 | 2/2 | 0.019 | — | 172.95x | 1/1 | 100.00% | PASS |
+| `json` | Python (warm) | 2/2 | 2/2 | 0.025 | — | 121.03x | 1/1 | 100.00% | PASS |
+| `msg` | Python (warm) | 3/3 | 3/3 | 0.027 | — | 164.19x | 2/2 | 100.00% | PASS |
+| `pdf` | Python (warm) | 9/9 | 0/9 | 0.094 | — | 112.88x | 5/5 | 87.93% | FAIL |
+| `pptx` | Python (warm) | 2/2 | 0/2 | 0.164 | — | 66.21x | 1/1 | 100.00% | PASS |
+| `rss` | Python (warm) | 2/2 | 1/2 | 1.030 | — | 71.60x | 1/1 | 100.00% | PASS |
+| `text` | Python (warm) | 3/3 | 3/3 | 0.027 | — | 102.67x | 2/2 | 100.00% | PASS |
+| `wikipedia` | Python (warm) | 2/2 | 0/2 | 2.072 | — | 58.47x | 1/1 | 100.00% | PASS |
+| `xls` | Python (warm) | 2/2 | 2/2 | 0.035 | — | 178.20x | 1/1 | 100.00% | PASS |
+| `xlsx` | Python (warm) | 2/2 | 1/2 | 0.119 | — | 66.19x | 1/1 | 97.85% | PASS |
+| `xml` | Python (warm) | 1/1 | 1/1 | 0.026 | — | 95.19x | 1/1 | 100.00% | PASS |
 | `youtube` | Python (warm) | 1/1 | 1/1 | 0.075 | — | 37.43x | 1/1 | 100.00% | PASS |
-| `zip` | Python (warm) | 2/2 | 0/2 | 7.654 | — | 36.11x | 1/1 | 88.68% | FAIL |
+| `zip` | Python (warm) | 2/2 | 0/2 | 7.569 | — | 35.43x | 1/1 | 88.68% | FAIL |
 
 ## Interpreting the December 13 run
 
 The release build used the native PDF backend. The reference timings and
 goldens came from the pinned baseline. Each speedup above is the median
 of per-file ratios. The CLI converted 43/43 selected inputs and the Python
-wheel converted 48/48. Warm Python peak process RSS was 67.34 MiB. These
+wheel converted 48/48. Warm Python peak process RSS was 67.81 MiB. These
 small samples do not establish a speed guarantee on arbitrary documents.
 
 All 38 format and interface combinations cleared their speed targets.
@@ -134,11 +134,11 @@ These timings do not measure output equivalence.
 
 | Format | markitfast OK | Pandoc OK | markitfast ms | Pandoc ms |
 |---|---:|---:|---:|---:|
-| CSV | 3/3 | 2/3 | 3.724 | 35.687 |
-| DOCX | 2/2 | 2/2 | 3.987 | 35.177 |
-| EPUB | 2/2 | 2/2 | 3.990 | 28.565 |
-| HTML | 2/2 | 2/2 | 4.183 | 43.359 |
-| IPYNB | 2/2 | 2/2 | 3.806 | 28.913 |
+| CSV | 3/3 | 2/3 | 3.710 | 34.496 |
+| DOCX | 2/2 | 2/2 | 3.985 | 34.648 |
+| EPUB | 2/2 | 2/2 | 3.790 | 28.057 |
+| HTML | 2/2 | 2/2 | 4.054 | 47.224 |
+| IPYNB | 2/2 | 2/2 | 3.580 | 27.264 |
 
 See [raw results](latest_report.json) for individual measurements and errors.
 Executable paths are reduced to file names to keep workstation paths private.

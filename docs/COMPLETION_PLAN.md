@@ -9,11 +9,11 @@ paths. Its checkout snapshot predates the converter merges.
 
 | Check | Observed result |
 |---|---|
-| Rust default, all features, core without defaults | 241, 244 and 180 passed respectively. No ignored tests. |
+| Rust default, all features, core without defaults | 244, 247 and 180 passed respectively. No ignored tests. |
 | Rust toolchain and quality | Rust 1.89 workspace check with all features, rustfmt, Clippy and rustdoc passed. |
 | Python 3.12 | 40 tests passed in each of the editable and clean wheel environments. The installed MCP wheel passed stdio, HTTP and SSE tests. |
 | Native CLI | Loopback HTTP metadata, error and size checks passed. The optional plugin bridge discovered Microsoft's sample plugin and converted its RTF fixture. |
-| Benchmark tests | Five scorer checks and seven comparison tests passed. |
+| Benchmark tests | Five scorer, seven comparison and six summary checks passed. |
 | Integrity | Five guard tests passed. All 70 pinned files and the Microsoft license verified. |
 | Compatibility | 1,350 of 1,366 passed. One live speech test failed. Fourteen Windows cases and one LLM case were skipped. |
 
@@ -23,19 +23,36 @@ returned four of the five spoken numbers on the WAV fixture. An independent
 run of the original MarkItDown v0.1.10 source in the same environment
 returned `1 2 3 4` for all three public fixtures (WAV, MP3 and M4A).
 The locked check still counts that case as a failure. The macOS candidate
-wheel SHA-256 was `165b6e0cad889f95f9350c5d5a6308bbf5c479256d2b93686ed8ebcc9ff39261`.
+wheel SHA-256 was `c284d1cc4e7b59b4a9a78472b498008d5d7705e766a08f453f5e2f8160456666`.
 
-The Linux
-[upstream job](https://github.com/AwaleSagar/markitfast/actions/runs/49050063288)
-at `e73609b` recorded 1,305 passes and 61 skips. Its separate
-[standard CI](https://github.com/AwaleSagar/markitfast/actions/runs/49050063430)
-passed all six jobs. Native Windows Rust tests do not cover the Windows
-Python cases.
+## Cross-platform checks
+
+The `6801b5b` converter sources passed 244 default Rust tests and 40 Python
+package tests on each machine. The benchmark harness at `7c0657e` passed
+18 checks on each. See [per-file timings](../benchmarks/results/timings.csv)
+for the release builds. The separate locked suite ran on Python 3.12.
+
+| Initial run | Passed | Failed | Skipped |
+|---|---:|---:|---:|
+| macOS arm64 | 1,350 | 1 | 15 |
+| Windows 11 x86-64 | 1,355 | 7 | 4 |
+| Raspberry Pi 5 Linux arm64 | 1,348 | 2 | 16 |
+
+Windows reproduced the speech failure. Six CLI assertions also failed
+when redirected output replaced Japanese characters and emoji with question
+marks. Both the candidate and the pinned Microsoft CLI did this on the
+two affected inputs under Windows code page 1252. The Pi's initial
+environment lacked the FLAC encoder required by both speech tests.
+
+GitHub [standard CI](https://github.com/AwaleSagar/markitfast/actions/runs/49052416326)
+passed all six jobs at `7c0657e`. The [locked upstream workflow](https://github.com/AwaleSagar/markitfast/actions/runs/49052416246)
+verified test integrity and rejected the Linux run with 1,305 passes and
+61 skips. No cases were missing, duplicated or filtered out.
 
 ## Remaining work
 
-1. **Compatibility.** Recheck live transcription as the speech service changes. Collect native Windows and POSIX results
-   on the same revision, and run the LLM case with approved credentials.
+1. **Compatibility.** Recheck live transcription and Windows Unicode output.
+   Run the LLM case with approved credentials.
    Keep every skip, failure and platform-specific result visible. The
    reference includes mutually exclusive platform conditions. A single
    host cannot meet the current strict gate. Preserve its verdict.
@@ -83,8 +100,8 @@ python -I scripts/check_dist.py target/package/*.crate target/wheels/*.whl
 
 Install the wheel in an isolated environment for the [batch stress
 test](../benchmarks/README.md#batch-stress-test). On macOS with 29 normal
-fixtures and the Rust PDF backend, 10,000 conversions took 0.70 seconds
-with 37.8 MiB peak RSS. A separate 100,000-conversion run took 6.67 seconds.
+fixtures and the Rust PDF backend at `6801b5b`, 10,000 conversions took 0.61
+seconds with 45.3 MiB peak RSS. An earlier 100,000-conversion run took 6.67 seconds.
 RSS reached 35.0 MiB at the first 10,000-document sample and remained
 there through the last sample. All titles and Markdown digests matched
 the warmup results. This measures repeatability on the fixture set.

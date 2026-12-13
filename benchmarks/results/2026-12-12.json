@@ -1,0 +1,378 @@
+{
+  "schema_version": 1,
+  "machines": [
+    {
+      "id": "raspberry-pi-5",
+      "label": "Raspberry Pi 5 · Arm Cortex-A76",
+      "cpu": "Broadcom BCM2712, Arm Cortex-A76 (4 cores)",
+      "ram": "16 GB",
+      "platform": "Linux-6.18.60+rpt-rpi-2712-aarch64-with-glibc2.41",
+      "machine": "aarch64",
+      "python": "3.13.5",
+      "markitdown": "0.1.10 (Python 3.13.5)",
+      "markitfast": "0.0.1",
+      "captured_utc": "2026-12-12T18:09:45.953259+00:00",
+      "markitdown_py_init_ms": 16.768,
+      "markitdown_py_peak_rss_mb": 405.27,
+      "markitfast_py_init_ms": 0.222,
+      "markitfast_py_peak_rss_mb": 44.94,
+      "formats": {
+        "atom": {
+          "cli_files": 1,
+          "markitdown_cli_ms": 1200.716,
+          "markitfast_cli_ms": 0.963,
+          "py_files": 1,
+          "markitdown_py_ms": 17.911,
+          "markitfast_py_ms": 0.067
+        },
+        "audio": {
+          "cli_files": 0,
+          "markitdown_cli_ms": null,
+          "markitfast_cli_ms": null,
+          "py_files": 1,
+          "markitdown_py_ms": 16.28,
+          "markitfast_py_ms": 0.173
+        },
+        "bing_serp": {
+          "cli_files": 0,
+          "markitdown_cli_ms": null,
+          "markitfast_cli_ms": null,
+          "py_files": 1,
+          "markitdown_py_ms": 17.311,
+          "markitfast_py_ms": 0.073
+        },
+        "csv": {
+          "cli_files": 3,
+          "markitdown_cli_ms": 1203.0204,
+          "markitfast_cli_ms": 0.8872,
+          "py_files": 3,
+          "markitdown_py_ms": 17.4769,
+          "markitfast_py_ms": 0.0414
+        },
+        "docx": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 1229.7477,
+          "markitfast_cli_ms": 1.3878,
+          "py_files": 2,
+          "markitdown_py_ms": 49.2212,
+          "markitfast_py_ms": 0.3338
+        },
+        "epub": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 1201.9563,
+          "markitfast_cli_ms": 1.2056,
+          "py_files": 2,
+          "markitdown_py_ms": 19.2982,
+          "markitfast_py_ms": 0.1853
+        },
+        "html": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 1217.8313,
+          "markitfast_cli_ms": 1.4673,
+          "py_files": 2,
+          "markitdown_py_ms": 25.0044,
+          "markitfast_py_ms": 0.3687
+        },
+        "image": {
+          "cli_files": 3,
+          "markitdown_cli_ms": 1215.9698,
+          "markitfast_cli_ms": 0.9767,
+          "py_files": 3,
+          "markitdown_py_ms": 16.2283,
+          "markitfast_py_ms": 0.2109
+        },
+        "ipynb": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 1218.6577,
+          "markitfast_cli_ms": 0.8755,
+          "py_files": 2,
+          "markitdown_py_ms": 16.4815,
+          "markitfast_py_ms": 0.0413
+        },
+        "json": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 1211.393,
+          "markitfast_cli_ms": 0.8535,
+          "py_files": 2,
+          "markitdown_py_ms": 16.7626,
+          "markitfast_py_ms": 0.035
+        },
+        "msg": {
+          "cli_files": 3,
+          "markitdown_cli_ms": 1198.6455,
+          "markitfast_cli_ms": 0.9641,
+          "py_files": 3,
+          "markitdown_py_ms": 16.7235,
+          "markitfast_py_ms": 0.0825
+        },
+        "pdf": {
+          "cli_files": 9,
+          "markitdown_cli_ms": 1895.4846,
+          "markitfast_cli_ms": 3.2711,
+          "py_files": 9,
+          "markitdown_py_ms": 158.6925,
+          "markitfast_py_ms": 1.245
+        },
+        "pptx": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 1225.2831,
+          "markitfast_cli_ms": 1.6003,
+          "py_files": 2,
+          "markitdown_py_ms": 37.5064,
+          "markitfast_py_ms": 0.5224
+        },
+        "rss": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 1272.0789,
+          "markitfast_cli_ms": 2.6558,
+          "py_files": 2,
+          "markitdown_py_ms": 53.3875,
+          "markitfast_py_ms": 0.656
+        },
+        "text": {
+          "cli_files": 3,
+          "markitdown_cli_ms": 1212.2182,
+          "markitfast_cli_ms": 0.902,
+          "py_files": 3,
+          "markitdown_py_ms": 17.0003,
+          "markitfast_py_ms": 0.0378
+        },
+        "wikipedia": {
+          "cli_files": 0,
+          "markitdown_cli_ms": null,
+          "markitfast_cli_ms": null,
+          "py_files": 2,
+          "markitdown_py_ms": 79.0058,
+          "markitfast_py_ms": 1.1858
+        },
+        "xls": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 1219.2197,
+          "markitfast_cli_ms": 0.9469,
+          "py_files": 2,
+          "markitdown_py_ms": 25.5469,
+          "markitfast_py_ms": 0.0872
+        },
+        "xlsx": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 1203.5726,
+          "markitfast_cli_ms": 1.3658,
+          "py_files": 2,
+          "markitdown_py_ms": 30.503,
+          "markitfast_py_ms": 0.336
+        },
+        "xml": {
+          "cli_files": 1,
+          "markitdown_cli_ms": 1205.817,
+          "markitfast_cli_ms": 0.899,
+          "py_files": 1,
+          "markitdown_py_ms": 16.793,
+          "markitfast_py_ms": 0.028
+        },
+        "youtube": {
+          "cli_files": 0,
+          "markitdown_cli_ms": null,
+          "markitfast_cli_ms": null,
+          "py_files": 1,
+          "markitdown_py_ms": 16.955,
+          "markitfast_py_ms": 0.079
+        },
+        "zip": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 1621.36,
+          "markitfast_cli_ms": 5.5035,
+          "py_files": 2,
+          "markitdown_py_ms": 282.1201,
+          "markitfast_py_ms": 6.6394
+        }
+      }
+    },
+    {
+      "id": "windows-x86_64",
+      "label": "Windows 11 · AMD Ryzen 7 7800X3D",
+      "cpu": "AMD Ryzen 7 7800X3D (8 cores, 16 threads)",
+      "ram": "32 GB",
+      "platform": "Windows-11-10.0.26300-SP0",
+      "machine": "AMD64",
+      "python": "3.12.10",
+      "markitdown": "0.1.10 (Python 3.12.10)",
+      "markitfast": "0.0.1",
+      "captured_utc": "2026-12-12T18:55:55.159066+00:00",
+      "markitdown_py_init_ms": 15.574,
+      "markitdown_py_peak_rss_mb": 385.0,
+      "markitfast_py_init_ms": 1.31,
+      "markitfast_py_peak_rss_mb": 42.73,
+      "formats": {
+        "atom": {
+          "cli_files": 1,
+          "markitdown_cli_ms": 775.221,
+          "markitfast_cli_ms": 6.966,
+          "py_files": 1,
+          "markitdown_py_ms": 3.413,
+          "markitfast_py_ms": 0.085
+        },
+        "audio": {
+          "cli_files": 0,
+          "markitdown_cli_ms": null,
+          "markitfast_cli_ms": null,
+          "py_files": 1,
+          "markitdown_py_ms": 3.081,
+          "markitfast_py_ms": 0.192
+        },
+        "bing_serp": {
+          "cli_files": 0,
+          "markitdown_cli_ms": null,
+          "markitfast_cli_ms": null,
+          "py_files": 1,
+          "markitdown_py_ms": 3.902,
+          "markitfast_py_ms": 0.085
+        },
+        "csv": {
+          "cli_files": 3,
+          "markitdown_cli_ms": 757.9887,
+          "markitfast_cli_ms": 6.8117,
+          "py_files": 3,
+          "markitdown_py_ms": 3.3573,
+          "markitfast_py_ms": 0.057
+        },
+        "docx": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 790.2263,
+          "markitfast_cli_ms": 7.3002,
+          "py_files": 2,
+          "markitdown_py_ms": 18.5213,
+          "markitfast_py_ms": 0.2095
+        },
+        "epub": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 758.4102,
+          "markitfast_cli_ms": 7.1112,
+          "py_files": 2,
+          "markitdown_py_ms": 4.3524,
+          "markitfast_py_ms": 0.1449
+        },
+        "html": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 770.0409,
+          "markitfast_cli_ms": 7.3976,
+          "py_files": 2,
+          "markitdown_py_ms": 7.8893,
+          "markitfast_py_ms": 0.2368
+        },
+        "image": {
+          "cli_files": 3,
+          "markitdown_cli_ms": 757.7503,
+          "markitfast_cli_ms": 6.835,
+          "py_files": 3,
+          "markitdown_py_ms": 3.1943,
+          "markitfast_py_ms": 0.2636
+        },
+        "ipynb": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 754.6911,
+          "markitfast_cli_ms": 6.6235,
+          "py_files": 2,
+          "markitdown_py_ms": 2.5966,
+          "markitfast_py_ms": 0.056
+        },
+        "json": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 759.5728,
+          "markitfast_cli_ms": 6.9233,
+          "py_files": 2,
+          "markitdown_py_ms": 3.2682,
+          "markitfast_py_ms": 0.0587
+        },
+        "msg": {
+          "cli_files": 3,
+          "markitdown_cli_ms": 762.1894,
+          "markitfast_cli_ms": 7.0128,
+          "py_files": 3,
+          "markitdown_py_ms": 3.4042,
+          "markitfast_py_ms": 0.0802
+        },
+        "pdf": {
+          "cli_files": 9,
+          "markitdown_cli_ms": 1142.0866,
+          "markitfast_cli_ms": 10.2739,
+          "py_files": 9,
+          "markitdown_py_ms": 70.443,
+          "markitfast_py_ms": 0.7509
+        },
+        "pptx": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 780.6239,
+          "markitfast_cli_ms": 7.4495,
+          "py_files": 2,
+          "markitdown_py_ms": 13.0431,
+          "markitfast_py_ms": 0.3372
+        },
+        "rss": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 799.4127,
+          "markitfast_cli_ms": 8.5891,
+          "py_files": 2,
+          "markitdown_py_ms": 15.0751,
+          "markitfast_py_ms": 0.5136
+        },
+        "text": {
+          "cli_files": 3,
+          "markitdown_cli_ms": 754.5745,
+          "markitfast_cli_ms": 7.0298,
+          "py_files": 3,
+          "markitdown_py_ms": 3.7906,
+          "markitfast_py_ms": 0.0567
+        },
+        "wikipedia": {
+          "cli_files": 0,
+          "markitdown_cli_ms": null,
+          "markitfast_cli_ms": null,
+          "py_files": 2,
+          "markitdown_py_ms": 22.0374,
+          "markitfast_py_ms": 0.8443
+        },
+        "xls": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 764.2183,
+          "markitfast_cli_ms": 6.8687,
+          "py_files": 2,
+          "markitdown_py_ms": 7.4237,
+          "markitfast_py_ms": 0.0857
+        },
+        "xlsx": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 767.2271,
+          "markitfast_cli_ms": 7.258,
+          "py_files": 2,
+          "markitdown_py_ms": 9.3519,
+          "markitfast_py_ms": 0.2019
+        },
+        "xml": {
+          "cli_files": 1,
+          "markitdown_cli_ms": 769.89,
+          "markitfast_cli_ms": 7.236,
+          "py_files": 1,
+          "markitdown_py_ms": 3.191,
+          "markitfast_py_ms": 0.053
+        },
+        "youtube": {
+          "cli_files": 0,
+          "markitdown_cli_ms": null,
+          "markitfast_cli_ms": null,
+          "py_files": 1,
+          "markitdown_py_ms": 3.482,
+          "markitfast_py_ms": 0.087
+        },
+        "zip": {
+          "cli_files": 2,
+          "markitdown_cli_ms": 926.3204,
+          "markitfast_cli_ms": 12.5478,
+          "py_files": 2,
+          "markitdown_py_ms": 77.8695,
+          "markitfast_py_ms": 3.7967
+        }
+      }
+    }
+  ],
+  "description": "Per-format times from benchmarks/bench.py, one entry per machine: for each tool, the geometric mean over a format's files of each file's median time. Written by benchmarks/speed_summary.py."
+}
