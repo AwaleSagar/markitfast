@@ -18,7 +18,7 @@ use std::io::Write as _;
 use std::sync::Arc;
 
 #[cfg(feature = "ocr")]
-use lopdf::{Dictionary, Document, Object};
+use lopdf::{Dictionary, Document, Object, ObjectId};
 
 #[cfg(feature = "ocr")]
 use super::content::{ExtractionBudget, decompress_stream_bounded};
@@ -516,172 +516,131 @@ fn encode_ccitt_tiff(image: &ScannedPageImage) -> Result<Vec<u8>> {
     Ok(tiff)
 }
 
-/// Extract the Image XObjects in a page's `/Resources` chain for opt-in OCR.
-///
-/// Limits are checked before any bytes are copied or decoded: each image must
-/// fit [`MAX_OCR_IMAGE_DIMENSION`], [`MAX_OCR_IMAGE_PIXELS`] and
-/// [`MAX_OCR_IMAGE_BYTES`], and decoded samples must fit the PDF stream budget.
-///
-/// # Errors
-///
-/// Returns [`Error::PdfLimitExceeded`] if an image exceeds a limit.
+/// Exclude small decorations before they count towards the page image limit.
 #[cfg(feature = "ocr")]
-pub(crate) fn extract_page_images(
+pub(super) fn is_ocr_candidate(doc: &Document, dict: &Dictionary) -> bool {
+    dict_u32(doc, dict, b"Width").unwrap_or(0) >= MIN_OCR_IMAGE_DIMENSION
+        && dict_u32(doc, dict, b"Height").unwrap_or(0) >= MIN_OCR_IMAGE_DIMENSION
+}
+
+/// Decode one image selected by the page content interpreter.
+#[cfg(feature = "ocr")]
+pub(super) fn extract_image(
     doc: &Document,
-    resources_chain: &[&Dictionary],
+    id: ObjectId,
     page_number: usize,
     budget: &ExtractionBudget<'_>,
-) -> Result<Vec<ScannedPageImage>> {
-    let mut images = Vec::new();
-    let mut seen_names: Vec<Vec<u8>> = Vec::new();
-
-    for resources in resources_chain {
-        let Some(xobjs) = resources
-            .get(b"XObject")
-            .ok()
-            .and_then(|o| resolve_dict(doc, o))
-        else {
-            continue;
-        };
-
-        for (name, val) in xobjs.iter() {
-            if seen_names.iter().any(|n| n == name) {
-                continue;
-            }
-            let Some(stream) = resolve_stream(doc, val) else {
-                continue;
-            };
-            let dict = &stream.dict;
-            if dict_name(doc, dict, b"Subtype") != Some(b"Image") {
-                continue;
-            }
-            seen_names.push(name.clone());
-            if images.len() >= MAX_OCR_IMAGES_PER_PAGE {
-                return Ok(images);
-            }
-            budget.ctx.check_timeout()?;
-
-            let width = dict_u32(doc, dict, b"Width").unwrap_or(0);
-            let height = dict_u32(doc, dict, b"Height").unwrap_or(0);
-            if width < MIN_OCR_IMAGE_DIMENSION || height < MIN_OCR_IMAGE_DIMENSION {
-                continue;
-            }
-            check_image_dimensions(width, height)?;
-            if stream.content.len() > MAX_OCR_IMAGE_BYTES {
-                return Err(Error::PdfLimitExceeded(format!(
-                    "page {page_number} image stream exceeds the {MAX_OCR_IMAGE_BYTES}-byte OCR limit"
-                )));
-            }
-
-            let image_mask = dict_bool(doc, dict, b"ImageMask");
-            let bits_per_component = if image_mask {
-                1
-            } else {
-                dict_i64(doc, dict, b"BitsPerComponent")
-                    .and_then(|v| u8::try_from(v).ok())
-                    .unwrap_or(8)
-            };
-            let color_components = if image_mask {
-                1
-            } else {
-                dict.get(b"ColorSpace")
-                    .ok()
-                    .map_or(0, |cs| color_space_components(doc, cs))
-            };
-            let inverted = decode_is_inverted(doc, dict);
-            let filters = filter_names(doc, dict);
-
-            let mut image = ScannedPageImage {
-                page_number,
-                width,
-                height,
-                bits_per_component,
-                filter: filters.last().cloned(),
-                bytes: Vec::new(),
-                color_components,
-                inverted,
-                ccitt_k: 0,
-            };
-
-            let codec = matches!(
-                image.filter.as_deref(),
-                Some("DCTDecode" | "DCT" | "JPXDecode" | "CCITTFaxDecode" | "CCF" | "JBIG2Decode")
-            );
-            if codec {
-                // Image codecs are passed through; only a lone codec filter is supported.
-                if filters.len() == 1 {
-                    if matches!(image.filter.as_deref(), Some("CCITTFaxDecode" | "CCF")) {
-                        image.ccitt_k = ccitt_k(doc, dict);
-                    }
-                    image.bytes.clone_from(&stream.content);
-                }
-                images.push(image);
-                continue;
-            }
-
-            image.filter = None;
-            let supported_samples = image.file_format().is_some();
-            let expected = image
-                .row_bytes()
-                .and_then(|row| row.checked_mul(usize::try_from(height).ok()?));
-            match expected {
-                Some(expected) if supported_samples => {
-                    // Each image is decoded under its own cap rather than the shared
-                    // text budget, so long scanned documents do not exhaust it; the
-                    // decoded buffer is dropped after the page.
-                    if expected > budget.max_stream_bytes {
-                        return Err(Error::PdfLimitExceeded(format!(
-                            "page {page_number} image needs {expected} decoded bytes, over the {}-byte limit",
-                            budget.max_stream_bytes
-                        )));
-                    }
-                    let mut image_budget = ExtractionBudget {
-                        pdf_limits: budget.pdf_limits,
-                        max_stream_bytes: expected.saturating_add(row_padding(expected)),
-                        max_xobject_depth: budget.max_xobject_depth,
-                        unpacked_stream_bytes: 0,
-                        total_chars: 0,
-                        ctx: budget.ctx,
-                    };
-                    let mut decoded = decompress_stream_bounded(doc, stream, &mut image_budget)
-                        .unwrap_or_default();
-                    if decoded.len() >= expected {
-                        decoded.truncate(expected);
-                        image.bytes = decoded;
-                    } else {
-                        // Unsupported filter chain or truncated data: report it by name.
-                        image.filter = Some(
-                            filters
-                                .first()
-                                .cloned()
-                                .unwrap_or_else(|| "truncated data".into()),
-                        );
-                    }
-                }
-                _ => {
-                    image.filter = filters.first().cloned();
-                    image.bytes.clone_from(&stream.content);
-                }
-            }
-            images.push(image);
-        }
+) -> Result<ScannedPageImage> {
+    let stream = doc
+        .objects
+        .get(&id)
+        .and_then(|o| o.as_stream().ok())
+        .ok_or_else(|| Error::Conversion(format!("missing OCR image on page {page_number}")))?;
+    let dict = &stream.dict;
+    let width = dict_u32(doc, dict, b"Width").unwrap_or(0);
+    let height = dict_u32(doc, dict, b"Height").unwrap_or(0);
+    check_image_dimensions(width, height)?;
+    if stream.content.len() > MAX_OCR_IMAGE_BYTES {
+        return Err(Error::PdfLimitExceeded(format!(
+            "page {page_number} image stream exceeds the {MAX_OCR_IMAGE_BYTES}-byte OCR limit"
+        )));
     }
 
-    Ok(images)
+    let image_mask = dict_bool(doc, dict, b"ImageMask");
+    let bits_per_component = if image_mask {
+        1
+    } else {
+        dict_i64(doc, dict, b"BitsPerComponent")
+            .and_then(|v| u8::try_from(v).ok())
+            .unwrap_or(8)
+    };
+    let color_components = if image_mask {
+        1
+    } else {
+        dict.get(b"ColorSpace")
+            .ok()
+            .map_or(0, |cs| color_space_components(doc, cs))
+    };
+    let inverted = decode_is_inverted(doc, dict);
+    let filters = filter_names(doc, dict);
+
+    let mut image = ScannedPageImage {
+        page_number,
+        width,
+        height,
+        bits_per_component,
+        filter: filters.last().cloned(),
+        bytes: Vec::new(),
+        color_components,
+        inverted,
+        ccitt_k: 0,
+    };
+
+    let codec = matches!(
+        image.filter.as_deref(),
+        Some("DCTDecode" | "DCT" | "JPXDecode" | "CCITTFaxDecode" | "CCF" | "JBIG2Decode")
+    );
+    if codec {
+        // Image codecs are passed through; only a lone codec filter is supported.
+        if filters.len() == 1 {
+            if matches!(image.filter.as_deref(), Some("CCITTFaxDecode" | "CCF")) {
+                image.ccitt_k = ccitt_k(doc, dict);
+            }
+            image.bytes.clone_from(&stream.content);
+        }
+        return Ok(image);
+    }
+
+    image.filter = None;
+    let supported_samples = image.file_format().is_some();
+    let expected = image
+        .row_bytes()
+        .and_then(|row| row.checked_mul(usize::try_from(height).ok()?));
+    match expected {
+        Some(expected) if supported_samples => {
+            // Each image is decoded under its own cap rather than the shared
+            // text budget, so long scanned documents do not exhaust it; the
+            // decoded buffer is dropped after this image.
+            if expected > budget.max_stream_bytes {
+                return Err(Error::PdfLimitExceeded(format!(
+                    "page {page_number} image needs {expected} decoded bytes, over the {}-byte limit",
+                    budget.max_stream_bytes
+                )));
+            }
+            let mut image_budget = ExtractionBudget {
+                pdf_limits: budget.pdf_limits,
+                max_stream_bytes: expected.saturating_add(row_padding(expected)),
+                max_xobject_depth: budget.max_xobject_depth,
+                unpacked_stream_bytes: 0,
+                total_chars: 0,
+                ctx: budget.ctx,
+            };
+            let mut decoded = decompress_stream_bounded(doc, stream, &mut image_budget)?;
+            if decoded.len() >= expected {
+                decoded.truncate(expected);
+                image.bytes = decoded;
+            } else {
+                // Unsupported filter chain or truncated data: report it by name.
+                image.filter = Some(
+                    filters
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| "truncated data".into()),
+                );
+            }
+        }
+        _ => {
+            image.filter = filters.first().cloned();
+            image.bytes.clone_from(&stream.content);
+        }
+    }
+    Ok(image)
 }
 
 /// Slack allowed past the declared sample size: some writers pad the last row.
 #[cfg(feature = "ocr")]
 fn row_padding(expected: usize) -> usize {
     (expected / 64).clamp(64, 64 * 1024)
-}
-
-#[cfg(feature = "ocr")]
-fn dict_name<'a>(doc: &'a Document, dict: &'a Dictionary, key: &[u8]) -> Option<&'a [u8]> {
-    dict.get(key)
-        .ok()
-        .and_then(|o| resolve_obj(doc, o))
-        .and_then(|o| o.as_name().ok())
 }
 
 #[cfg(feature = "ocr")]

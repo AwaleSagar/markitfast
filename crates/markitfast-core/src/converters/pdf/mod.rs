@@ -232,7 +232,7 @@ impl PdfConverter {
                     Some(ref backend) => {
                         let page = run_page_ocr(
                             &doc,
-                            &resources_chain,
+                            &elements.ocr_images,
                             page_num,
                             backend.as_ref(),
                             options.language.as_deref(),
@@ -580,19 +580,18 @@ fn read_page_content_bounded(
 #[cfg(feature = "ocr")]
 fn run_page_ocr(
     doc: &Document,
-    resources_chain: &[&Dictionary],
+    image_ids: &[ObjectId],
     page_number: usize,
     backend: &dyn PdfOcrBackend,
     language: Option<&str>,
     budget: &mut ExtractionBudget<'_>,
     ocr_images: &mut usize,
 ) -> Result<PageOcr> {
-    let images = ocr::extract_page_images(doc, resources_chain, page_number, budget)?;
     let mut parts = Vec::new();
     let mut unsupported = Vec::new();
     let mut page_chars = 0usize;
 
-    for img in &images {
+    for id in image_ids {
         budget.ctx.check_timeout()?;
         *ocr_images = ocr_images.saturating_add(1);
         if *ocr_images > MAX_OCR_IMAGES_PER_DOCUMENT {
@@ -600,13 +599,16 @@ fn run_page_ocr(
                 "ocr image count exceeds {MAX_OCR_IMAGES_PER_DOCUMENT}-image limit"
             )));
         }
+        // Decode one image at a time so a page cannot retain dozens of large buffers.
+        let img = ocr::extract_image(doc, *id, page_number, budget)?;
         if img.file_format().is_none()
             && let Some(filter) = img.filter.as_deref()
             && !unsupported.iter().any(|f: &String| f == filter)
         {
             unsupported.push(filter.to_string());
         }
-        let text = backend.recognize_bounded(img, language, budget.ctx.tracker())?;
+        let text = backend.recognize_bounded(&img, language, budget.ctx.tracker())?;
+        budget.ctx.check_timeout()?;
         let trimmed = text.trim();
         if trimmed.is_empty() {
             continue;

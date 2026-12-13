@@ -147,6 +147,9 @@ pub(crate) struct PageElements {
     pub(crate) v_lines: Vec<RulingLine>,
     /// Number of raster image XObjects and inline images drawn on this page.
     pub(crate) image_count: usize,
+    /// Distinct image streams actually drawn, in paint order, including inside forms.
+    #[cfg(feature = "ocr")]
+    pub(crate) ocr_images: Vec<ObjectId>,
     /// Estimated fraction of page area covered by rendered images (`0.0..=1.0`).
     pub(crate) image_coverage: f64,
     /// Total non-whitespace characters extracted on this page.
@@ -319,6 +322,8 @@ pub(crate) fn extract_page_elements(
         h_lines: Vec::new(),
         v_lines: Vec::new(),
         image_count: 0,
+        #[cfg(feature = "ocr")]
+        ocr_images: Vec::new(),
         image_area_sum: 0.0,
         non_whitespace_chars: 0,
         page_chars: 0,
@@ -337,6 +342,8 @@ pub(crate) fn extract_page_elements(
         h_lines: state.h_lines,
         v_lines: state.v_lines,
         image_count: state.image_count,
+        #[cfg(feature = "ocr")]
+        ocr_images: state.ocr_images,
         image_coverage,
         non_whitespace_chars: state.non_whitespace_chars,
     })
@@ -359,6 +366,8 @@ struct InterpreterState<'doc, 'b, 'ctx> {
     h_lines: Vec<RulingLine>,
     v_lines: Vec<RulingLine>,
     image_count: usize,
+    #[cfg(feature = "ocr")]
+    ocr_images: Vec<ObjectId>,
     image_area_sum: f64,
     non_whitespace_chars: usize,
     page_chars: usize,
@@ -966,6 +975,16 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
             .unwrap_or(b"");
 
         if subtype == b"Image" {
+            // A resource dictionary may be shared across pages. Only a Do
+            // operation selects an image for this page, even inside a Form.
+            #[cfg(feature = "ocr")]
+            if let Some(id) = obj_id
+                && self.ocr_images.len() < super::ocr::MAX_OCR_IMAGES_PER_PAGE
+                && !self.ocr_images.contains(&id)
+                && super::ocr::is_ocr_candidate(self.doc, &stream.dict)
+            {
+                self.ocr_images.push(id);
+            }
             self.record_image_bbox();
             return Ok(());
         }

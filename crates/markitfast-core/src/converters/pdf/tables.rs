@@ -969,6 +969,8 @@ mod tests {
             h_lines,
             v_lines,
             image_count: 0,
+            #[cfg(feature = "ocr")]
+            ocr_images: Vec::new(),
             image_coverage: 0.0,
             non_whitespace_chars: 15,
         };
