@@ -42,7 +42,9 @@ def test_opt_in_warning_uses_warnings_module_and_result_attribute():
 
 
 def test_per_call_keyword_overrides_constructor():
-    result, caught = convert_recording(MarkItDown(), str(SCANNED), warn_on_scanned_pages=True)
+    # pdf_backend="rust" keeps per-call opt-in valid when pdfminer is installed.
+    md = MarkItDown(pdf_backend="rust")
+    result, caught = convert_recording(md, str(SCANNED), warn_on_scanned_pages=True)
     assert result.warnings == [MESSAGE] and len(caught) == 1
     md = MarkItDown(warn_on_scanned_pages=True)
     result, caught = convert_recording(md, str(SCANNED), warn_on_scanned_pages=False)
@@ -157,3 +159,20 @@ def test_python_cli_ocr_keeps_the_filename():
     result = run_cli("--ocr", str(SCANNED))
     assert result.returncode == 0, result.stderr
     assert result.stdout == "SCANNED PAGE NO TEXT LAYER\n"
+
+
+def test_scanned_page_options_select_the_rust_pdf_backend(monkeypatch):
+    """With the Python PDF libraries installed, opting in must not be silently ignored."""
+    import markitfast._markitdown as module
+
+    monkeypatch.setattr(module, "available", lambda *names: True)
+    assert MarkItDown()._native_pdf is False
+    for kwargs in ({"warn_on_scanned_pages": True}, {"ocr": "tesseract"}):
+        assert MarkItDown(**kwargs)._native_pdf is True
+        with pytest.raises(ValueError, match="pdf_backend"):
+            MarkItDown(pdf_backend="python", **kwargs)
+        with pytest.raises(ValueError, match="Rust PDF backend"):
+            MarkItDown().convert(str(SCANNED), **kwargs)
+    result, caught = convert_recording(MarkItDown(warn_on_scanned_pages=True), str(SCANNED))
+    assert result.warnings == [MESSAGE]
+    assert len(caught) == 1

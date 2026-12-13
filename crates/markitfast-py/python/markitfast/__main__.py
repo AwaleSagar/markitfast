@@ -240,11 +240,16 @@ def main():
             "--ocr=llm is not available in the Python package; use the markitfast "
             "binary built with the ocr and llm features."
         )
-    scan_kwargs: Dict[str, Any] = {
-        "ocr": args.ocr,
-        "ocr_language": args.ocr_language,
-        "warn_on_scanned_pages": args.warn_scanned_pages or args.fail_on_scanned_pages,
-    }
+    # Only pass options the user set, so MarkItDown(...) is called exactly as
+    # markitdown's CLI calls it when none of these flags are given.
+    warn_scanned = args.warn_scanned_pages or args.fail_on_scanned_pages
+    scan_kwargs: Dict[str, Any] = {}
+    if args.ocr is not None:
+        scan_kwargs["ocr"] = args.ocr
+    if args.ocr_language is not None:
+        scan_kwargs["ocr_language"] = args.ocr_language
+    if warn_scanned:
+        scan_kwargs["warn_on_scanned_pages"] = True
     # Warnings are printed below in the CLI's own format.
     warnings.simplefilter("ignore", ScannedPageWarning)
 
@@ -384,9 +389,10 @@ def main():
             args.filename, stream_info=stream_info, keep_data_uris=args.keep_data_uris
         )
 
-    for message in getattr(result, "warnings", None) or []:
+    scan_warnings = list(getattr(result, "warnings", None) or []) if warn_scanned else []
+    for message in scan_warnings:
         print(f"markitfast: warning: {message}", file=sys.stderr)
-    if args.fail_on_scanned_pages and result.warnings:
+    if args.fail_on_scanned_pages and scan_warnings:
         print(
             "markitfast: error: scanned pages without a text layer (--fail-on-scanned-pages)",
             file=sys.stderr,

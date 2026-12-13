@@ -197,6 +197,11 @@ stays the same; the warning goes to a side channel.
 | MCP | `markitfast-mcp --warn-scanned-pages` | An extra `Warning: ...` text block after the Markdown |
 | Rust | `ConversionOptions::with_warn_on_scanned_pages(true)` | `DocumentConverterResult::warnings` (`WarningKind::ScannedPage`, page number, message) |
 
+In Python, passing `warn_on_scanned_pages=True` or `ocr=...` to `MarkItDown(...)`
+selects the Rust PDF backend even when the optional Python PDF libraries are
+installed. Passing them per call instead raises `ValueError` while the Python PDF
+backend is active; construct with `pdf_backend="rust"` to use them per call.
+
 In Python, make the warning an error with
 `warnings.simplefilter("error", markitfast.ScannedPageWarning)`. Warnings from
 PDFs inside a ZIP name the member. A page counts as scanned when it draws an

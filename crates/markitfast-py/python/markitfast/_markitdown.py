@@ -319,10 +319,12 @@ class MarkItDown:
             backend = kwargs.get("pdf_backend", "auto")
             if backend not in ("auto", "rust", "python"):
                 raise ValueError("pdf_backend must be auto, rust or python")
-            if self._ocr is not None:
-                # OCR runs in the Rust PDF converter.
+            if self._ocr is not None or self._warn_on_scanned_pages:
+                # OCR and scanned-page warnings run in the Rust PDF converter.
                 if backend == "python":
-                    raise ValueError("ocr requires pdf_backend='rust' or 'auto'")
+                    raise ValueError(
+                        "ocr and warn_on_scanned_pages require pdf_backend='rust' or 'auto'"
+                    )
                 backend = "rust"
             self._native_pdf = backend == "rust" or not available("pdfplumber", "pdfminer")
             if backend == "python" and self._native_pdf:
@@ -761,11 +763,20 @@ class MarkItDown:
 
     def _scanned_page_options(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
         """OCR and scanned-page settings: per-call keywords override the constructor."""
+        ocr = _check_ocr(kwargs.get("ocr", self._ocr))
+        if not getattr(self, "_native_pdf", True) and (
+            kwargs.get("ocr") is not None or kwargs.get("warn_on_scanned_pages")
+        ):
+            # The Python PDF backend cannot honour them; fail rather than ignore.
+            raise ValueError(
+                "ocr and warn_on_scanned_pages need the Rust PDF backend: pass them to "
+                "MarkItDown(...) or use pdf_backend='rust'"
+            )
         return {
             "warn_on_scanned_pages": kwargs.get(
                 "warn_on_scanned_pages", self._warn_on_scanned_pages
             ),
-            "ocr": _check_ocr(kwargs.get("ocr", self._ocr)),
+            "ocr": ocr,
             "ocr_language": kwargs.get("ocr_language", self._ocr_language),
         }
 
