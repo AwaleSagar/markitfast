@@ -113,8 +113,9 @@ print(result.markdown)
 | Audio | Metadata for WAV, MP3, M4A, MP4, FLAC, OGG and AAC. Optional transcription. |
 | Web and cloud services | Offline Bing and YouTube HTML extraction. Optional Azure Document Intelligence and Content Understanding clients. |
 
-**Scanned PDFs need OCR.** A PDF that contains only images can produce empty
-Markdown. The Rust `ocr` feature provides a hook for an OCR backend. See the
+**Scanned PDFs need OCR.** A PDF that contains only images produces empty
+Markdown by default, as in MarkItDown. Opt in to a warning for such pages or to
+Tesseract OCR; see [scanned PDFs and OCR](docs/USAGE.md#scanned-pdfs-and-ocr). See the
 [migration guide](docs/MIGRATION.md#choose-the-right-entry-point) for PDF
 backend selection and optional dependencies.
 
