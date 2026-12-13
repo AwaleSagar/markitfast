@@ -37,7 +37,8 @@
 > [!NOTE]
 > markitfast is in active development. All core converters work, including
 > pure-Rust PDF layout and table extraction, and full MarkItDown compatibility is
-> in progress. There are no releases yet, so build from source to try it.
+> in progress. The first release, [v0.0.1](https://github.com/AwaleSagar/markitfast/releases/tag/v0.0.1),
+> is a source-only pre-release with no prebuilt binaries or wheels, so build from source to try it.
 
 ## Benchmarks
 
