@@ -74,9 +74,9 @@ For compatibility and quality status, see the [completion plan](COMPLETION_PLAN.
 4. **The `pytest` alert.** The upstream integrity check rejects changes under
    `tests/upstream/`, so either update the pin as a deliberate policy change or dismiss
    the alert as test-only (Security → Dependabot).
-5. **The failing "Upstream MarkItDown" check.** It enforces all 1,366 upstream cases and
-   is red on every push. Decide whether visitors should see it as is, or relabel it and
-   explain it in the README's status note.
+5. **Upstream compatibility.** The [offline regression check](../tests/upstream/README.md#offline-regression-check)
+   reports platform and service skips separately. Require evidence of all 1,366
+   passes before claiming full compatibility.
 
 ## 7. Release day
 

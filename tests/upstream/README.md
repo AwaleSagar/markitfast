@@ -28,7 +28,7 @@ and exposes its `markitfast` package as `markitdown` in a temporary directory
 for library and CLI imports. No missing API is filled in. The installed
 Microsoft package is rejected. Direct pytest runs cannot certify a result.
 
-## Interpret the result
+## Strict compatibility verdict
 
 - [cases.txt](cases.txt) contains the sorted, complete 1,366 pytest node IDs
   collected from 487 test functions with pytest 8.4.2 on CPython 3.12.
@@ -42,10 +42,26 @@ Microsoft package is rejected. Direct pytest runs cannot certify a result.
   remain incomplete even after the API is ported. The strict check intentionally
   stays red in that situation. A future cross-platform report would need proof
   of an actual pass for every case and must retain all failures.
-- The [workflow](../../.github/workflows/upstream.yml) reports integrity
-  independently of compatibility. Once established, the integrity job checks
-  the policy files against the base revision and compares the imported source
-  to Microsoft's pinned commit. Keep new project tests outside this directory.
+
+## Offline regression check
+
+The [workflow](../../.github/workflows/upstream.yml) also builds a fresh wheel
+and collects all 1,366 cases. To reproduce its Linux verdict in the same
+environment, install ExifTool, FFmpeg and FLAC, then run
+`env -u OPENAI_API_KEY GITHUB_ACTIONS=true python -I tests/upstream/check.py --ci`.
+
+Upstream disables 45 network and speech cases on Actions. Another 14 require
+Windows and one requires an OpenAI key. CI accepts a skip only for these
+specific pinned IDs, only during setup and only with a successful teardown.
+Every other case must pass, including the ExifTool test. The job summary
+reports actual passes and skips separately. A green job still leaves the
+strict 1,366-pass compatibility target open.
+
+The integrity job compares the imported source to Microsoft's pinned commit.
+The [policy lock](../../.github/upstream-policy.lock) records the Git objects
+for this directory and the workflow. CI compares the lock to the base revision
+and checks it against `git ls-tree HEAD -- .github/workflows/upstream.yml tests/upstream`.
+Keep new project tests outside this directory.
 
 ## Trust boundary
 

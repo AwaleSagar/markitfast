@@ -24,9 +24,15 @@ jobs:
         run: |
           set -eu
           git cat-file -e "$BASE^{commit}"
-          if git cat-file -e "$BASE:tests/upstream/check.py" 2>/dev/null; then
-            git diff --exit-code "$BASE" HEAD -- tests/upstream .github/workflows/upstream.yml
+          # The lock covers the entire harness, suite and workflow, including
+          # file additions and deletions. Protect the lock against the base.
+          lock=.github/upstream-policy.lock
+          if git cat-file -e "$BASE:$lock" 2>/dev/null; then
+            git diff --exit-code "$BASE" HEAD -- "$lock"
           fi
+          git ls-tree HEAD -- .github/workflows/upstream.yml tests/upstream | diff -u "$lock" -
+          git diff --exit-code "$BASE" HEAD -- tests/upstream/markitdown \
+            tests/upstream/{SHA256SUMS,cases.txt,requirements.txt,run_pytest.py,conftest.py}
       - uses: actions/checkout@v4
         with:
           repository: microsoft/markitdown
@@ -43,7 +49,7 @@ jobs:
           python -IB tests/upstream/test_guard.py
 
   compatibility:
-    name: MarkItDown v0.1.10 full suite
+    name: MarkItDown v0.1.10 offline regressions (Linux)
     needs: integrity
     if: always()
     runs-on: ubuntu-latest
@@ -66,9 +72,13 @@ jobs:
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install local media test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libimage-exiftool-perl ffmpeg flac
       - name: Build candidate and run every pinned case
         run: |
           python -m venv "$RUNNER_TEMP/candidate"
           source "$RUNNER_TEMP/candidate/bin/activate"
           python -m pip install -r tests/upstream/requirements.txt
-          python -I tests/upstream/check.py
+          python -I tests/upstream/check.py --ci

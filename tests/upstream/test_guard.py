@@ -62,14 +62,46 @@ class IntegrityTests(unittest.TestCase):
 
 
 class VerdictTests(unittest.TestCase):
-    def verdict(self, events=check.PHASES, collected=("case",), issues=(), status=0):
+    def verdict(
+        self, events=check.PHASES, collected=("case",), issues=(), status=0, **policy
+    ):
         report = {
             "collected": collected,
             "issues": issues,
             "events": [("case", phase, result) for phase, result in events],
         }
         with contextlib.redirect_stdout(io.StringIO()):
-            return check.evaluate(["case"], report, status)
+            return check.evaluate(["case"], report, status, **policy)
+
+    def test_ci_exceptions_match_only_pinned_environmental_cases(self):
+        skips = check.ci_skips(check.inventory())
+        self.assertEqual(len(skips), 60)
+        self.assertIn("tests/test_cli_vectors.py::test_convert_url[test_vector0]", skips)
+        self.assertNotIn("tests/test_image.py::test_markitdown_exiftool", skips)
+        self.assertNotIn("tests/test_module_misc.py::test_speech_transcription_uses_https", skips)
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            check.ci_skips(["tests/test_module_misc.py::test_markitdown_llm"])
+
+    def test_ci_skips_are_neither_passes_nor_a_count_allowance(self):
+        skip = [("setup", "skipped"), ("teardown", "passed")]
+        self.assertFalse(self.verdict(skip))
+        self.assertFalse(self.verdict(skip, allowed_skips={"other"}))
+        self.assertTrue(self.verdict(skip, allowed_skips={"case"}))
+        for events in (
+            skip[:1],
+            skip * 2,
+            [("setup", "skipped"), ("teardown", "failed")],
+            [("setup", "passed"), ("call", "skipped"), ("teardown", "passed")],
+            [("setup", "xfail/xpass"), ("teardown", "passed")],
+        ):
+            with self.subTest(events=events):
+                self.assertFalse(self.verdict(events, allowed_skips={"case"}))
+        for overrides in (
+            {"status": 1}, {"issues": ["deselected"]}, {"collected": []},
+            {"collected": ["case", "case"]}, {"collected": ["case", "extra"]},
+        ):
+            with self.subTest(overrides=overrides):
+                self.assertFalse(self.verdict(skip, allowed_skips={"case"}, **overrides))
 
     def test_only_complete_run_passes(self):
         self.assertTrue(self.verdict())

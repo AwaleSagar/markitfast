@@ -1,4 +1,4 @@
-"""Verify the pinned suite and require every case to pass against a fresh wheel."""
+"""Verify the pinned suite against a fresh wheel, with a separate offline CI verdict."""
 
 import hashlib
 import importlib.util
@@ -20,6 +20,27 @@ INVENTORY = "94faadd7104702a3119d2a1d85f1e002ea22f166ea280736994f4400912d8cf9"
 RECORDER = "004dfb0a05425e713e33539c4686d092bb28f28dc776919f46332cf6c17a352d"
 REQUIREMENTS = "9bd69a2d6b088a3edae5f8c6358e94db28d8d4e33f713fcb118ab0028a9e34f6"
 PHASES = [("setup", "passed"), ("call", "passed"), ("teardown", "passed")]
+SKIPPED_SETUP = [("setup", "skipped"), ("teardown", "passed")]
+
+# These are the upstream skipif decorators active on credential-free POSIX
+# Actions runners. Match functions exactly, including all their pinned parameters.
+CI_SKIP_FUNCTIONS = {
+    "tests/test_cli_vectors.py::test_convert_url": 20,
+    "tests/test_module_vectors.py::test_convert_http_uri": 23,
+    "tests/test_pdf.py::test_markitdown_remote": 1,
+    "tests/test_module_misc.py::test_speech_transcription": 1,
+    "tests/test_module_misc.py::test_markitdown_llm": 1,
+    "tests/test_module_misc.py::test_windows_local_drive_uri": 10,
+    "tests/test_module_misc.py::test_exiftool_found_in_windows_directory_of_any_case": 4,
+}
+
+
+def ci_skips(expected):
+    functions = {node: node.partition("[")[0] for node in expected}
+    skips = {node for node, name in functions.items() if name in CI_SKIP_FUNCTIONS}
+    if Counter(functions[node] for node in skips) != CI_SKIP_FUNCTIONS:
+        raise ValueError("offline CI skip policy does not match the pinned inventory")
+    return skips
 
 
 def checked_bytes(path, digest):
@@ -118,13 +139,14 @@ def build_candidate(work):
     shutil.copytree(package, work / "markitdown")
 
 
-def evaluate(expected, report, status):
+def evaluate(expected, report, status, *, allowed_skips=frozenset(), summary_path=None):
     """Count only full, unique setup/call/teardown sequences as passes."""
     collected = Counter(report["collected"])
     phases = defaultdict(list)
     for node, phase, outcome in report["events"]:
         phases[node].append((phase, outcome))
     passed = sum(collected[n] == 1 and phases[n] == PHASES for n in expected)
+    skipped = {n for n in expected if collected[n] == 1 and phases[n] == SKIPPED_SETUP}
     missing = Counter(expected) - collected
     extra = collected - Counter(expected)
     unexpected = phases.keys() - set(expected)
@@ -135,6 +157,19 @@ def evaluate(expected, report, status):
     )
     for reason in report["issues"]:
         print(reason)
+    if skipped - allowed_skips:
+        print("Unexpected skips:", sorted(skipped - allowed_skips))
+    if allowed_skips:
+        summary = (
+            f"Offline CI: {passed}/{len(expected)} passed, "
+            f"{len(skipped & allowed_skips)} expected skips, "
+            f"{len(skipped - allowed_skips)} unexpected skips. "
+            "Full compatibility requires all cases to pass."
+        )
+        print(summary)
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as output:
+                print(summary, file=output)
     if missing or extra or unexpected:
         print(
             "Examples of inventory differences:",
@@ -144,7 +179,7 @@ def evaluate(expected, report, status):
         )
     return (
         status == 0
-        and passed == len(expected)
+        and passed + len(skipped & allowed_skips) == len(expected)
         and not extra
         and not unexpected
         and not report["issues"]
@@ -152,7 +187,8 @@ def evaluate(expected, report, status):
 
 
 def main():
-    if sys.argv[1:] or not sys.flags.isolated or not __debug__:
+    offline_ci = sys.argv[1:] == ["--ci"]
+    if (sys.argv[1:] and not offline_ci) or not sys.flags.isolated or not __debug__:
         raise ValueError(
             "run python -I tests/upstream/check.py without filters or optimization"
         )
@@ -160,6 +196,13 @@ def main():
         if os.environ.get(key):
             raise ValueError(f"unset {key} for the upstream check")
     expected = inventory()
+    if offline_ci and (
+        os.name != "posix"
+        or not os.environ.get("GITHUB_ACTIONS")
+        or os.environ.get("OPENAI_API_KEY")
+    ):
+        raise ValueError("--ci requires a POSIX Actions environment without an API key")
+    allowed_skips = ci_skips(expected) if offline_ci else set()
     with tempfile.TemporaryDirectory(prefix="markitfast-upstream-") as directory:
         work = Path(directory)
         suite = work / "suite"
@@ -191,7 +234,15 @@ def main():
         if inventory() != expected:
             raise ValueError("case inventory changed during the run")
         report = json.loads((work / "report.json").read_text(encoding="utf-8"))
-        if not evaluate(expected, report, result.returncode):
+        if not evaluate(
+            expected,
+            report,
+            result.returncode,
+            allowed_skips=allowed_skips,
+            summary_path=os.environ.get("GITHUB_STEP_SUMMARY"),
+        ):
+            if offline_ci:
+                raise ValueError("upstream offline CI regression check failed")
             raise ValueError("upstream compatibility is incomplete")
 
 
