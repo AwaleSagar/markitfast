@@ -84,11 +84,6 @@ print(result.markdown)
 
 [CLI options](docs/USAGE.md#command-line) · [Python migration guide](docs/MIGRATION.md) · [Rust library examples](docs/USAGE.md#rust)
 
-> ☕ **Don’t buy me a coffee.** One more espresso and I’ll start benchmarking this README.
->
-> [⭐ Star markitfast on GitHub](https://github.com/AwaleSagar/markitfast) instead.
-> It’s a small way to help the project grow and reach more developers.
-
 ## Supported formats
 
 | Input | What you get |
@@ -215,3 +210,10 @@ Python package are adapted from MarkItDown v0.1.10. The original test suite
 is included unchanged. Both retain Microsoft’s copyright notice.
 See the [third-party notices](THIRD_PARTY_NOTICES.md) for attribution.
 markitfast has no affiliation with or endorsement from Microsoft.
+
+---
+
+> ☕ **Don’t buy me a coffee.** One more espresso and I’ll start benchmarking this README.
+>
+> [⭐ Star markitfast on GitHub](https://github.com/AwaleSagar/markitfast) instead.
+> It’s a small way to help the project grow and reach more developers.
