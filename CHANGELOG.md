@@ -11,6 +11,16 @@ breaking changes.
 
 - MCP section in the README, a security policy, a code of conduct, issue templates,
   Dependabot updates, citation metadata and a social preview image.
+- Release build workflow for wheels (Linux, macOS, Windows), an sdist and CLI archives,
+  without publishing.
+- `THIRD_PARTY_LICENSES.txt` with the notices of every crate in the binaries, shipped
+  in wheels and CLI archives.
+- Public [release checklist](docs/RELEASE_CHECKLIST.md).
+
+### Changed
+
+- Complete crates.io and PyPI metadata, with a PyPI README that uses absolute links.
+- CI tests the Python package on Python 3.10, 3.12 and 3.13, with read-only permissions.
 
 ## [0.0.1] - 2026-12-13
 
