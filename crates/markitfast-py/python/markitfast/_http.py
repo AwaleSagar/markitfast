@@ -11,6 +11,9 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, Iterator
 
+_CONNECT_TIMEOUT = 10
+_READ_TIMEOUT = 60
+
 
 class HTTPError(OSError):
     """Raised for an HTTP error status."""
@@ -48,7 +51,10 @@ class Session:
     def get(self, url: str, stream: bool = True) -> _Response:
         request = urllib.request.Request(url, headers=self.headers)
         try:
-            handle = urllib.request.urlopen(request)  # noqa: S310 - http(s) only, checked by caller
+            # urllib uses one socket timeout for both connecting and reading.
+            handle = urllib.request.urlopen(  # noqa: S310 - http(s) only, checked by caller
+                request, timeout=_READ_TIMEOUT
+            )
         except urllib.error.HTTPError as error:
             handle = error  # an HTTPError is itself a response; raise_for_status reports it
         return _Response(handle, url)
@@ -60,7 +66,13 @@ def new_session() -> Any:
         import requests
     except ImportError:
         return Session()
-    return requests.Session()
+
+    class TimedSession(requests.Session):
+        def get(self, url: str, **kwargs: Any) -> Any:
+            kwargs.setdefault("timeout", (_CONNECT_TIMEOUT, _READ_TIMEOUT))
+            return super().get(url, **kwargs)
+
+    return TimedSession()
 
 
 def is_response(source: Any) -> bool:
