@@ -96,7 +96,7 @@ dependencies = [
  "encoding_rs",
  "fast-float2",
  "log",
- "quick-xml 0.42.0",
+ "quick-xml",
  "serde",
  "zip",
 ]
@@ -817,7 +817,7 @@ dependencies = [
  "lofty",
  "lopdf",
  "percent-encoding",
- "quick-xml 0.41.0",
+ "quick-xml",
  "rustls",
  "scraper",
  "serde",
@@ -1125,15 +1125,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "quick-xml"
-version = "0.41.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1"
-dependencies = [
- "memchr",
 ]
 
 [[package]]
