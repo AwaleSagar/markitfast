@@ -6,9 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 readme = "../../README.md"
 repository.workspace = true
-description.workspace = true
-keywords.workspace = true
-categories.workspace = true
+homepage.workspace = true
+documentation = "https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md"
+description = "Convert PDF, Word, Excel, PowerPoint, HTML and more to Markdown for LLMs: a fast Rust drop-in for MarkItDown"
+keywords = ["markdown", "pdf", "converter", "llm", "cli"]
+categories = ["command-line-utilities", "text-processing"]
 
 [[bin]]
 name = "markitfast"

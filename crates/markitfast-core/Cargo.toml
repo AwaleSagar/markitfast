@@ -6,9 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 readme = "../../README.md"
 repository.workspace = true
-description.workspace = true
-keywords.workspace = true
-categories.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/markitfast-core"
+description = "Library that converts PDF, Word, Excel, PowerPoint, HTML and more to Markdown for LLMs; the engine behind markitfast"
+keywords = ["markdown", "pdf", "docx", "document", "llm"]
+categories = ["text-processing", "parser-implementations"]
 
 [dependencies]
 thiserror.workspace = true

@@ -5,18 +5,34 @@ build-backend = "maturin"
 [project]
 name = "markitfast"
 description = "Fast Rust drop-in replacement for MarkItDown: convert documents to Markdown for LLMs"
-readme = "../../README.md"
+readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE.txt", "MICROSOFT-LICENSE.txt"]
+license-files = ["LICENSE.txt", "MICROSOFT-LICENSE.txt", "THIRD_PARTY_LICENSES.txt"]
 requires-python = ">=3.10"
 dynamic = ["version"]
+authors = [{ name = "Sagar Awale" }]
+keywords = ["markitdown", "markdown", "pdf", "docx", "xlsx", "pptx", "llm", "rag", "mcp", "document-conversion"]
 classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Rust",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: Implementation :: CPython",
     "Topic :: Text Processing :: Markup :: Markdown",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
 [project.urls]
+Homepage = "https://github.com/AwaleSagar/markitfast"
+Documentation = "https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md"
+Changelog = "https://github.com/AwaleSagar/markitfast/blob/main/CHANGELOG.md"
+Issues = "https://github.com/AwaleSagar/markitfast/issues"
 Repository = "https://github.com/AwaleSagar/markitfast"
 
 [tool.maturin]
