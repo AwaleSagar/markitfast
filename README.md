@@ -33,6 +33,22 @@ converters are integrated, including pure-Rust PDF layout and table extraction.
 [Full compatibility](docs/COMPLETION_PLAN.md) is still in progress.
 See the [migration guide](docs/MIGRATION.md) for Python, plugins and MCP.
 
+## Why markitfast
+
+- **Fast.** 74–111× faster per file than MarkItDown from the command line, and
+  21–94× faster through the Python API, using 43 MiB of memory instead of
+  385 MiB ([benchmarks](#benchmarks)).
+- **Drop-in for Python.** Change one import: `from markitfast import MarkItDown`.
+- **One self-contained binary.** Pure Rust by default: no Python, C libraries,
+  or subprocesses to install.
+- **Built for untrusted files.** The core caps input size, archive expansion,
+  and nesting depth by default ([input limits](docs/USAGE.md#input-limits)).
+
+> [!NOTE]
+> markitfast is in active development. All core converters work, including
+> pure-Rust PDF layout and table extraction, and full MarkItDown compatibility is
+> in progress. There are no releases yet, so build from source to try it.
+
 ## Quick start
 
 Install stable Rust with [rustup](https://rustup.rs/) (minimum Rust 1.89).
