@@ -34,10 +34,7 @@ def transcribe_audio(
     # Check for installed dependencies
     if _dependency_exc_info is not None:
         raise MissingDependencyException(
-            "Speech transcription requires installing MarkItDown with the "
-            "[audio-transcription] optional dependencies. E.g., "
-            "`pip install 'markitdown[audio-transcription]'` or "
-            "`pip install 'markitdown[all]'`"
+            "For speech transcription run pip install 'markitfast[audio-transcription]'."
         ) from _dependency_exc_info[
             1
         ].with_traceback(  # type: ignore[union-attr]

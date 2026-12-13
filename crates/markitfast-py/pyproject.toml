@@ -25,7 +25,12 @@ module-name = "markitfast._markitfast"
 features = ["pyo3/extension-module"]
 
 [project.optional-dependencies]
+audio-transcription = ["SpeechRecognition>=3.14", "pydub"]
 office = ["mammoth", "python-pptx", "pandas", "openpyxl", "beautifulsoup4", "markdownify>=1.2"]
 pdf = ["pdfplumber>=0.11", "pdfminer.six"]
 outlook = ["olefile", "charset-normalizer"]
 web = ["beautifulsoup4", "defusedxml", "markdownify>=1.2", "youtube-transcript-api>=1"]
+mcp = ["mcp>=2.1.1,<3", "requests>=2.32", "uvicorn", "starlette", "anyio"]
+
+[project.scripts]
+markitfast-mcp = "markitfast.mcp:main"
