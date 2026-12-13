@@ -406,8 +406,8 @@
       "kind": "normal",
       "status": "ok",
       "title": null,
-      "markdown_chars": 543,
-      "markdown_sha256": "cf582c8169cbab4a04d1d0ced25ea5681e24f19b277f4f2a120444939553d425",
+      "markdown_chars": 436,
+      "markdown_sha256": "79a26aa2d450a7ccba0f29e5bcad6371b77f7a1509a1b682a383b65b95096af0",
       "error_type": null,
       "golden_file": "benchmarks/golden/fixtures/zip/sample.zip.md"
     },
@@ -436,8 +436,8 @@
       "kind": "empty",
       "status": "ok",
       "title": null,
-      "markdown_chars": 164,
-      "markdown_sha256": "e99f2b14a52ab105fe1f8329b6063d39b10f838e0c8c46402c9d0de15b415d6c",
+      "markdown_chars": 57,
+      "markdown_sha256": "4f20b518b365a78bb1a65204d1d18b291fc7702c66526f2fff02d2d870dfa989",
       "error_type": null,
       "golden_file": "benchmarks/golden/fixtures/zip/empty.zip.md"
     },
