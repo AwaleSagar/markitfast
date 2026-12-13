@@ -143,7 +143,8 @@ class ComparisonTests(unittest.TestCase):
             for job in self.jobs:
                 dest = bench.golden_path_for_fixture(job["path"])
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_text(self.goldens[job["id"]], encoding="utf-8")
+                dest.write_bytes(self.goldens[job["id"]].encode("utf-8"))
+            self.assertEqual(bench.load_goldens(self.jobs, self.refs), self.goldens)
             dest.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "golden Markdown"):
                 bench.load_goldens(self.jobs, self.refs)

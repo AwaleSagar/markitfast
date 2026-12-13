@@ -1,7 +1,7 @@
 # Benchmarking markitfast
 
-Run these commands from the repository root on Linux or macOS. The runner
-uses Python 3 and the Unix `resource` module. The repository includes
+Run the Python 3 benchmark runner from the repository root on Linux, macOS,
+or [Windows](#windows). The repository includes
 [MarkItDown v0.1.10 outputs](golden/fixtures) and a [timing baseline](baseline_markitdown.json).
 You can compare against both without installing MarkItDown.
 
@@ -74,11 +74,53 @@ running the comparison if you want both Markdown reports.
 # 3. Capture the local reference timings
 /tmp/markitfast-ref-venv/bin/python benchmarks/bench.py --capture-baseline
 
-# 4. Build markitfast in release mode and compare against pinned MarkItDown
+# 4. After the Python setup above, compare both release interfaces
 cargo build --release --locked --bin markitfast
 /tmp/markitfast-ref-venv/bin/python benchmarks/bench.py --compare \
-    --markitfast-bin target/release/markitfast
+    --markitfast-bin target/release/markitfast \
+    --markitfast-python .venv/bin/python
 ```
+
+### Windows
+
+In a disposable checkout on drive C, follow the [Python setup](../docs/USAGE.md#python)
+to install the release build in `.venv`. Run the following in PowerShell.
+The UTF-8 setting applies to benchmark processes. The locked upstream test
+suite runs separately with its own environment.
+
+```powershell
+$env:PYTHONUTF8 = "1"
+py -3.12 -m venv C:\tmp\markitfast-ref-venv
+C:\tmp\markitfast-ref-venv\Scripts\python.exe -m pip install "markitdown[all]==0.1.10"
+python benchmarks/fetch_corpus.py
+python benchmarks/bench.py --capture-baseline
+cargo build --release --locked --bin markitfast
+python benchmarks/bench.py --compare --markitfast-bin target/release/markitfast.exe --markitfast-python .venv/Scripts/python.exe
+```
+
+The Python worker reports peak working set on Windows. CLI peak RSS is
+available only on systems with a supported `/usr/bin/time`.
+
+### Update the README numbers
+
+The benchmark numbers in the [README](../README.md#benchmarks) come from
+[speed_summary.json](results/speed_summary.json), which keeps per-format times
+and machine details but no local paths. After a same-machine run, record it.
+Reuse an existing `--id` to replace that machine's entry.
+
+```sh
+python3 benchmarks/speed_summary.py --id windows-x86_64 \
+    --label "Windows 11 · AMD Ryzen 7 7800X3D" \
+    --cpu "AMD Ryzen 7 7800X3D (8 cores, 16 threads)" --ram "32 GB" \
+    --baseline benchmarks/baseline_markitdown.json \
+    --markitfast "$(git rev-parse --short HEAD)" \
+    --report benchmarks/latest_report.json
+```
+
+For each format, the summary stores each tool's geometric mean of the per-file
+median times. The ratio of the two equals the geometric mean of the per-file
+speedups, so it can differ from the medians in `REPORT.md`. Check the summaries with
+`python3 benchmarks/test_speed_summary.py`. Keep historical charts dated.
 
 ## Check PDF tables
 

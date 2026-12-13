@@ -9,7 +9,7 @@ under strictly equivalent startup and timing conditions:
     ``time.perf_counter_ns()`` and per-process peak RSS via ``/usr/bin/time``.
   - **py_warm**: single ``MarkItDown()`` instance amortized outside the timed
     loop (warm in-process), measured over repeated runs with ``perf_counter_ns``
-    and ``resource.getrusage(RUSAGE_SELF)``.
+    and the process peak working set on Windows or peak RSS on Unix.
 
 Usage:
     # Capture Milestone 1 reference goldens & MarkItDown baseline:
@@ -30,7 +30,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import resource
 import shutil
 import statistics
 import subprocess
@@ -65,11 +64,10 @@ OFFLINE_CLI_SKIP_FORMATS = {"youtube", "audio", "wikipedia", "bing_serp"}
 # ---------------------------------------------------------------------------
 
 
-def _ru_maxrss_bytes(usage: resource.struct_rusage) -> int:
-    # macOS reports ru_maxrss in bytes; Linux reports kilobytes.
-    if sys.platform == "darwin":
-        return int(usage.ru_maxrss)
-    return int(usage.ru_maxrss) * 1024
+def _venv_executable(root: Path, name: str) -> Path:
+    if os.name == "nt":
+        return root / "Scripts" / f"{name}.exe"
+    return root / "bin" / name
 
 
 def _run_with_time(cmd: List[str], timeout: int = 120) -> Tuple[int, bytes, bytes, float, Optional[int]]:
@@ -120,8 +118,8 @@ def probe_tool(name: str, version_args: List[str]) -> Dict[str, Any]:
 
 
 def probe_environment(ref_venv: Path, markitfast_bin: Optional[Path]) -> Dict[str, Any]:
-    ref_py = ref_venv / "bin" / "python"
-    ref_cli = ref_venv / "bin" / "markitdown"
+    ref_py = _venv_executable(ref_venv, "python")
+    ref_cli = _venv_executable(ref_venv, "markitdown")
 
     markitdown_ver = None
     if ref_py.exists():
@@ -193,7 +191,7 @@ def _run_py_warm_worker(
 ) -> Dict[str, Any]:
     """Execute warm in-process benchmark in a clean Python subprocess so RSS is isolated."""
     worker_code = r"""
-import hashlib, json, resource, statistics, sys, time
+import hashlib, json, statistics, sys, time
 from pathlib import Path
 
 pkg = sys.argv[1]
@@ -280,8 +278,35 @@ for job in jobs:
         out_item["markdown"] = markdown
     results.append(out_item)
 
-usage = resource.getrusage(resource.RUSAGE_SELF)
-rss_bytes = int(usage.ru_maxrss) if sys.platform == "darwin" else int(usage.ru_maxrss) * 1024
+if sys.platform == "win32":
+    # PeakWorkingSetSize is the high-water mark for this worker, in bytes.
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessMemoryCounters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+            (field, ctypes.c_size_t) for field in (
+                "PeakWorkingSetSize", "WorkingSetSize",
+                "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage",
+                "PagefileUsage", "PeakPagefileUsage",
+            )
+        ]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    read_memory = kernel.K32GetProcessMemoryInfo
+    read_memory.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessMemoryCounters), wintypes.DWORD]
+    read_memory.restype = wintypes.BOOL
+    counters = ProcessMemoryCounters()
+    counters.cb = ctypes.sizeof(counters)
+    if not read_memory(kernel.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        raise ctypes.WinError(ctypes.get_last_error())
+    rss_bytes = counters.PeakWorkingSetSize
+else:
+    import resource
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    rss_bytes = int(usage.ru_maxrss) if sys.platform == "darwin" else int(usage.ru_maxrss) * 1024
 print(json.dumps({
     "init_ms": round(init_ms, 3),
     "process_peak_rss_mb": round(rss_bytes / (1024.0 * 1024.0), 2),
@@ -430,8 +455,8 @@ def golden_path_for_fixture(rel_path: str) -> Path:
 
 def capture_baseline(args: argparse.Namespace) -> int:
     ref_venv: Path = args.ref_venv
-    ref_py = ref_venv / "bin" / "python"
-    ref_cli = ref_venv / "bin" / "markitdown"
+    ref_py = _venv_executable(ref_venv, "python")
+    ref_cli = _venv_executable(ref_venv, "markitdown")
     if not ref_py.exists() or not ref_cli.exists():
         print(
             f"ERROR: reference venv not found at {ref_venv}. Run ./benchmarks/setup_reference.sh first.",
@@ -488,7 +513,7 @@ def capture_baseline(args: argparse.Namespace) -> int:
             gpath = golden_path_for_fixture(rel)
             if md_text is not None:
                 gpath.parent.mkdir(parents=True, exist_ok=True)
-                gpath.write_text(md_text, encoding="utf-8")
+                gpath.write_bytes(md_text.encode("utf-8"))
             golden_meta["fixtures"][rel] = {
                 "format": item["format"],
                 "kind": item["kind"],
@@ -809,7 +834,7 @@ def write_markdown_report(
         "## Methodology",
         "",
         "- **Cold-start CLI (`cli_cold`):** fresh subprocess per conversion, measured with",
-        "  `time.perf_counter_ns()` and exact per-process peak RSS via `/usr/bin/time -l`.",
+        "  `time.perf_counter_ns()`. Peak RSS uses `/usr/bin/time` where available.",
         "- **Warm in-process Python (`py_warm`):** single `MarkItDown()` initialized once",
         f"  (MarkItDown init: **{baseline['markitdown_py_init_ms']:.1f} ms**, process peak RSS:",
         f"  **{baseline['markitdown_py_process_peak_rss_mb']:.1f} MiB**), 1 warmup + repeated timed calls.",
