@@ -2,12 +2,12 @@
 
 <p align="center">
   <strong>Turn PDFs, Office files and web pages into Markdown for LLMs.</strong><br>
-  <strong>15–87× faster</strong> than MarkItDown through the Python API on Windows 11, with both tools loaded.<br>
+  <strong>15–87× faster</strong> than MarkItDown across 12 formats with both Python APIs loaded on Windows 11.<br>
   <a href="#quick-start">Rust CLI quick start</a> · <a href="#python">Python API</a> · <a href="#benchmarks">Benchmarks</a>
 </p>
 
 <p align="center">
-  Windows 11 CLI · fresh process per file · 76–115× faster, mostly MarkItDown’s Python startup<br>
+  Windows 11 CLI · 76–115× across the same 12 formats · mostly Python startup per file<br>
   markitfast <strong>101 PDFs/s</strong> · MarkItDown <strong>0.9 PDFs/s</strong>
 </p>
 
@@ -134,7 +134,7 @@ backend selection and optional dependencies.
 
 ## Benchmarks
 
-Through the Python API, with a converter loaded in each tool, markitfast is
+Across the 12 formats in the table below, with both Python converters loaded, markitfast is
 **15–87× faster** than MarkItDown on Windows 11 and **33–426×** faster on a
 Raspberry Pi 5. This compares the conversion work itself.
 
