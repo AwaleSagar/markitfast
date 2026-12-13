@@ -114,6 +114,8 @@ print(result.markdown)
 | Audio | Metadata for WAV, MP3, M4A, MP4, FLAC, OGG and AAC. Optional transcription. |
 | Web and cloud services | Offline Bing and YouTube HTML extraction. Optional Azure Document Intelligence and Content Understanding clients. |
 
+[MarkItDown parity](https://github.com/AwaleSagar/markitfast/blob/main/docs/PARITY.md) lists how many of MarkItDown's own tests pass for each format.
+
 **Scanned PDFs need OCR.** A PDF that contains only images can produce empty
 Markdown. The Rust `ocr` feature provides a hook for an OCR backend. See the
 [migration guide](https://github.com/AwaleSagar/markitfast/blob/main/docs/MIGRATION.md#choose-the-right-entry-point) for PDF
