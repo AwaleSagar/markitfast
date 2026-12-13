@@ -62,7 +62,9 @@ Environment: Linux, Python 3.12, offline as on GitHub Actions, local tools: exif
 - **Network**: `test_convert_url`, `test_convert_http_uri` and `test_markitdown_remote`
   fetch live URLs and skip offline, as upstream does on GitHub Actions.
 - **Windows only**: drive-letter `file:` URIs and ExifTool lookup in Windows
-  directories need native Windows; this page is produced on Linux.
+  directories need native Windows. The Python CLI can replace Japanese text
+  and emoji with `?` when redirected stdout uses CP1252. Use
+  `PYTHONIOENCODING=utf-8` or write a UTF-8 file with `-o` to preserve them.
 - **LLM and speech services**: `test_markitdown_llm` needs an OpenAI key and
   `test_speech_transcription` calls Google's speech service; mocked variants pass.
 - **Images and audio**: `test_markitdown_exiftool` and `test_speech_transcription_uses_https`

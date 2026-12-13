@@ -236,7 +236,7 @@ let converter = MarkItFast::with_pdf_ocr_backend(options, Arc::new(TesseractOcr:
 
 For the MCP server, start it with `markitfast-mcp --ocr tesseract`. The Python
 wheel includes the OCR code; Rust builds need `--features ocr`. Default builds
-never start a subprocess, and pages with a text layer never reach OCR.
+never start a subprocess. Only pages classified as scanned are sent to OCR.
 
 - **Language.** `ConversionOptions::language` (`--ocr-language`,
   `ocr_language=`) takes Tesseract codes such as `eng` or `deu+eng`, or BCP-47
@@ -254,8 +254,8 @@ never start a subprocess, and pages with a text layer never reach OCR.
   stops with a limit error. Recognized text counts toward `PdfLimits`. Tesseract is killed when the conversion timeout or its
   own 120-second limit per image (`TesseractOcr::with_timeout`) passes.
 - **Errors.** A missing `tesseract` program is a `MissingDependency` error
-  (`MissingDependencyException` in Python, exit `1` in the CLI). OCR failures
-  are reported, never replaced by text-layer-only output.
+  (exit `1` in the CLI). Python's `FileConversionException` lists the
+  `MissingDependencyException` from the PDF converter.
 
 **Vision models.** `--ocr=llm` sends page images to the OpenAI-compatible
 vision model set by `MARKITFAST_LLM_MODEL`, `MARKITFAST_LLM_API_KEY` and
