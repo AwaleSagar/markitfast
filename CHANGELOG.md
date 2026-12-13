@@ -7,12 +7,12 @@ breaking changes.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
 ### Added
 
 - MCP section in the README, a security policy, a code of conduct, issue templates,
   Dependabot updates, citation metadata and a social preview image.
-- Release build workflow for wheels (Linux, macOS, Windows), an sdist and CLI archives,
-  without publishing.
 - Prebuilt CLI binaries and Python wheels (#13). A version tag attaches CLI archives for
   Linux x86_64/arm64, macOS arm64/x86_64 and Windows x64, the wheels, the sdist and
   `SHA256SUMS` to a draft GitHub release with build provenance attestations, and
@@ -28,9 +28,18 @@ breaking changes.
 - OCR for scanned PDF pages: a Tesseract backend (`--ocr`, `ocr="tesseract"`,
   `markitfast-mcp --ocr tesseract`) and a vision-model backend (`--ocr=llm`)
   behind the `ocr` feature (#17).
+- [Per-format compatibility results](docs/PARITY.md) for the pinned MarkItDown
+  test suite (#12).
 
 ### Changed
 
+- The README leads with the warm Python benchmark and separates it from CLI
+  timings that include interpreter startup (#14).
+- Rust struct literals for `ConversionOptions` and `DocumentConverterResult`
+  need the new `warn_on_scanned_pages` and `warnings` fields respectively,
+  unless supplied through struct update syntax.
+- Use `-o` or `--output` for the output path. The abbreviated `--o` now
+  matches multiple options.
 - Complete crates.io and PyPI metadata, with a PyPI README that uses absolute links.
 - CI tests the Python package on Python 3.10, 3.12 and 3.13, with read-only permissions.
 
@@ -74,5 +83,6 @@ First release: an early, source-only pre-release with no prebuilt binaries or wh
 - Output quality is still being matched to MarkItDown; see the
   [benchmark report](benchmarks/REPORT.md).
 
-[Unreleased]: https://github.com/AwaleSagar/markitfast/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/AwaleSagar/markitfast/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/AwaleSagar/markitfast/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/AwaleSagar/markitfast/releases/tag/v0.0.1
