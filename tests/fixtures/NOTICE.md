@@ -9,9 +9,13 @@ All files under `tests/fixtures/` are redistributable under the repository's
   `pdf/`, `image/`, `audio/`) are **100% synthetic, deterministic files** generated
   by [`benchmarks/generate_fixtures.py`](../../benchmarks/generate_fixtures.py).
 - No proprietary or third-party upstream MarkItDown test files are committed here.
-  For larger real-world open-licensed benchmark documents (Public Domain / CC0 /
-  CC-BY / MIT / Apache-2.0), see [`benchmarks/corpus_manifest.json`](../../benchmarks/corpus_manifest.json)
-  and [`benchmarks/fetch_corpus.py`](../../benchmarks/fetch_corpus.py).
+  For larger real-world benchmark documents, see [`benchmarks/corpus_manifest.json`](../../benchmarks/corpus_manifest.json)
+  and [`benchmarks/fetch_corpus.py`](../../benchmarks/fetch_corpus.py). Those files are
+  downloaded from their original sources when you run the benchmark and are never
+  committed. Their licences vary: MIT (MarkItDown's test files), CC0/BSD, CC BY-SA
+  (a Wikipedia excerpt), the IETF Trust's terms (RFC 8259), and arXiv's
+  non-exclusive distribution licence, which permits downloading but not
+  redistribution (two papers).
 
 ## Fixture Inventory
 

@@ -11,9 +11,14 @@ ROOT = Path(__file__).resolve().parents[1]
 def check(path):
     project = (ROOT / "LICENSE").read_bytes()
     upstream = (ROOT / "tests/upstream/markitdown/LICENSE").read_bytes()
+    third_party = (ROOT / "THIRD_PARTY_LICENSES.txt").read_bytes()
     if path.suffix == ".whl":
         with ZipFile(path) as wheel:
-            for name, expected in [("LICENSE.txt", project), ("MICROSOFT-LICENSE.txt", upstream)]:
+            for name, expected in [
+                ("LICENSE.txt", project),
+                ("MICROSOFT-LICENSE.txt", upstream),
+                ("THIRD_PARTY_LICENSES.txt", third_party),
+            ]:
                 matches = [n for n in wheel.namelist() if n.endswith(f".dist-info/licenses/{name}")]
                 if len(matches) != 1 or wheel.read(matches[0]) != expected:
                     raise ValueError(f"{path.name} has a missing or outdated {name}")
