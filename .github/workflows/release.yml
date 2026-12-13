@@ -1,8 +1,15 @@
 name: Release build
 
-# Builds release artifacts and stops. Nothing is published: download the
-# "release-artifacts" bundle from the run, check it, then publish by hand
-# (see docs/RELEASE_CHECKLIST.md).
+# Builds and verifies release artifacts. Manual runs and pushes to main only
+# build: download the "release-artifacts" bundle from the run to check it.
+#
+# Pushing a v* tag also publishes, in two gated steps (docs/RELEASE_CHECKLIST.md):
+#   1. github-release: attaches the CLI archives, wheels, sdist and SHA256SUMS
+#      to a DRAFT GitHub release, with build provenance attestations. A
+#      maintainer reviews the draft and publishes it by hand.
+#   2. pypi: uploads the wheels and sdist to PyPI with trusted publishing
+#      (OIDC, no API token). It runs in the "pypi" environment, which needs a
+#      maintainer's approval.
 on:
   workflow_dispatch:
   push:
@@ -187,3 +194,61 @@ jobs:
         with:
           name: release-artifacts
           path: artifacts/*
+
+  github-release:
+    name: Draft GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # create the draft release and upload its assets
+      id-token: write  # sign the build provenance attestation
+      attestations: write  # store the attestation
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: artifacts
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: artifacts/SHA256SUMS
+      - name: Create the draft release, or add the assets to an existing one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" = true ]; then
+              gh release upload "$TAG" artifacts/* --clobber
+            else
+              # Never replace files on a release that is already public.
+              gh release upload "$TAG" artifacts/*
+            fi
+          else
+            flags=(--draft --verify-tag --title "markitfast $TAG" --generate-notes)
+            if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" "${flags[@]}" artifacts/*
+          fi
+
+  pypi:
+    name: Publish to PyPI
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: github-release
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/markitfast/
+    permissions:
+      id-token: write  # PyPI trusted publishing and PEP 740 attestations
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
