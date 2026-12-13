@@ -1253,37 +1253,17 @@ fn analyze_via_rest(
     )
     .send_json(&body)
     .map_err(|e| service.request_error(e, timeout))?;
-    let status = response.status().as_u16();
-    let op_location = response
-        .headers()
-        .get("operation-location")
-        .and_then(|v| v.to_str().ok());
 
-    if status == 202 {
-        let Some(poll_url) = op_location else {
-            return Err(Error::Conversion(
-                "document intelligence 202 response missing Operation-Location header".into(),
-            ));
-        };
-        let poll_url = azure_poll_url(&cfg.endpoint, poll_url)?;
-        let result = service.poll(
-            timeout,
-            response.headers(),
-            || started.elapsed(),
-            std::thread::sleep,
-            |remaining| {
+    if response.status() == ureq::http::StatusCode::ACCEPTED {
+        let result =
+            service.poll_operation(&cfg.endpoint, response.headers(), started, timeout, |url| {
                 azure_request(
-                    agent.get(&poll_url),
+                    agent.get(url),
                     &user_agent,
                     cfg.api_key.as_deref(),
                     cfg.bearer_token.as_deref(),
                 )
-                .config()
-                .timeout_global(Some(remaining))
-                .build()
-                .call()
-            },
-        )?;
+            })?;
         return extract_docintel_response_from_json(&result);
     }
 
@@ -2556,37 +2536,17 @@ fn analyze_cu_via_rest(
     )
     .send(req.bytes)
     .map_err(|e| service.request_error(e, timeout))?;
-    let status = response.status().as_u16();
-    let op_location = response
-        .headers()
-        .get("operation-location")
-        .and_then(|v| v.to_str().ok());
 
-    if status == 202 {
-        let Some(poll_url) = op_location else {
-            return Err(Error::Conversion(
-                "content understanding 202 response missing Operation-Location header".into(),
-            ));
-        };
-        let poll_url = azure_poll_url(&cfg.endpoint, poll_url)?;
-        let result = service.poll(
-            timeout,
-            response.headers(),
-            || started.elapsed(),
-            std::thread::sleep,
-            |remaining| {
+    if response.status() == ureq::http::StatusCode::ACCEPTED {
+        let result =
+            service.poll_operation(&cfg.endpoint, response.headers(), started, timeout, |url| {
                 azure_request(
-                    agent.get(&poll_url),
+                    agent.get(url),
                     &user_agent,
                     cfg.api_key.as_deref(),
                     cfg.bearer_token.as_deref(),
                 )
-                .config()
-                .timeout_global(Some(remaining))
-                .build()
-                .call()
-            },
-        )?;
+            })?;
         return extract_cu_response_from_json(&result);
     }
 

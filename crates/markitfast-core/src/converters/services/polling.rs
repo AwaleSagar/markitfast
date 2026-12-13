@@ -1,11 +1,11 @@
 //! Deadline-based polling shared by the Azure analysis services.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use ureq::http::{HeaderMap, Response};
 
-use super::MAX_SERVICE_HTTP_BYTES;
+use super::{MAX_SERVICE_HTTP_BYTES, azure_poll_url};
 use crate::{Error, Result};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -45,6 +45,13 @@ impl Service {
         response: Response<ureq::Body>,
         limit: Duration,
     ) -> Result<Vec<u8>> {
+        // Redirects are disabled, so ureq returns the 3xx response to us.
+        if response.status().is_redirection() {
+            return Err(Error::Conversion(format!(
+                "{} redirects are disabled",
+                self.name()
+            )));
+        }
         crate::limits::read_bounded(response.into_body().into_reader(), MAX_SERVICE_HTTP_BYTES)
             .map_err(|e| match e {
                 Error::Io(io) => self.request_error(io.into(), limit),
@@ -52,8 +59,42 @@ impl Service {
             })
     }
 
+    /// Validate the operation URL before constructing any authenticated request.
+    pub(super) fn poll_operation(
+        self,
+        endpoint: &str,
+        headers: &HeaderMap,
+        started: Instant,
+        limit: Duration,
+        request: impl Fn(&str) -> ureq::RequestBuilder<ureq::typestate::WithoutBody>,
+    ) -> Result<Value> {
+        let location = headers
+            .get("operation-location")
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| {
+                Error::Conversion(format!(
+                    "{} 202 response missing Operation-Location header",
+                    self.name()
+                ))
+            })?;
+        let url = azure_poll_url(endpoint, location)?;
+        self.poll(
+            limit,
+            headers,
+            || started.elapsed(),
+            std::thread::sleep,
+            |remaining| {
+                request(&url)
+                    .config()
+                    .timeout_global(Some(remaining))
+                    .build()
+                    .call()
+            },
+        )
+    }
+
     /// Measure elapsed time from the initial POST, including all waits and GETs.
-    pub(super) fn poll(
+    fn poll(
         self,
         limit: Duration,
         headers: &HeaderMap,
@@ -117,6 +158,35 @@ mod tests {
             .header("Retry-After", retry_after)
             .body(ureq::Body::builder().data(format!(r#"{{"status":"{status}"}}"#)))
             .unwrap()
+    }
+
+    #[test]
+    fn invalid_locations_fail_before_building_a_poll_request() {
+        let mut headers = HeaderMap::new();
+        for service in [Service::DocumentIntelligence, Service::ContentUnderstanding] {
+            headers.clear();
+            for location in [None, Some("https://other.example.org/job")] {
+                if let Some(value) = location {
+                    headers.insert("operation-location", value.parse().unwrap());
+                }
+                let result = service.poll_operation(
+                    "https://example.org",
+                    &headers,
+                    Instant::now(),
+                    Duration::from_secs(1),
+                    |_| unreachable!(),
+                );
+                assert!(matches!(result, Err(Error::Conversion(_))));
+            }
+        }
+    }
+
+    #[test]
+    fn redirect_bodies_are_never_analysis_results() {
+        let mut redirect = response("succeeded", "0");
+        *redirect.status_mut() = ureq::http::StatusCode::TEMPORARY_REDIRECT;
+        let result = Service::DocumentIntelligence.read_body(redirect, Duration::from_secs(1));
+        assert!(matches!(result, Err(Error::Conversion(_))));
     }
 
     #[test]
