@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+# Least privilege: jobs only read the repository.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -18,6 +22,8 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -31,6 +37,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.89
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --locked
@@ -42,21 +50,31 @@ jobs:
       RUSTDOCFLAGS: -D warnings
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --locked --no-deps -p markitfast-core
 
   python:
-    name: Python package
+    name: Python ${{ matrix.python }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: |
-          cd crates/markitfast-py
           python -m venv .venv && . .venv/bin/activate
-          pip install maturin && maturin develop
-          python -c "from markitfast import MarkItDown; r = MarkItDown().convert('../../tests/fixtures/people.csv'); assert r.markdown.startswith('| name | city |'); print(r.markdown)"
+          pip install maturin pytest
+          maturin develop --locked --manifest-path crates/markitfast-py/Cargo.toml
+          python -c "from markitfast import MarkItDown; r = MarkItDown().convert('tests/fixtures/people.csv'); assert r.markdown.startswith('| name | city |'); print(r.markdown)"
+          python -m pytest -q crates/markitfast-py/tests
