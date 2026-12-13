@@ -101,3 +101,19 @@ python3 benchmarks/score.py \
 - Keep third-party corpus downloads outside Git. The [manifest](corpus_manifest.json)
   records their URLs, licenses, and hashes. See the [fixture notice](../tests/fixtures/NOTICE.md)
   for the synthetic inputs.
+
+## Batch stress test
+
+Run the installed release wheel on Linux or macOS from the repository root.
+
+```sh
+python -I benchmarks/stress.py --count 10000 --interval 1000
+```
+
+The script warms the native parsers once, then cycles through every normal
+fixture in one process. It checks the title and Markdown digest on every
+conversion. An exception or changed result stops the run. The JSON includes
+live RSS samples, growth since warmup and peak process RSS in bytes. Use
+`--count 100000 --interval 10000` to check longer-term memory growth.
+This measures stability on repeated inputs. Use the comparison harness for
+speed and output quality.

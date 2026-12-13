@@ -1,0 +1,35 @@
+[package]
+name = "markitfast-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Isolate the development-only libFuzzer runtime from the product graph.
+[workspace]
+
+[workspace.dependencies]
+libfuzzer-sys = "0.4"
+markitfast-core = { path = "../crates/markitfast-core" }
+
+[dependencies]
+libfuzzer-sys.workspace = true
+markitfast-core.workspace = true
+
+[[bin]]
+name = "detect"
+path = "fuzz_targets/detect.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "convert"
+path = "fuzz_targets/convert.rs"
+test = false
+doc = false
+bench = false
