@@ -6,6 +6,7 @@
 //! - Document Intelligence and Content Understanding calls need the `llm`
 //!   Cargo feature; without it the conversion fails with a feature error.
 //! - `http:` and `https:` sources require the http feature.
+//! - `--ocr` requires the ocr feature (and `--ocr=llm` the llm feature too).
 //! - Uncaught conversion errors print `markitfast: <message>` on standard error
 //!   with exit status 1 instead of a Python traceback.
 
@@ -19,7 +20,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::process::ExitCode;
 
 use args::{Args, PROG, Parsed};
-use markitfast_core::{ConversionOptions, Error, MarkItFast, StreamInfo};
+use markitfast_core::{ConversionOptions, Error, MarkItFast, StreamInfo, WarningKind};
 use options::Hints;
 
 /// Raised for `_exit_with_error`: message on standard output, status 1.
@@ -88,7 +89,8 @@ impl From<std::io::Error> for RunError {
 
 #[expect(
     clippy::print_stdout,
-    reason = "--list-plugins prints to standard output"
+    clippy::print_stderr,
+    reason = "--list-plugins prints to standard output and warnings go to standard error"
 )]
 fn run(args: &Args) -> Result<ExitCode, RunError> {
     let hints = options::parse_hints(args)?;
@@ -123,9 +125,13 @@ fn run(args: &Args) -> Result<ExitCode, RunError> {
     }
 
     let service = options::parse_service(args)?;
-    let mut md = MarkItFast::with_options(
-        ConversionOptions::default().with_keep_data_uris(args.keep_data_uris),
-    );
+    let mut conversion = ConversionOptions::default()
+        .with_keep_data_uris(args.keep_data_uris)
+        .with_warn_on_scanned_pages(args.warn_scanned_pages || args.fail_on_scanned_pages);
+    if let Some(language) = args.ocr_language.as_deref() {
+        conversion = conversion.with_language(language);
+    }
+    let mut md = options::build_converter(conversion, args.ocr.as_deref())?;
     options::register_service(&mut md, service);
 
     let result = match args.filename.as_deref() {
@@ -135,6 +141,19 @@ fn run(args: &Args) -> Result<ExitCode, RunError> {
         }
         Some(source) => convert_source(&md, source, &hints)?,
     };
+
+    for warning in &result.warnings {
+        eprintln!("{PROG}: warning: {warning}");
+    }
+    if args.fail_on_scanned_pages
+        && result
+            .warnings
+            .iter()
+            .any(|w| w.kind == WarningKind::ScannedPage)
+    {
+        eprintln!("{PROG}: error: scanned pages without a text layer (--fail-on-scanned-pages)");
+        return Ok(ExitCode::FAILURE);
+    }
 
     write_output(args, &result.markdown)?;
     Ok(ExitCode::SUCCESS)

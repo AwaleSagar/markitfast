@@ -89,6 +89,10 @@ fn help_lists_every_option_and_docintel_charges() {
         "-p, --use-plugins",
         "--list-plugins",
         "--keep-data-uris",
+        "--ocr [{tesseract,llm}]",
+        "--ocr-language OCR_LANGUAGE",
+        "--warn-scanned-pages",
+        "--fail-on-scanned-pages",
     ] {
         assert!(text.contains(needle), "missing {needle:?}");
     }
@@ -471,4 +475,130 @@ fn plugins_require_an_explicit_interpreter_path() {
         .unwrap();
     assert_eq!(result.status.code(), Some(1));
     assert!(err(&result).contains("absolute path"));
+}
+
+fn scanned_pdf() -> String {
+    fixture("pdf/sample_scanned_image.pdf")
+        .to_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn scanned_pdf_output_is_unchanged_and_silent_by_default() {
+    let o = run(&[&scanned_pdf()]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(out(&o), "\n");
+    assert_eq!(err(&o), "");
+}
+
+#[test]
+fn warn_scanned_pages_reports_on_stderr_only() {
+    let o = run(&["--warn-scanned-pages", &scanned_pdf()]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(out(&o), "\n");
+    assert_eq!(
+        err(&o),
+        "markitfast: warning: page 1: no text layer (scanned or image-only page); \
+         enable OCR to extract its text\n"
+    );
+
+    let text = fixture("pdf/sample_prose.pdf");
+    let o = run(&["--warn-scanned-pages", text.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(err(&o), "");
+}
+
+#[test]
+fn fail_on_scanned_pages_exits_one_without_output() {
+    let path = scratch("scanned.md");
+    let _ = std::fs::remove_file(&path);
+    let o = run(&[
+        "--fail-on-scanned-pages",
+        &scanned_pdf(),
+        "-o",
+        path.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(out(&o), "");
+    assert!(err(&o).contains("markitfast: warning: page 1: no text layer"));
+    assert!(err(&o).ends_with("(--fail-on-scanned-pages)\n"));
+    assert!(!path.exists());
+
+    let o = run(&[
+        "--fail-on-scanned-pages",
+        fixture("people.csv").to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(0));
+    assert_eq!(out(&o), format!("{PEOPLE_MD}\n"));
+}
+
+#[test]
+fn ocr_rejects_unknown_backends() {
+    let o = run(&["--ocr=paddle", &scanned_pdf()]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(err(&o).ends_with(
+        "markitfast: error: argument --ocr: invalid choice: 'paddle' (choose from 'tesseract', 'llm')\n"
+    ));
+}
+
+#[cfg(not(feature = "ocr"))]
+#[test]
+fn ocr_needs_the_ocr_feature() {
+    let o = run(&["--ocr", &scanned_pdf()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(out(&o), "");
+    assert_eq!(
+        err(&o),
+        "markitfast: format '.pdf' requires the 'ocr' feature to be enabled\n"
+    );
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn ocr_tesseract_reads_the_scanned_fixture() {
+    let available = Command::new("tesseract")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !available {
+        eprintln!("note: tesseract is not on PATH; skipping the CLI OCR test");
+        return;
+    }
+    let o = run(&["--ocr", "--ocr-language", "en", &scanned_pdf()]);
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(out(&o), "SCANNED PAGE NO TEXT LAYER\n");
+}
+
+#[cfg(feature = "ocr")]
+#[test]
+fn ocr_rejects_unsafe_languages() {
+    let o = run(&["--ocr", "--ocr-language=--psm 0", &scanned_pdf()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(err(&o).contains("unsupported OCR language"), "{}", err(&o));
+}
+
+#[cfg(all(feature = "ocr", not(feature = "llm")))]
+#[test]
+fn ocr_llm_needs_the_llm_feature() {
+    let o = run(&["--ocr=llm", &scanned_pdf()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        err(&o),
+        "markitfast: format '.pdf' requires the 'llm' feature to be enabled\n"
+    );
+}
+
+#[cfg(all(feature = "ocr", feature = "llm"))]
+#[test]
+fn ocr_llm_needs_a_configured_model() {
+    let o = command(&["--ocr", "llm", &scanned_pdf()])
+        .env_remove("MARKITFAST_LLM_MODEL")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(err(&o).contains("MARKITFAST_LLM_MODEL"), "{}", err(&o));
 }

@@ -29,8 +29,12 @@ rustls = { workspace = true, optional = true }
 # Network transport and Python plugin execution are independent opt-ins.
 http = ["dep:ureq", "dep:rustls"]
 python-plugins = []
-# Enable the Azure Document Intelligence / Content Understanding REST clients.
+# Enable the Azure Document Intelligence / Content Understanding REST clients
+# (and, with `ocr`, the `--ocr=llm` vision backend).
 llm = ["markitfast-core/llm"]
+# `--ocr`: OCR for scanned PDF pages. Runs the external `tesseract` program only
+# when `--ocr` is passed; the default build never starts a subprocess.
+ocr = ["markitfast-core/ocr"]
 
 [lints]
 workspace = true

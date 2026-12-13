@@ -84,3 +84,16 @@ options:
                         when using the -p or --use-plugins option.
   --keep-data-uris      Keep data URIs (like base64-encoded images) in the
                         output. By default, data URIs are truncated.
+  --ocr [{tesseract,llm}]
+                        Recognize text on scanned PDF pages: 'tesseract' (the
+                        default) runs the tesseract program; 'llm' uses the
+                        vision model set by MARKITFAST_LLM_MODEL. Needs a
+                        build with the ocr feature.
+  --ocr-language OCR_LANGUAGE
+                        Language for OCR, as a Tesseract code (eng, deu+eng)
+                        or a BCP-47 tag (en, de).
+  --warn-scanned-pages  Print a warning on stderr for each PDF page that has
+                        no text layer and was not recovered by OCR.
+  --fail-on-scanned-pages
+                        Like --warn-scanned-pages, but exit with status 1
+                        without writing output when such a page is found.

@@ -5,9 +5,15 @@
 //! `--output=FILE` forms, clustered short flags, `--`, the mutually exclusive
 //! `-d` / `--use-cu` group, and the exact error texts. Help, version and parse
 //! errors are returned as data so the caller decides how to print them.
+//!
+//! markitfast adds opt-in options of its own after `markitdown`'s: `--ocr[=BACKEND]`,
+//! `--ocr-language`, `--warn-scanned-pages` and `--fail-on-scanned-pages`.
 
 /// Program name used in usage, version and error text.
 pub const PROG: &str = "markitfast";
+
+/// Backends accepted by `--ocr`; a bare `--ocr` means the first one.
+pub const OCR_BACKENDS: &[&str] = &["tesseract", "llm"];
 
 /// Package version printed by `-v`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -39,6 +45,10 @@ enum Id {
     UsePlugins,
     ListPlugins,
     KeepDataUris,
+    Ocr,
+    OcrLanguage,
+    WarnScannedPages,
+    FailOnScannedPages,
 }
 
 struct OptSpec {
@@ -139,6 +149,27 @@ const OPTIONS: &[OptSpec] = &[
         names: &["--keep-data-uris"],
         takes_value: false,
     },
+    // markitfast additions. `--ocr` takes an optional value (see `apply_ocr`).
+    OptSpec {
+        id: Id::Ocr,
+        names: &["--ocr"],
+        takes_value: false,
+    },
+    OptSpec {
+        id: Id::OcrLanguage,
+        names: &["--ocr-language"],
+        takes_value: true,
+    },
+    OptSpec {
+        id: Id::WarnScannedPages,
+        names: &["--warn-scanned-pages"],
+        takes_value: false,
+    },
+    OptSpec {
+        id: Id::FailOnScannedPages,
+        names: &["--fail-on-scanned-pages"],
+        takes_value: false,
+    },
 ];
 
 impl OptSpec {
@@ -183,6 +214,14 @@ pub struct Args {
     pub list_plugins: bool,
     /// `--keep-data-uris`.
     pub keep_data_uris: bool,
+    /// `--ocr[=BACKEND]`: the OCR backend for scanned PDF pages, if any.
+    pub ocr: Option<String>,
+    /// `--ocr-language`: the language hint for OCR.
+    pub ocr_language: Option<String>,
+    /// `--warn-scanned-pages`: report PDF pages without a text layer on standard error.
+    pub warn_scanned_pages: bool,
+    /// `--fail-on-scanned-pages`: like `--warn-scanned-pages`, then exit with status 1.
+    pub fail_on_scanned_pages: bool,
     /// The optional positional `filename`.
     pub filename: Option<String>,
 }
@@ -326,6 +365,7 @@ fn store(args: &mut Args, id: Id, value: String) {
         Id::DocintelModelId => args.docintel_model_id = Some(value),
         Id::DocintelQueryFields => args.docintel_query_fields = Some(value),
         Id::DocintelFeatures => args.docintel_features = Some(value),
+        Id::OcrLanguage => args.ocr_language = Some(value),
         _ => {}
     }
 }
@@ -337,6 +377,8 @@ fn set_flag(args: &mut Args, id: Id) {
         Id::UsePlugins => args.use_plugins = true,
         Id::ListPlugins => args.list_plugins = true,
         Id::KeepDataUris => args.keep_data_uris = true,
+        Id::WarnScannedPages => args.warn_scanned_pages = true,
+        Id::FailOnScannedPages => args.fail_on_scanned_pages = true,
         _ => {}
     }
 }
@@ -424,6 +466,10 @@ fn apply_option(
             }
         }
 
+        if spec.id == Id::Ocr {
+            return apply_ocr(args, explicit, argv, i);
+        }
+
         if spec.takes_value {
             let value = match explicit.take() {
                 Some(value) => value,
@@ -467,6 +513,40 @@ fn apply_option(
             spec.display()
         )));
     }
+}
+
+/// `--ocr` behaves like `argparse`'s `nargs="?"` with `const="tesseract"`, except
+/// that a following token is only consumed when it names a backend, so
+/// `--ocr scan.pdf` keeps `scan.pdf` as the filename.
+fn apply_ocr(
+    args: &mut Args,
+    explicit: Option<String>,
+    argv: &[String],
+    i: &mut usize,
+) -> Option<Parsed> {
+    let value = match explicit {
+        Some(value) => value,
+        None => match argv.get(*i) {
+            Some(next) if OCR_BACKENDS.contains(&next.as_str()) => {
+                *i += 1;
+                next.clone()
+            }
+            _ => OCR_BACKENDS
+                .first()
+                .copied()
+                .unwrap_or("tesseract")
+                .to_owned(),
+        },
+    };
+    if !OCR_BACKENDS.contains(&value.as_str()) {
+        let choices: Vec<String> = OCR_BACKENDS.iter().map(|c| format!("'{c}'")).collect();
+        return Some(Parsed::Error(format!(
+            "argument --ocr: invalid choice: '{value}' (choose from {})",
+            choices.join(", ")
+        )));
+    }
+    args.ocr = Some(value);
+    None
 }
 
 #[cfg(test)]
@@ -558,6 +638,34 @@ mod tests {
             run(&["--version", "--foobar"]),
             Parsed::Print(format!("{PROG} {VERSION}\n"))
         );
+    }
+
+    #[test]
+    fn ocr_takes_an_optional_backend() {
+        let a = parsed(&["--ocr", "scan.pdf"]);
+        assert_eq!(a.ocr.as_deref(), Some("tesseract"));
+        assert_eq!(a.filename.as_deref(), Some("scan.pdf"));
+        let a = parsed(&["scan.pdf", "--ocr", "llm"]);
+        assert_eq!(a.ocr.as_deref(), Some("llm"));
+        let a = parsed(&["--ocr=tesseract", "--ocr-language", "deu", "scan.pdf"]);
+        assert_eq!(a.ocr.as_deref(), Some("tesseract"));
+        assert_eq!(a.ocr_language.as_deref(), Some("deu"));
+        assert_eq!(a.filename.as_deref(), Some("scan.pdf"));
+        assert_eq!(parsed(&["x.pdf"]).ocr, None);
+        assert_eq!(
+            run(&["--ocr=paddle", "x.pdf"]),
+            Parsed::Error(
+                "argument --ocr: invalid choice: 'paddle' (choose from 'tesseract', 'llm')".into()
+            )
+        );
+    }
+
+    #[test]
+    fn scanned_page_flags() {
+        let a = parsed(&["--warn-scanned-pages", "x.pdf"]);
+        assert!(a.warn_scanned_pages && !a.fail_on_scanned_pages);
+        let a = parsed(&["--fail-on", "x.pdf"]);
+        assert!(a.fail_on_scanned_pages);
     }
 
     #[test]
