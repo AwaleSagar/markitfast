@@ -46,6 +46,12 @@ The default binary runs offline. Build with `--features http` to fetch
 HTTP and HTTPS sources. Requests have a 60-second timeout, a five-redirect
 limit and the same input cap as local conversions.
 
+The Rust Azure clients (`--features llm`) require HTTPS endpoints. Document
+Intelligence and Content Understanding only poll URLs with the same host and
+effective port as the configured endpoint. Neither client follows redirects.
+By default, submitting the document and polling for results share a 120-second
+timeout. In Rust, `ConversionOptions::timeout` overrides the service timeout.
+
 For plugins, use `python -m markitfast -p` in an environment with the package
 and plugin installed. To run those commands from the Rust binary, enable
 `python-plugins` and point `MARKITFAST_PLUGIN_PYTHON` at the absolute path
@@ -91,6 +97,12 @@ Results expose `markdown`, an optional `title`, and `text_content` as a
 writable alias for `markdown`. The bindings release the GIL during Rust conversion.
 Use `convert_uri` for HTTP, HTTPS, file and data URIs, or `convert_response`
 for an existing HTTP response. Only fetch URLs you intend to contact.
+
+With `requests` installed, the built-in session allows 10 seconds to connect
+and 60 seconds between reads. The `urllib` fallback uses a 60-second socket
+timeout. These limits apply to individual operations, so a download can take
+longer. If you pass `MarkItDown(requests_session=...)`, that session controls
+its own timeouts.
 
 ### Migrating from MarkItDown
 

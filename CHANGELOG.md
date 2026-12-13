@@ -22,6 +22,20 @@ breaking changes.
 - Complete crates.io and PyPI metadata, with a PyPI README that uses absolute links.
 - CI tests the Python package on Python 3.10, 3.12 and 3.13, with read-only permissions.
 
+### Fixed
+
+- PDF detection now accepts a UTF-8 BOM and leading whitespace when an input
+  has no filename or MIME hint (#11).
+- Python URL conversions now use finite timeouts with both Requests and the
+  standard library HTTP client. Caller-provided sessions keep their settings (#10).
+- Azure analysis now polls until the configured deadline and reports a timeout
+  when an operation is still running, instead of failing after 60 polls (#8).
+
+### Security
+
+- The Rust Azure clients require HTTPS, restrict polling to the configured
+  endpoint's origin and disable redirects to protect credentials (#9).
+
 ## [0.0.1] - 2026-12-13
 
 First release: an early, source-only pre-release with no prebuilt binaries or wheels.
