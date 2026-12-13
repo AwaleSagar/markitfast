@@ -5,14 +5,15 @@
 <h1 align="center">markitfast</h1>
 
 <p align="center">
-  <strong>Convert documents to Markdown for LLMs, 15 to 100× faster than MarkItDown.</strong><br>
-  A Rust rewrite of <a href="https://github.com/microsoft/markitdown">Microsoft MarkItDown</a>: a single-binary CLI, a drop-in Python package, and a Rust library.
+  <strong>Convert documents to Markdown for LLMs, 15–115× faster than MarkItDown.</strong><br>
+  A Rust rewrite of <a href="https://github.com/microsoft/markitdown">Microsoft MarkItDown</a>: a single-binary CLI, a drop-in Python package, an MCP server, and a Rust library.
 </p>
 
 <p align="center">
   <a href="https://github.com/AwaleSagar/markitfast/actions/workflows/ci.yml"><img src="https://github.com/AwaleSagar/markitfast/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2b2061" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/rust-1.89%2B-e13a01" alt="Rust 1.89 or later">
+  <img src="https://img.shields.io/badge/python-3.10%2B-2b2061" alt="Python 3.10 or later">
   <img src="https://img.shields.io/badge/status-early%20development-e1ab0c" alt="Status: early development">
 </p>
 
@@ -20,6 +21,7 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
   <a href="#supported-formats">Formats</a> ·
+  <a href="#use-it-with-ai-agents-mcp">MCP</a> ·
   <a href="docs/USAGE.md">Documentation</a>
 </p>
 
@@ -148,6 +150,21 @@ print(result.markdown)
 
 [CLI options](docs/USAGE.md#command-line) · [Python setup](docs/USAGE.md#python) · [Rust examples](docs/USAGE.md#rust)
 
+## Use it with AI agents (MCP)
+
+markitfast includes an [MCP](https://modelcontextprotocol.io/) server, so agents
+such as Claude, Cursor or VS Code can turn files into Markdown themselves. Install it
+from the repository root and point your MCP client at the `markitfast-mcp` command:
+
+```sh
+python -m pip install './crates/markitfast-py[mcp]'
+markitfast-mcp            # stdio; add --http for http://127.0.0.1:3001/mcp
+```
+
+The server exposes one tool, `convert_to_markdown`, which takes a `file:`, `data:`
+or `https:` URI. It has no authentication, so prefer stdio and keep HTTP away from
+untrusted clients. See the [MCP setup guide](docs/MIGRATION.md#connect-an-mcp-client).
+
 ## Supported formats
 
 | Input | What to expect |
@@ -172,7 +189,10 @@ The next work covers full MarkItDown Python and CLI parity, upstream pytest comp
 ## Project guides
 
 - [Using markitfast](docs/USAGE.md) covers installation, examples, limits, and troubleshooting.
+- [Moving from MarkItDown](docs/MIGRATION.md) covers switching imports, CLIs and MCP clients.
+- [Changelog](CHANGELOG.md) lists what changed in each release.
 - [Contributing](CONTRIBUTING.md) covers development setup, tests, and pull requests.
+- [Security policy](SECURITY.md) explains how to report a vulnerability privately.
 - [Compatibility specification](docs/COMPATIBILITY_SPEC.md) describes the upstream behavior the port targets.
 - [Benchmark guide](benchmarks/README.md) explains how to compare speed and output quality.
 
