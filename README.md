@@ -5,7 +5,7 @@
 <h1 align="center">markitfast</h1>
 
 <p align="center">
-  <strong>Convert documents to Markdown for LLMs, 20 to 100× faster than MarkItDown.</strong><br>
+  <strong>Convert documents to Markdown for LLMs, 15 to 100× faster than MarkItDown.</strong><br>
   A Rust rewrite of <a href="https://github.com/microsoft/markitdown">Microsoft MarkItDown</a>: a single-binary CLI, a drop-in Python package, and a Rust library.
 </p>
 
@@ -25,8 +25,8 @@
 
 ## Why markitfast
 
-- **Fast.** 74–111× faster per file than MarkItDown from the command line, and
-  21–94× faster through the Python API, using 43 MiB of memory instead of
+- **Fast.** 76–115× faster per file than MarkItDown from the command line, and
+  15–87× faster through the Python API, using 44 MiB of memory instead of
   385 MiB ([benchmarks](#benchmarks)).
 - **Drop-in for Python.** Change one import: `from markitfast import MarkItDown`.
 - **One self-contained binary.** Pure Rust by default: no Python, C libraries,
@@ -47,18 +47,18 @@ converts one.
 
 <p align="center">
   <img src="docs/images/markitfast-vs-markitdown-bars.png" width="720"
-       alt="Hand-drawn bar chart of files converted per second on a Windows 11 desktop, with each program started fresh for every file. MarkItDown converts about 1 file per second (0.9 for PDF, 1.3 for Word, Excel and PowerPoint). markitfast converts 97 PDF, 137 Word, 138 Excel and 134 PowerPoint files per second, 105 to 111 times faster.">
+       alt="Hand-drawn bar chart of files converted per second on a Windows 11 desktop, with each program started fresh for every file. MarkItDown converts about 1 file per second (0.9 for PDF, 1.3 for Word, Excel and PowerPoint). markitfast converts 101 PDF, 147 Word, 140 Excel and 139 PowerPoint files per second, 108 to 115 times faster.">
 </p>
 
-Most of that gap is startup. Each MarkItDown run takes 0.75–1.1 s, mostly
-starting Python and loading its libraries, while markitfast finishes in 7–13 ms,
+Most of that gap is startup. Each MarkItDown run takes 0.76–1.14 s, mostly
+starting Python and loading its libraries, while markitfast finishes in 7–12 ms,
 most of which is Windows starting the process. Across all 12 tested formats,
-markitfast was **74–111× faster** from the command line and **21–94× faster**
+markitfast was **76–115× faster** from the command line and **15–87× faster**
 through the Python API, where both tools stay loaded between files. With the
-Python API, its process peaked at 43 MiB of memory against MarkItDown's 385 MiB.
+Python API, its process peaked at 44 MiB of memory against MarkItDown's 385 MiB.
 
-On a Raspberry Pi 5 the gap is wider still: 295–1,419× from the command line
-and 42–479× through the Python API.
+On a Raspberry Pi 5 the gap is wider still: 285–1,314× from the command line
+and 33–426× through the Python API.
 
 ### One million files
 
@@ -67,7 +67,7 @@ another takes days with MarkItDown and hours with markitfast.
 
 <p align="center">
   <img src="docs/images/markitfast-vs-markitdown-1m-files.png" width="720"
-       alt="Hand-drawn bar chart of the projected time to convert one million files one after another on a Windows 11 desktop. MarkItDown would take 13.2 days for PDF, 9.1 days for Word, 8.9 days for Excel and 9.0 days for PowerPoint. markitfast would take 2.9, 2.0, 2.0 and 2.1 hours, 105 to 111 times faster.">
+       alt="Hand-drawn bar chart of the projected time to convert one million files one after another on a Windows 11 desktop. MarkItDown would take 13.1 days for PDF, 9.1 days for Word, 8.9 days for Excel and 9.0 days for PowerPoint. markitfast would take 2.7, 1.9, 2.0 and 2.0 hours, 108 to 115 times faster.">
 </p>
 
 The projection multiplies each measured time per file by one million. Running
@@ -78,18 +78,18 @@ conversions in parallel would shorten both times; it isn't included here.
 
 | Format | Windows CLI | Windows Python API | Pi 5 CLI | Pi 5 Python API |
 |---|---:|---:|---:|---:|
-| ZIP | 74× | 21× | 295× | 42× |
-| PDF | 111× | 94× | 579× | 127× |
-| RSS | 93× | 29× | 479× | 81× |
-| DOCX | 108× | 88× | 886× | 147× |
-| PPTX | 105× | 39× | 766× | 72× |
-| HTML | 104× | 33× | 830× | 68× |
-| XLSX | 106× | 46× | 881× | 91× |
-| XLS | 111× | 87× | 1,288× | 293× |
-| EPUB | 107× | 30× | 997× | 104× |
-| JSON | 110× | 56× | 1,419× | 479× |
-| Text | 107× | 67× | 1,344× | 450× |
-| CSV | 111× | 59× | 1,356× | 422× |
+| ZIP | 76× | 15× | 285× | 33× |
+| PDF | 115× | 87× | 575× | 127× |
+| RSS | 94× | 29× | 467× | 77× |
+| DOCX | 115× | 87× | 906× | 147× |
+| PPTX | 109× | 39× | 800× | 73× |
+| HTML | 109× | 31× | 799× | 68× |
+| XLSX | 108× | 53× | 858× | 80× |
+| XLS | 115× | 74× | 1,186× | 281× |
+| EPUB | 112× | 33× | 974× | 103× |
+| JSON | 115× | 49× | 1,314× | 426× |
+| Text | 111× | 55× | 1,301× | 407× |
+| CSV | 115× | 56× | 1,290× | 391× |
 
 - **Machines:** Windows 11 Pro on an AMD Ryzen 7 7800X3D with 32 GB, and a
   Raspberry Pi 5 with 16 GB running 64-bit Raspberry Pi OS. Both tools ran on the
@@ -98,18 +98,18 @@ conversions in parallel would shorten both times; it isn't included here.
   [benchmark corpus](benchmarks/corpus_manifest.json), including two arXiv papers.
 - **Modes:** *CLI* starts a new process for every file (3 runs per file).
   *Python API* creates one converter and calls it repeatedly (5 calls per file).
+  The three files over 500,000 bytes get 1 CLI run and 3 Python calls.
 - **Statistic:** each file's median time. For each format, the charts and table
   use the geometric mean of those medians, and the speedup is the ratio of the two.
 - **Versions:** pinned [MarkItDown 0.1.10](https://github.com/microsoft/markitdown/tree/v0.1.10) with all extras (Python 3.12 on Windows,
-  3.13 on the Pi) against a markitfast 0.0.1 development build from 2026-12-12.
+  3.13 on the Pi) against markitfast development build `370dcdf`, measured on 2026-12-13.
 - **Not yet equal:** output quality is still being matched to MarkItDown, and the
   benchmark disables MarkItDown's audio transcription and YouTube transcripts.
-
 - **Earlier runs:** on an Apple M5, repeated Python calls converted a generated
   100,000-row CSV in 4.5 ms, about 40× faster than MarkItDown
   ([speed audit](docs/SPEED_AUDIT.md#fresh-same-machine-measurements)).
 
-The numbers are in [2026-12-12.json](benchmarks/results/2026-12-12.json).
+The numbers are in [speed_summary.json](benchmarks/results/speed_summary.json), with every file in [timings.csv](benchmarks/results/timings.csv).
 To measure your own machine, follow the [benchmark guide](benchmarks/README.md).
 
 </details>
