@@ -46,6 +46,11 @@ const MAX_CAPTION_XML_EVENTS: usize = 65_536;
 #[cfg(feature = "llm")]
 const MAX_SERVICE_HTTP_BYTES: usize = 16 * 1024 * 1024;
 
+#[cfg(feature = "llm")]
+mod polling;
+
+const DEFAULT_AZURE_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// Default Azure Document Intelligence REST API version.
 pub const DEFAULT_DOCINTEL_API_VERSION: &str = "2024-11-30";
 
@@ -894,7 +899,8 @@ pub struct DocumentIntelligenceConfig {
     pub query_fields: Vec<String>,
     /// Accepted file types (defaults to [`DocumentIntelligenceFileType::default_set`]).
     pub file_types: Vec<DocumentIntelligenceFileType>,
-    /// Optional HTTP request timeout.
+    /// Time budget for the REST request and all polling. Defaults to 120 seconds
+    /// even when unset. [`ConversionOptions::timeout`] takes precedence.
     pub timeout: Option<Duration>,
 }
 
@@ -910,7 +916,7 @@ impl DocumentIntelligenceConfig {
             features: Vec::new(),
             query_fields: Vec::new(),
             file_types: DocumentIntelligenceFileType::default_set(),
-            timeout: Some(Duration::from_secs(120)),
+            timeout: Some(DEFAULT_AZURE_TIMEOUT),
         }
     }
 
@@ -1203,6 +1209,23 @@ fn analyze_via_rest(
 }
 
 #[cfg(feature = "llm")]
+fn azure_request<B>(
+    request: ureq::RequestBuilder<B>,
+    user_agent: &str,
+    api_key: Option<&str>,
+    bearer_token: Option<&str>,
+) -> ureq::RequestBuilder<B> {
+    let request = request.header("User-Agent", user_agent);
+    if let Some(key) = api_key.filter(|k| !k.trim().is_empty()) {
+        request.header("Ocp-Apim-Subscription-Key", key)
+    } else if let Some(token) = bearer_token.filter(|t| !t.trim().is_empty()) {
+        request.header("Authorization", &format!("Bearer {token}"))
+    } else {
+        request
+    }
+}
+
+#[cfg(feature = "llm")]
 fn analyze_via_rest(
     cfg: &DocumentIntelligenceConfig,
     req: &DocumentIntelligenceRequest<'_>,
@@ -1212,23 +1235,24 @@ fn analyze_via_rest(
     let encoded = base64::engine::general_purpose::STANDARD.encode(req.bytes);
     let body = serde_json::json!({ "base64Source": encoded });
 
-    let timeout = options.timeout.or(cfg.timeout);
-    let agent = build_azure_agent(timeout);
+    let timeout = options
+        .timeout
+        .or(cfg.timeout)
+        .unwrap_or(DEFAULT_AZURE_TIMEOUT);
+    let agent = build_azure_agent(Some(timeout));
     let user_agent = format!("markitfast-docintel/{}", env!("CARGO_PKG_VERSION"));
-
-    let mut http_req = agent
-        .post(&analyze_url)
-        .header("Content-Type", "application/json")
-        .header("User-Agent", &user_agent);
-    if let Some(key) = cfg.api_key.as_deref().filter(|k| !k.trim().is_empty()) {
-        http_req = http_req.header("Ocp-Apim-Subscription-Key", key);
-    } else if let Some(token) = cfg.bearer_token.as_deref().filter(|t| !t.trim().is_empty()) {
-        http_req = http_req.header("Authorization", &format!("Bearer {token}"));
-    }
-
-    let response = http_req
-        .send_json(&body)
-        .map_err(|e| Error::Conversion(format!("document intelligence request failed: {e}")))?;
+    let service = polling::Service::DocumentIntelligence;
+    let started = std::time::Instant::now();
+    let response = azure_request(
+        agent
+            .post(&analyze_url)
+            .header("Content-Type", "application/json"),
+        &user_agent,
+        cfg.api_key.as_deref(),
+        cfg.bearer_token.as_deref(),
+    )
+    .send_json(&body)
+    .map_err(|e| service.request_error(e, timeout))?;
     let status = response.status().as_u16();
     let op_location = response
         .headers()
@@ -1242,86 +1266,32 @@ fn analyze_via_rest(
             ));
         };
         let poll_url = azure_poll_url(&cfg.endpoint, poll_url)?;
-        return poll_docintel_operation(&agent, cfg, &poll_url, &user_agent, timeout);
+        let result = service.poll(
+            timeout,
+            response.headers(),
+            || started.elapsed(),
+            std::thread::sleep,
+            |remaining| {
+                azure_request(
+                    agent.get(&poll_url),
+                    &user_agent,
+                    cfg.api_key.as_deref(),
+                    cfg.bearer_token.as_deref(),
+                )
+                .config()
+                .timeout_global(Some(remaining))
+                .build()
+                .call()
+            },
+        )?;
+        return extract_docintel_response_from_json(&result);
     }
 
-    let raw =
-        crate::limits::read_bounded(response.into_body().into_reader(), MAX_SERVICE_HTTP_BYTES)?;
+    let raw = service.read_body(response, timeout)?;
     let text = std::str::from_utf8(&raw).map_err(|e| {
         Error::Conversion(format!("document intelligence response is not UTF-8: {e}"))
     })?;
     parse_docintel_analyze_json(text)
-}
-
-#[cfg(feature = "llm")]
-fn poll_docintel_operation(
-    agent: &ureq::Agent,
-    cfg: &DocumentIntelligenceConfig,
-    poll_url: &str,
-    user_agent: &str,
-    timeout: Option<Duration>,
-) -> Result<DocumentIntelligenceResponse> {
-    let deadline = timeout.and_then(|d| std::time::Instant::now().checked_add(d));
-    const MAX_POLLS: usize = 60;
-
-    for attempt in 0..MAX_POLLS {
-        if let Some(dl) = deadline
-            && std::time::Instant::now() >= dl
-        {
-            return Err(Error::Timeout {
-                limit: timeout.unwrap_or(Duration::ZERO),
-            });
-        }
-        let mut req = agent.get(poll_url).header("User-Agent", user_agent);
-        if let Some(key) = cfg.api_key.as_deref().filter(|k| !k.trim().is_empty()) {
-            req = req.header("Ocp-Apim-Subscription-Key", key);
-        } else if let Some(token) = cfg.bearer_token.as_deref().filter(|t| !t.trim().is_empty()) {
-            req = req.header("Authorization", &format!("Bearer {token}"));
-        }
-
-        let resp = req
-            .call()
-            .map_err(|e| Error::Conversion(format!("document intelligence poll failed: {e}")))?;
-        let raw =
-            crate::limits::read_bounded(resp.into_body().into_reader(), MAX_SERVICE_HTTP_BYTES)?;
-        let text = std::str::from_utf8(&raw).map_err(|e| {
-            Error::Conversion(format!(
-                "document intelligence poll response is not UTF-8: {e}"
-            ))
-        })?;
-        let val: serde_json::Value = serde_json::from_str(text).map_err(|e| {
-            Error::Conversion(format!("invalid document intelligence poll JSON: {e}"))
-        })?;
-        let op_status = val
-            .get("status")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("");
-        match op_status {
-            "succeeded" => return extract_docintel_response_from_json(&val),
-            "failed" => {
-                let detail = val
-                    .get("error")
-                    .and_then(|e| e.get("message"))
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("analysis operation failed");
-                return Err(Error::Conversion(format!(
-                    "document intelligence failed: {detail}"
-                )));
-            }
-            "running" | "notStarted" if attempt + 1 < MAX_POLLS => {
-                std::thread::sleep(Duration::from_millis(250));
-            }
-            _ => {
-                return Err(Error::Conversion(format!(
-                    "unexpected document intelligence operation status: {op_status}"
-                )));
-            }
-        }
-    }
-
-    Err(Error::Conversion(
-        "document intelligence polling exceeded maximum attempts".into(),
-    ))
 }
 
 /// Build the Azure Document Intelligence `:analyze` REST URL for `cfg` and `req`.
@@ -2293,7 +2263,8 @@ pub struct ContentUnderstandingConfig {
     pub analyzer_modality: Option<ContentUnderstandingModality>,
     /// Accepted file types (defaults to all 31 supported types).
     pub file_types: Vec<ContentUnderstandingFileType>,
-    /// Optional HTTP request timeout.
+    /// Time budget for the REST request and all polling. Defaults to 120 seconds
+    /// even when unset. [`ConversionOptions::timeout`] takes precedence.
     pub timeout: Option<Duration>,
 }
 
@@ -2308,7 +2279,7 @@ impl ContentUnderstandingConfig {
             analyzer_id: None,
             analyzer_modality: None,
             file_types: ContentUnderstandingFileType::all(),
-            timeout: Some(Duration::from_secs(120)),
+            timeout: Some(DEFAULT_AZURE_TIMEOUT),
         }
     }
 
@@ -2567,23 +2538,24 @@ fn analyze_cu_via_rest(
     options: &ConversionOptions,
 ) -> Result<ContentUnderstandingResponse> {
     let analyze_url = build_cu_analyze_url(cfg, req.analyzer_id)?;
-    let timeout = options.timeout.or(cfg.timeout);
-    let agent = build_azure_agent(timeout);
+    let timeout = options
+        .timeout
+        .or(cfg.timeout)
+        .unwrap_or(DEFAULT_AZURE_TIMEOUT);
+    let agent = build_azure_agent(Some(timeout));
     let user_agent = format!("markitfast-cu/{}", env!("CARGO_PKG_VERSION"));
-
-    let mut http_req = agent
-        .post(&analyze_url)
-        .header("Content-Type", &req.content_type)
-        .header("User-Agent", &user_agent);
-    if let Some(key) = cfg.api_key.as_deref().filter(|k| !k.trim().is_empty()) {
-        http_req = http_req.header("Ocp-Apim-Subscription-Key", key);
-    } else if let Some(token) = cfg.bearer_token.as_deref().filter(|t| !t.trim().is_empty()) {
-        http_req = http_req.header("Authorization", &format!("Bearer {token}"));
-    }
-
-    let response = http_req
-        .send(req.bytes)
-        .map_err(|e| Error::Conversion(format!("content understanding request failed: {e}")))?;
+    let service = polling::Service::ContentUnderstanding;
+    let started = std::time::Instant::now();
+    let response = azure_request(
+        agent
+            .post(&analyze_url)
+            .header("Content-Type", &req.content_type),
+        &user_agent,
+        cfg.api_key.as_deref(),
+        cfg.bearer_token.as_deref(),
+    )
+    .send(req.bytes)
+    .map_err(|e| service.request_error(e, timeout))?;
     let status = response.status().as_u16();
     let op_location = response
         .headers()
@@ -2597,86 +2569,32 @@ fn analyze_cu_via_rest(
             ));
         };
         let poll_url = azure_poll_url(&cfg.endpoint, poll_url)?;
-        return poll_cu_operation(&agent, cfg, &poll_url, &user_agent, timeout);
+        let result = service.poll(
+            timeout,
+            response.headers(),
+            || started.elapsed(),
+            std::thread::sleep,
+            |remaining| {
+                azure_request(
+                    agent.get(&poll_url),
+                    &user_agent,
+                    cfg.api_key.as_deref(),
+                    cfg.bearer_token.as_deref(),
+                )
+                .config()
+                .timeout_global(Some(remaining))
+                .build()
+                .call()
+            },
+        )?;
+        return extract_cu_response_from_json(&result);
     }
 
-    let raw =
-        crate::limits::read_bounded(response.into_body().into_reader(), MAX_SERVICE_HTTP_BYTES)?;
+    let raw = service.read_body(response, timeout)?;
     let text = std::str::from_utf8(&raw).map_err(|e| {
         Error::Conversion(format!("content understanding response is not UTF-8: {e}"))
     })?;
     parse_cu_analyze_json(text)
-}
-
-#[cfg(feature = "llm")]
-fn poll_cu_operation(
-    agent: &ureq::Agent,
-    cfg: &ContentUnderstandingConfig,
-    poll_url: &str,
-    user_agent: &str,
-    timeout: Option<Duration>,
-) -> Result<ContentUnderstandingResponse> {
-    let deadline = timeout.and_then(|d| std::time::Instant::now().checked_add(d));
-    const MAX_POLLS: usize = 60;
-
-    for attempt in 0..MAX_POLLS {
-        if let Some(dl) = deadline
-            && std::time::Instant::now() >= dl
-        {
-            return Err(Error::Timeout {
-                limit: timeout.unwrap_or(Duration::ZERO),
-            });
-        }
-        let mut req = agent.get(poll_url).header("User-Agent", user_agent);
-        if let Some(key) = cfg.api_key.as_deref().filter(|k| !k.trim().is_empty()) {
-            req = req.header("Ocp-Apim-Subscription-Key", key);
-        } else if let Some(token) = cfg.bearer_token.as_deref().filter(|t| !t.trim().is_empty()) {
-            req = req.header("Authorization", &format!("Bearer {token}"));
-        }
-
-        let resp = req
-            .call()
-            .map_err(|e| Error::Conversion(format!("content understanding poll failed: {e}")))?;
-        let raw =
-            crate::limits::read_bounded(resp.into_body().into_reader(), MAX_SERVICE_HTTP_BYTES)?;
-        let text = std::str::from_utf8(&raw).map_err(|e| {
-            Error::Conversion(format!(
-                "content understanding poll response is not UTF-8: {e}"
-            ))
-        })?;
-        let val: serde_json::Value = serde_json::from_str(text).map_err(|e| {
-            Error::Conversion(format!("invalid content understanding poll JSON: {e}"))
-        })?;
-        let op_status = val
-            .get("status")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("");
-        match op_status {
-            "Succeeded" | "succeeded" => return extract_cu_response_from_json(&val),
-            "Failed" | "failed" => {
-                let detail = val
-                    .get("error")
-                    .and_then(|e| e.get("message"))
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("content understanding operation failed");
-                return Err(Error::Conversion(format!(
-                    "content understanding failed: {detail}"
-                )));
-            }
-            "Running" | "running" | "NotStarted" | "notStarted" if attempt + 1 < MAX_POLLS => {
-                std::thread::sleep(Duration::from_millis(250));
-            }
-            _ => {
-                return Err(Error::Conversion(format!(
-                    "unexpected content understanding operation status: {op_status}"
-                )));
-            }
-        }
-    }
-
-    Err(Error::Conversion(
-        "content understanding polling exceeded maximum attempts".into(),
-    ))
 }
 
 /// Build the Azure Content Understanding `:analyzeBinary` REST URL.
