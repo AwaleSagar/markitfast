@@ -1,14 +1,29 @@
 <!-- Generated from README.md by scripts/pypi_readme.py; edit README.md instead. -->
-<p align="center">
-  <img src="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/logo.svg" width="76" alt="">
-</p>
-
-<h1 align="center">markitfast</h1>
+<h1 align="center"><img src="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/logo.svg" width="36" align="absmiddle" alt=""> markitfast</h1>
 
 <p align="center">
   <strong>Turn PDFs, Office files and web pages into Markdown for LLMs.</strong><br>
-  Run locally with a single Rust binary or keep your existing
-  <a href="https://github.com/microsoft/markitdown">MarkItDown</a> Python calls.
+  <a href="https://github.com/AwaleSagar/markitfast#quick-start">Rust CLI quick start</a> · <a href="https://github.com/AwaleSagar/markitfast#python">Python API</a> · <a href="https://github.com/AwaleSagar/markitfast#benchmarks">Benchmarks</a>
+</p>
+
+<p align="center">
+  Windows 11 CLI · Fresh process per file<br>
+  markitfast <strong>101 PDFs/s</strong> · MarkItDown <strong>0.9 PDFs/s</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-bars.png"><img src="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-bars.png" width="720"
+    alt="Measured files per second, higher is better. markitfast converted 101 PDFs, 147 Word files, 140 Excel files or 139 PowerPoint files per second. MarkItDown converted 0.9 PDFs or 1.3 Office files per second."></a>
+</p>
+
+<p align="center">
+  Projected time for one million PDFs<br>
+  markitfast <strong>2.7 hours</strong> · MarkItDown <strong>13.1 days</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-1m-files.png"><img src="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-1m-files.png" width="720"
+    alt="Projected time for one million files, lower is better. For PDF, Word, Excel and PowerPoint respectively, markitfast would take 2.7, 1.9, 2.0 and 2.0 hours. MarkItDown would take 13.1, 9.1, 8.9 and 9.0 days."></a>
 </p>
 
 <p align="center">
@@ -19,17 +34,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/AwaleSagar/markitfast#quick-start">Quick start</a> ·
-  <a href="https://github.com/AwaleSagar/markitfast#supported-formats">Formats</a> ·
-  <a href="https://github.com/AwaleSagar/markitfast#benchmarks">Benchmarks</a> ·
+  <a href="https://github.com/AwaleSagar/markitfast#supported-formats">Supported formats</a> ·
   <a href="https://github.com/AwaleSagar/markitfast#use-it-with-ai-agents-mcp">MCP</a> ·
   <a href="https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md">User guide</a>
 </p>
-
-The default CLI runs offline in pure Rust and [limits input size, archive
-expansion and nesting depth](https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md#input-limits). In our
-[Windows benchmarks](https://github.com/AwaleSagar/markitfast#benchmarks), the Python API was **15–87× faster**
-than MarkItDown across 12 formats with both converters kept in memory.
 
 ## Quick start
 
@@ -43,6 +51,9 @@ cd markitfast
 ```
 
 ### Command line
+
+The pure Rust CLI runs offline by default and [limits input size, archive
+expansion and nesting depth](https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md#input-limits).
 
 Convert the [sample CSV](https://github.com/AwaleSagar/markitfast/blob/main/tests/fixtures/people.csv) to a Markdown table.
 
@@ -72,8 +83,8 @@ package from the repository root.
 python -m pip install ./crates/markitfast-py
 ```
 
-If you already use MarkItDown, change the import and keep the same
-`convert()` call.
+If you already use [MarkItDown](https://github.com/microsoft/markitdown),
+change the import and keep the same `convert()` call.
 
 ```python
 from markitfast import MarkItDown
@@ -121,11 +132,6 @@ for every file, so interpreter startup and imports account for much of the CLI g
 On Windows, peak memory during the Python benchmark was **44 MiB** for
 markitfast and **385 MiB** for MarkItDown.
 
-<p align="center">
-  <img src="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-bars.png" width="720"
-       alt="Windows CLI throughput with a fresh process per file. markitfast converted 101 PDFs, 147 Word files, 139 PowerPoint files or 140 Excel files per second. MarkItDown converted about one file per second.">
-</p>
-
 <details>
 <summary><strong>Speedups by format and benchmark methodology</strong></summary>
 
@@ -153,6 +159,10 @@ markitfast and **385 MiB** for MarkItDown.
   The three files over 500,000 bytes had three Python calls and one CLI run.
   The speedup for each format is the ratio of the tools’ geometric means of
   per-file median times.
+- **Charts.** The Windows CLI charts use the geometric mean time per file
+  for each format. We divide one second by that time to get files per second.
+  The million-file chart multiplies the measured time per file by one million,
+  assuming sequential conversions.
 - **Versions.** We compared markitfast `370dcdf` with
   [MarkItDown 0.1.10](https://github.com/microsoft/markitdown/tree/v0.1.10)
   on December 13, 2026, using Python 3.12 on Windows and 3.13 on the Pi.
@@ -160,19 +170,6 @@ markitfast and **385 MiB** for MarkItDown.
   transcripts.
 
 [Timing summary](https://github.com/AwaleSagar/markitfast/blob/main/benchmarks/results/speed_summary.json) · [Per-file timings](https://github.com/AwaleSagar/markitfast/blob/main/benchmarks/results/timings.csv) · [Apple M5 speed audit](https://github.com/AwaleSagar/markitfast/blob/main/docs/SPEED_AUDIT.md#fresh-same-machine-measurements)
-
-</details>
-
-<details>
-<summary><strong>What would one million files take?</strong></summary>
-
-This projection multiplies the measured Windows CLI time per file by one
-million. It assumes sequential conversions with a fresh process for each file.
-
-<p align="center">
-  <img src="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-1m-files.png" width="720"
-       alt="Projected time for one million PDFs on Windows, starting a new CLI process each time. MarkItDown would take 13.1 days and markitfast would take 2.7 hours.">
-</p>
 
 </details>
 
