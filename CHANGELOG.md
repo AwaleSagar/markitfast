@@ -13,6 +13,11 @@ breaking changes.
   Dependabot updates, citation metadata and a social preview image.
 - Release build workflow for wheels (Linux, macOS, Windows), an sdist and CLI archives,
   without publishing.
+- Prebuilt CLI binaries and Python wheels (#13). A version tag attaches CLI archives for
+  Linux x86_64/arm64, macOS arm64/x86_64 and Windows x64, the wheels, the sdist and
+  `SHA256SUMS` to a draft GitHub release with build provenance attestations, and
+  publishes abi3 wheels for CPython 3.10+ (including musllinux) to PyPI through trusted
+  publishing after a maintainer approves. Manual runs still only build.
 - `THIRD_PARTY_LICENSES.txt` with the notices of every crate in the binaries, shipped
   in wheels and CLI archives.
 - Public [release checklist](docs/RELEASE_CHECKLIST.md).

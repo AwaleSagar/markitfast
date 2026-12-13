@@ -4,10 +4,31 @@ Start in the repository root with stable Rust 1.89 or later. The examples use
 [files included in the repository](../tests/fixtures/NOTICE.md). See the
 [supported formats](../README.md#supported-formats) before choosing a file.
 
+## Prebuilt binaries and wheels
+
+v0.0.1 is source-only. From the next release, you will not need Rust:
+
+- **CLI.** Each [GitHub release](https://github.com/AwaleSagar/markitfast/releases)
+  includes an archive per platform: Linux x86_64 and arm64 (static musl builds),
+  macOS arm64 and x86_64, and Windows x64. Check the download against the
+  release's `SHA256SUMS` (for example `sha256sum -c SHA256SUMS --ignore-missing`),
+  unpack it and put `markitfast` (`markitfast.exe` on Windows) on your `PATH`.
+  To verify where an archive was built, run
+  `gh attestation verify <archive> --repo AwaleSagar/markitfast`.
+- **Python.** Once the package is on [PyPI](https://pypi.org/project/markitfast/),
+  `python -m pip install markitfast` installs a prebuilt wheel for CPython 3.10
+  or later on Linux (glibc and musl, x86_64 and arm64), macOS (universal2) and
+  Windows x64. Other platforms build from the sdist, which needs Rust.
+
+The CLI archives use the default, pure Rust build, without the opt-in
+[HTTP, plugin and Azure features](#optional-http-and-plugin-support). Build from
+source with Cargo features for those.
+
 ## Command line
 
-Run one conversion through Cargo, or install the CLI from this checkout for
-repeated use.
+With a [prebuilt binary](#prebuilt-binaries-and-wheels), replace
+`cargo run --locked --` with `markitfast`. From source, run one conversion
+through Cargo, or install the CLI from this checkout for repeated use.
 
 ```sh
 cargo run --locked -- tests/fixtures/people.csv
@@ -65,8 +86,10 @@ cargo run --locked --features python-plugins -- --list-plugins
 
 ## Python
 
-The Python package needs Python 3.10 or later and the Rust toolchain.
-These commands use a virtual environment at the repository root. On Windows
+The Python package needs Python 3.10 or later. A
+[prebuilt wheel](#prebuilt-binaries-and-wheels) needs nothing else; building
+from source also needs the Rust toolchain.
+These commands build from source in a virtual environment at the repository root. On Windows
 PowerShell, activate it with `.venv\Scripts\Activate.ps1`.
 
 ```sh
@@ -185,7 +208,7 @@ the expansion budget. The input cap does not bound total process memory.
 
 | Symptom | What to check |
 |---|---|
-| `markitfast` is missing from your shell | Run through Cargo or check the Cargo install directory on `PATH`. |
+| `markitfast` is missing from your shell | Run through Cargo, or check that the Cargo install directory or the unpacked release archive is on `PATH`. |
 | `import markitfast` fails | Activate the environment where you ran `maturin develop`. Rebuild after Rust changes. |
 | A URL produces a file error | Save the document locally and pass its path. |
 | An archive omits a file | Empty entries, unsupported compression methods, and files that cannot be converted may be skipped. Resource-limit errors stop conversion. |
