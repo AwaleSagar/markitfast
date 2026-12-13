@@ -43,8 +43,11 @@
 ## Quick start
 
 [**v0.0.1**](https://github.com/AwaleSagar/markitfast/releases/tag/v0.0.1)
-is a source-only pre-release. Install [stable Rust](https://rustup.rs/)
-(1.89 or later), then clone the repository.
+is a source-only pre-release. From the next release, each
+[GitHub release](https://github.com/AwaleSagar/markitfast/releases) includes
+CLI binaries for Linux, macOS and Windows, and `pip install markitfast`
+installs a prebuilt wheel without Rust. Until then, install
+[stable Rust](https://rustup.rs/) (1.89 or later), then clone the repository.
 
 ```sh
 git clone https://github.com/AwaleSagar/markitfast.git
@@ -75,6 +78,10 @@ Use `-o` to save the result to a file.
 cargo run --locked -- tests/fixtures/docx/sample.docx -o sample.md
 ```
 
+Once a release has binaries, download the archive for your platform from
+[Releases](https://github.com/AwaleSagar/markitfast/releases), check it against
+`SHA256SUMS`, unpack it and run `markitfast` in place of `cargo run --locked --`.
+
 ### Python
 
 In a [Python 3.10+ virtual environment](https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md#python), install the
@@ -83,6 +90,9 @@ package from the repository root.
 ```sh
 python -m pip install ./crates/markitfast-py
 ```
+
+Once markitfast is published on [PyPI](https://pypi.org/project/markitfast/),
+`python -m pip install markitfast` installs a prebuilt wheel instead.
 
 If you already use [MarkItDown](https://github.com/microsoft/markitdown),
 change the import and keep the same `convert()` call.
