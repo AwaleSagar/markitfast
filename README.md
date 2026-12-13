@@ -85,18 +85,34 @@ The [macOS report](benchmarks/REPORT.md) records six misses against the
 
 [Per-file timings](benchmarks/results/timings.csv) · [All formats](benchmarks/results/speed_summary.json) · [Reproduce the benchmarks](benchmarks/README.md)
 
-<details>
-<summary>December 12 Windows charts and one-million-file projection</summary>
+### Files per second
 
-These charts use the [earlier Windows measurements](benchmarks/results/2026-12-12.json).
-The first shows cold CLI throughput. The second projects the time for a million
-sequential conversions from the same measurements.
+When each program starts fresh for every file, the way a script calls a
+command-line tool, markitfast converts about 100 files in the time MarkItDown
+converts one. This chart uses the
+[December 12 Windows measurements](benchmarks/results/2026-12-12.json).
 
-![Windows CLI throughput for PDF, Word, Excel and PowerPoint, with 105× to 111× speedups](docs/images/markitfast-vs-markitdown-bars.png)
+<p align="center">
+  <img src="docs/images/markitfast-vs-markitdown-bars.png" width="720"
+       alt="Hand-drawn bar chart of files converted per second on a Windows 11 desktop, with each program started fresh for every file. MarkItDown converts about 1 file per second (0.9 for PDF, 1.3 for Word, Excel and PowerPoint). markitfast converts 97 PDF, 137 Word, 138 Excel and 134 PowerPoint files per second, 105 to 111 times faster.">
+</p>
 
-![Projected time for a million sequential conversions on Windows, from 2.0 to 2.9 hours with markitfast](docs/images/markitfast-vs-markitdown-1m-files.png)
+Most of that gap is startup. Across the tested formats, each MarkItDown run takes 0.75–1.1 s, mostly
+starting Python and loading its libraries, while markitfast finishes in 7–13 ms,
+most of which is Windows starting the process.
 
-</details>
+### One million files
+
+Projected from the same measurements, converting a million files one after
+another takes days with MarkItDown and hours with markitfast.
+
+<p align="center">
+  <img src="docs/images/markitfast-vs-markitdown-1m-files.png" width="720"
+       alt="Hand-drawn bar chart of the projected time to convert one million files one after another on a Windows 11 desktop. MarkItDown would take 13.2 days for PDF, 9.1 days for Word, 8.9 days for Excel and 9.0 days for PowerPoint. markitfast would take 2.9, 2.0, 2.0 and 2.1 hours, 105 to 111 times faster.">
+</p>
+
+The projection multiplies each measured time per file by one million. Running
+conversions in parallel would shorten both times; it isn't included here.
 
 ## Supported formats
 
