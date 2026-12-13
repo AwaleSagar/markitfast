@@ -953,6 +953,35 @@ fn docintel_mock_client_front_matter_comments_and_ocr_feature_gating() {
     assert!(parse_docintel_analyze_json("{bad json").is_err());
 }
 
+#[test]
+fn azure_analyze_urls_require_valid_https_endpoints() {
+    let info = StreamInfo::with_extension("pdf");
+    let req = DocumentIntelligenceRequest {
+        bytes: b"%PDF",
+        stream_info: &info,
+        model_id: "prebuilt-layout",
+        features: Vec::new(),
+        query_fields: Vec::new(),
+    };
+    for endpoint in [
+        "http://example.org",
+        "https://",
+        "https://user:private@example.org",
+        "https://example.org/#fragment",
+        "invalid",
+    ] {
+        let di = DocumentIntelligenceConfig::new(endpoint);
+        let cu = ContentUnderstandingConfig::new(endpoint);
+        for err in [
+            build_docintel_analyze_url(&di, &req).unwrap_err(),
+            build_cu_analyze_url(&cu, "prebuilt-documentSearch").unwrap_err(),
+        ] {
+            assert!(matches!(err, Error::Conversion(_)));
+            assert!(!err.to_string().contains("private"));
+        }
+    }
+}
+
 #[cfg(not(feature = "llm"))]
 #[test]
 fn docintel_returns_feature_disabled_without_llm_feature() {

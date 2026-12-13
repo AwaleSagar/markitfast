@@ -1325,6 +1325,14 @@ fn read_i32_le(bytes: &[u8], offset: usize) -> Option<i32> {
 /// Build a `ureq::Agent` wired to the `rustls` `ring` crypto provider.
 #[cfg(feature = "llm")]
 pub(crate) fn build_http_agent(timeout: Option<std::time::Duration>) -> ureq::Agent {
+    http_agent_builder(timeout).build().new_agent()
+}
+
+/// Share TLS and timeout settings while allowing service-specific request policies.
+#[cfg(feature = "llm")]
+pub(crate) fn http_agent_builder(
+    timeout: Option<std::time::Duration>,
+) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     #[expect(
         deprecated,
         reason = "workspace Cargo.toml enables rustls with the ring crypto provider only"
@@ -1338,7 +1346,7 @@ pub(crate) fn build_http_agent(timeout: Option<std::time::Duration>) -> ureq::Ag
     if let Some(dur) = timeout {
         builder = builder.timeout_global(Some(dur));
     }
-    builder.build().new_agent()
+    builder
 }
 
 #[cfg(test)]

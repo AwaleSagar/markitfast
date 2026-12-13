@@ -877,7 +877,8 @@ impl DocumentIntelligenceFileType {
 /// Configuration for [`DocumentIntelligenceConverter`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentIntelligenceConfig {
-    /// Azure Document Intelligence endpoint URL (e.g. `"https://<name>.cognitiveservices.azure.com"`).
+    /// Azure Document Intelligence HTTPS endpoint (e.g. `https://<name>.cognitiveservices.azure.com`).
+    /// The REST client only polls the same origin and does not follow redirects.
     pub endpoint: String,
     /// Optional Azure subscription key (`Ocp-Apim-Subscription-Key`).
     pub api_key: Option<String>,
@@ -1141,6 +1142,54 @@ impl Converter for DocumentIntelligenceConverter {
     }
 }
 
+// Azure credentials belong only to the configured HTTPS origin. Never include
+// the raw URL in validation errors because its query can contain a token.
+fn azure_https_url(raw: &str, kind: &str) -> Result<url::Url> {
+    let invalid = || {
+        Error::Conversion(format!(
+            "invalid azure {kind}: expected an HTTPS URL without credentials or fragment"
+        ))
+    };
+    let url = url::Url::parse(raw.trim()).map_err(|_| invalid())?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
+fn azure_analyze_url(endpoint: &str, path: &str) -> Result<url::Url> {
+    let mut url = azure_https_url(endpoint, "endpoint")?;
+    url.set_path(&format!("{}/{path}", url.path().trim_end_matches('/')));
+    Ok(url)
+}
+
+#[cfg(feature = "llm")]
+fn azure_poll_url(endpoint: &str, location: &str) -> Result<String> {
+    let origin = azure_https_url(endpoint, "endpoint")?.origin();
+    let url = azure_https_url(location, "Operation-Location")?;
+    if url.origin() != origin {
+        return Err(Error::Conversion(
+            "azure Operation-Location must have the same origin as the endpoint".into(),
+        ));
+    }
+    // Send exactly the normalized URL whose origin was checked.
+    Ok(url.into())
+}
+
+#[cfg(feature = "llm")]
+fn build_azure_agent(timeout: Option<Duration>) -> ureq::Agent {
+    // A redirect would bypass the origin check for the subscription key.
+    super::image::http_agent_builder(timeout)
+        .https_only(true)
+        .max_redirects(0)
+        .build()
+        .new_agent()
+}
+
 #[cfg(not(feature = "llm"))]
 fn analyze_via_rest(
     _cfg: &DocumentIntelligenceConfig,
@@ -1164,7 +1213,7 @@ fn analyze_via_rest(
     let body = serde_json::json!({ "base64Source": encoded });
 
     let timeout = options.timeout.or(cfg.timeout);
-    let agent = super::image::build_http_agent(timeout);
+    let agent = build_azure_agent(timeout);
     let user_agent = format!("markitfast-docintel/{}", env!("CARGO_PKG_VERSION"));
 
     let mut http_req = agent
@@ -1184,8 +1233,7 @@ fn analyze_via_rest(
     let op_location = response
         .headers()
         .get("operation-location")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
+        .and_then(|v| v.to_str().ok());
 
     if status == 202 {
         let Some(poll_url) = op_location else {
@@ -1193,6 +1241,7 @@ fn analyze_via_rest(
                 "document intelligence 202 response missing Operation-Location header".into(),
             ));
         };
+        let poll_url = azure_poll_url(&cfg.endpoint, poll_url)?;
         return poll_docintel_operation(&agent, cfg, &poll_url, &user_agent, timeout);
     }
 
@@ -1279,18 +1328,17 @@ fn poll_docintel_operation(
 ///
 /// # Errors
 ///
-/// Returns [`Error::Conversion`] if `cfg.endpoint` is not a valid URL.
+/// Returns [`Error::Conversion`] unless `cfg.endpoint` is a valid HTTPS URL
+/// without embedded credentials or a fragment.
 pub fn build_docintel_analyze_url(
     cfg: &DocumentIntelligenceConfig,
     req: &DocumentIntelligenceRequest<'_>,
 ) -> Result<String> {
-    let base = cfg.endpoint.trim().trim_end_matches('/');
-    let raw = format!(
-        "{base}/documentintelligence/documentModels/{}:analyze",
+    let path = format!(
+        "documentintelligence/documentModels/{}:analyze",
         req.model_id
     );
-    let mut parsed = url::Url::parse(&raw)
-        .map_err(|e| Error::Conversion(format!("invalid document intelligence endpoint: {e}")))?;
+    let mut parsed = azure_analyze_url(&cfg.endpoint, &path)?;
     {
         let mut pairs = parsed.query_pairs_mut();
         pairs.append_pair("api-version", &cfg.api_version);
@@ -2230,7 +2278,8 @@ pub fn resolve_cu_analyzer_modality(
 /// Configuration for [`ContentUnderstandingConverter`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContentUnderstandingConfig {
-    /// Azure Content Understanding endpoint URL.
+    /// Azure Content Understanding HTTPS endpoint.
+    /// The REST client only polls the same origin and does not follow redirects.
     pub endpoint: String,
     /// Optional Azure subscription key (`Ocp-Apim-Subscription-Key`).
     pub api_key: Option<String>,
@@ -2519,7 +2568,7 @@ fn analyze_cu_via_rest(
 ) -> Result<ContentUnderstandingResponse> {
     let analyze_url = build_cu_analyze_url(cfg, req.analyzer_id)?;
     let timeout = options.timeout.or(cfg.timeout);
-    let agent = super::image::build_http_agent(timeout);
+    let agent = build_azure_agent(timeout);
     let user_agent = format!("markitfast-cu/{}", env!("CARGO_PKG_VERSION"));
 
     let mut http_req = agent
@@ -2539,8 +2588,7 @@ fn analyze_cu_via_rest(
     let op_location = response
         .headers()
         .get("operation-location")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
+        .and_then(|v| v.to_str().ok());
 
     if status == 202 {
         let Some(poll_url) = op_location else {
@@ -2548,6 +2596,7 @@ fn analyze_cu_via_rest(
                 "content understanding 202 response missing Operation-Location header".into(),
             ));
         };
+        let poll_url = azure_poll_url(&cfg.endpoint, poll_url)?;
         return poll_cu_operation(&agent, cfg, &poll_url, &user_agent, timeout);
     }
 
@@ -2634,12 +2683,11 @@ fn poll_cu_operation(
 ///
 /// # Errors
 ///
-/// Returns [`Error::Conversion`] if `cfg.endpoint` is not a valid URL.
+/// Returns [`Error::Conversion`] unless `cfg.endpoint` is a valid HTTPS URL
+/// without embedded credentials or a fragment.
 pub fn build_cu_analyze_url(cfg: &ContentUnderstandingConfig, analyzer_id: &str) -> Result<String> {
-    let base = cfg.endpoint.trim().trim_end_matches('/');
-    let raw = format!("{base}/contentunderstanding/analyzers/{analyzer_id}:analyzeBinary");
-    let mut parsed = url::Url::parse(&raw)
-        .map_err(|e| Error::Conversion(format!("invalid content understanding endpoint: {e}")))?;
+    let path = format!("contentunderstanding/analyzers/{analyzer_id}:analyzeBinary");
+    let mut parsed = azure_analyze_url(&cfg.endpoint, &path)?;
     parsed
         .query_pairs_mut()
         .append_pair("api-version", &cfg.api_version);
@@ -3091,6 +3139,41 @@ fn decode_basic_html_entities(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "llm")]
+    #[test]
+    fn azure_polling_requires_the_configured_https_origin() {
+        let endpoint = "https://EXAMPLE.org/base";
+        assert_eq!(
+            azure_poll_url(endpoint, "https://example.org:443/jobs/1?api-version=v1").unwrap(),
+            "https://example.org/jobs/1?api-version=v1"
+        );
+        let custom_port = "https://example.org:8443/jobs/1";
+        assert_eq!(
+            azure_poll_url(custom_port, custom_port).unwrap(),
+            custom_port
+        );
+        for location in [
+            "http://example.org/jobs/1",
+            "https://other.example.org/jobs/1?token=private",
+            "https://user:private@example.org/jobs/1",
+            "https://example.org/jobs/1#fragment",
+            custom_port,
+            "/jobs/1",
+            "invalid",
+        ] {
+            let err = azure_poll_url(endpoint, location).unwrap_err();
+            assert!(!err.to_string().contains("private"));
+        }
+    }
+
+    #[cfg(feature = "llm")]
+    #[test]
+    fn azure_agent_disables_redirects_for_all_requests() {
+        let agent = build_azure_agent(None);
+        assert!(agent.config().https_only());
+        assert_eq!(agent.config().max_redirects(), 0);
+    }
 
     #[test]
     fn bing_redirect_url_decoding_handles_base64url_and_passthrough() {
