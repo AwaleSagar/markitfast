@@ -111,3 +111,10 @@ def test_read_only_stream_without_seekable():
         read = BytesIO(b"hello").read
 
     assert MarkItDown().convert(Reader(), file_extension=".txt").markdown == "hello"
+
+
+def test_ragged_csv_padding_is_a_terminal_resource_limit(tmp_path):
+    path = tmp_path / "ragged.csv"
+    path.write_bytes(b"," * 4096 + b"\n" + b'"x,y"\n' * 4096)
+    with pytest.raises(ResourceLimitExceeded, match="CSV table"):
+        MarkItDown().convert(path)

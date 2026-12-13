@@ -36,6 +36,13 @@ pub enum Error {
         limit: usize,
     },
 
+    /// The parsed or padded CSV table exceeds the cell budget.
+    #[error("CSV table exceeds the {limit}-cell limit")]
+    TableCellLimitExceeded {
+        /// Maximum number of cells, including padding.
+        limit: usize,
+    },
+
     /// Cumulative unpacked bytes from archives exceed the configured limit.
     #[error("unpacked archive size exceeds the {limit}-byte limit")]
     UnpackedLimitExceeded {
@@ -136,7 +143,10 @@ impl Error {
         self.is_archive_limit()
             || matches!(
                 self,
-                Self::InputTooLarge { .. } | Self::PdfLimitExceeded(_) | Self::Timeout { .. }
+                Self::InputTooLarge { .. }
+                    | Self::TableCellLimitExceeded { .. }
+                    | Self::PdfLimitExceeded(_)
+                    | Self::Timeout { .. }
             )
     }
 

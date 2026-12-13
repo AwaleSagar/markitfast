@@ -3,6 +3,13 @@
 use super::{decode_text, escape_cell};
 use crate::{ConversionOptions, Converter, DocumentConverterResult, Result, StreamInfo};
 
+// A wide header followed by short records can produce quadratic output.
+const MAX_CELLS: usize = 8 * 1024 * 1024;
+
+fn cell_limit() -> crate::Error {
+    crate::Error::TableCellLimitExceeded { limit: MAX_CELLS }
+}
+
 /// CSV to a GitHub-Flavored Markdown table, matching MarkItDown's `CsvConverter`.
 pub struct CsvConverter;
 
@@ -35,7 +42,7 @@ impl Converter for CsvConverter {
             )));
         }
 
-        let mut rows = parse_csv_rows(&text);
+        let mut rows = parse_csv_rows(&text)?;
         trim_outer_blank_rows(&mut rows);
 
         if rows.is_empty() {
@@ -45,6 +52,10 @@ impl Converter for CsvConverter {
         let width = rows.iter().map(Vec::len).max().unwrap_or(0);
         if width == 0 {
             return Ok(DocumentConverterResult::new(""));
+        }
+
+        if width.saturating_mul(rows.len()) > MAX_CELLS {
+            return Err(cell_limit());
         }
 
         let mut out = String::with_capacity(text.len().saturating_add(rows.len() * 8));
@@ -88,6 +99,7 @@ fn render_simple_table(text: &str) -> Option<String> {
     let has_quotes = text.contains('"');
     let mut out = String::with_capacity(text.len());
     let mut width = 0;
+    let mut remaining = MAX_CELLS;
     for (index, row) in text.lines().enumerate() {
         if row.is_empty() || row.contains('\r') {
             return None;
@@ -95,6 +107,7 @@ fn render_simple_table(text: &str) -> Option<String> {
         let mut columns = 0;
         out.push('|');
         for field in row.split(',') {
+            remaining = remaining.checked_sub(1)?;
             // A split inside a quoted field leaves an unmatched quote. Discard
             // the tentative output and reparse the full input in that case.
             let cell = if has_quotes {
@@ -132,7 +145,8 @@ fn render_simple_table(text: &str) -> Option<String> {
 /// Parse RFC 4180 CSV supporting `\n`, `\r\n`, and standalone `\r` record separators,
 /// quoted multi-line cells, and explicit empty rows (`Vec::new()`) for blank lines
 /// (matching Python's `csv.reader` with `newline=""`).
-fn parse_csv_rows(input: &str) -> Vec<Vec<String>> {
+fn parse_csv_rows(input: &str) -> Result<Vec<Vec<String>>> {
+    let mut remaining = MAX_CELLS;
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut row: Vec<String> = Vec::new();
     let mut field = String::new();
@@ -155,6 +169,10 @@ fn parse_csv_rows(input: &str) -> Vec<Vec<String>> {
             continue;
         }
 
+        // Charge blank rows too. Delimiters inside quoted data never reach here.
+        if matches!(ch, ',' | '\r' | '\n') {
+            remaining = remaining.checked_sub(1).ok_or_else(cell_limit)?;
+        }
         match ch {
             '"' if !field_started => {
                 in_quotes = true;
@@ -184,11 +202,14 @@ fn parse_csv_rows(input: &str) -> Vec<Vec<String>> {
 
     // Flush any trailing record without a final newline.
     if field_started || !row.is_empty() {
+        if remaining == 0 {
+            return Err(cell_limit());
+        }
         row.push(field);
         rows.push(row);
     }
 
-    rows
+    Ok(rows)
 }
 
 fn finish_row(
@@ -241,6 +262,16 @@ fn trim_outer_blank_rows(rows: &mut Vec<Vec<String>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_quadratic_padding_before_rendering() {
+        let input = format!("{}\n{}", ",".repeat(4096), "x\n".repeat(4096));
+        let error = crate::MarkItFast::new()
+            .convert_bytes(input.as_bytes(), &StreamInfo::with_extension("csv"))
+            .unwrap_err();
+        assert!(matches!(error, crate::Error::TableCellLimitExceeded { .. }));
+        assert!(error.is_resource_limit());
+    }
 
     #[test]
     fn simple_table_preserves_empty_cells_and_unicode_and_defers_special_cases() {
