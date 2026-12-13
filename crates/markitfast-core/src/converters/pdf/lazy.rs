@@ -1264,10 +1264,20 @@ fn hex_nibble(b: u8) -> Option<u8> {
 }
 
 fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return None;
+    let (&first, rest) = needle.split_first()?;
+    let last_start = haystack.len().checked_sub(needle.len())?;
+    // Scan for the first byte, then compare the remainder: much cheaper than
+    // a slice comparison at every window.
+    let mut start = 0usize;
+    while start <= last_start {
+        let candidates = haystack.get(start..=last_start)?;
+        start += candidates.iter().position(|&b| b == first)?;
+        if haystack.get(start + 1..start + needle.len()) == Some(rest) {
+            return Some(start);
+        }
+        start += 1;
     }
-    haystack.windows(needle.len()).position(|w| w == needle)
+    None
 }
 
 fn rfind_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -1275,4 +1285,44 @@ fn rfind_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         return None;
     }
     haystack.windows(needle.len()).rposition(|w| w == needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn naive_find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        if needle.is_empty() || needle.len() > haystack.len() {
+            return None;
+        }
+        haystack.windows(needle.len()).position(|w| w == needle)
+    }
+
+    #[test]
+    fn find_subslice_matches_naive_search() {
+        let hay = b"<< /Subtype /Form /Resources << /ExtGState 5 0 R >> >> stream\nq 1 0 0 1 0 0 cm S\nendstream SS";
+        let needles: [&[u8]; 12] = [
+            b"",
+            b"/",
+            b"/Form",
+            b"/Font",
+            b"stream",
+            b"endstream",
+            b" S",
+            b"\nS",
+            b"SS",
+            b"S",
+            b"<<",
+            b"not present at all and longer than nothing",
+        ];
+        for start in 0..hay.len() {
+            let h = &hay[start..];
+            for n in needles {
+                assert_eq!(find_subslice(h, n), naive_find(h, n), "{start} {n:?}");
+            }
+        }
+        assert_eq!(find_subslice(b"", b"a"), None);
+        assert_eq!(find_subslice(b"aaab", b"aab"), Some(1));
+        assert_eq!(find_subslice(b"ab", b"ab"), Some(0));
+    }
 }

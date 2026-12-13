@@ -376,7 +376,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
     ) -> Result<()> {
         let mut operands: Vec<Operand> = Vec::with_capacity(16);
         let mut pos = 0usize;
-        let default_font = PdfFont::fallback_helvetica();
+        let default_font = PdfFont::shared_fallback_helvetica();
 
         while pos < data.len() {
             skip_ws_and_comments(data, &mut pos);
@@ -417,7 +417,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                                 &operands,
                                 resources_chain,
                                 font_scope,
-                                &default_font,
+                                default_font,
                                 xobj_depth,
                             )?;
                             operands.clear();
@@ -450,7 +450,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                             &operands,
                             resources_chain,
                             font_scope,
-                            &default_font,
+                            default_font,
                             xobj_depth,
                         )?;
                         operands.clear();
@@ -1717,17 +1717,41 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
+/// Exact powers of ten for the [`read_number`] fast path.
+const EXACT_POW10: [f64; 16] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+];
+
+/// Most digits the fast path accumulates: `10^15 < 2^53`, so the mantissa is exact.
+const FAST_PATH_MAX_DIGITS: usize = EXACT_POW10.len() - 1;
+
 fn read_number(data: &[u8], pos: &mut usize) -> Option<f64> {
     let start = *pos;
     let mut i = start;
-    if matches!(data.get(i), Some(b'+' | b'-')) {
-        i += 1;
-    }
-    let mut has_digit = false;
+    let negative = match data.get(i) {
+        Some(b'-') => {
+            i += 1;
+            true
+        }
+        Some(b'+') => {
+            i += 1;
+            false
+        }
+        _ => false,
+    };
     let mut has_dot = false;
+    let mut mantissa: u64 = 0;
+    let mut digits = 0usize;
+    let mut frac_digits = 0usize;
     while let Some(&b) = data.get(i) {
         if b.is_ascii_digit() {
-            has_digit = true;
+            digits += 1;
+            if digits <= FAST_PATH_MAX_DIGITS {
+                mantissa = mantissa * 10 + u64::from(b - b'0');
+            }
+            if has_dot {
+                frac_digits += 1;
+            }
             i += 1;
         } else if b == b'.' && !has_dot {
             has_dot = true;
@@ -1736,7 +1760,7 @@ fn read_number(data: &[u8], pos: &mut usize) -> Option<f64> {
             break;
         }
     }
-    if !has_digit {
+    if digits == 0 {
         return None;
     }
     // Ensure token ends at whitespace or delimiter.
@@ -1746,9 +1770,24 @@ fn read_number(data: &[u8], pos: &mut usize) -> Option<f64> {
     {
         return None;
     }
-    let slice = data.get(start..i)?;
-    let s = std::str::from_utf8(slice).ok()?;
-    let val = s.parse::<f64>().ok()?;
+    // Clinger's fast path: an exact integer mantissa below 2^53 divided by an
+    // exact power of ten is correctly rounded, so it equals `str::parse::<f64>`.
+    let fast = if digits <= FAST_PATH_MAX_DIGITS {
+        EXACT_POW10.get(frac_digits).map(|&scale| {
+            // Exact: the mantissa is below 10^15 < 2^53.
+            let value = mantissa as f64 / scale;
+            if negative { -value } else { value }
+        })
+    } else {
+        None
+    };
+    let val = match fast {
+        Some(v) => v,
+        None => {
+            let slice = data.get(start..i)?;
+            std::str::from_utf8(slice).ok()?.parse::<f64>().ok()?
+        }
+    };
     *pos = i;
     Some(val)
 }
@@ -1952,6 +1991,89 @@ fn pdf_array_to_matrix(doc: &Document, arr: &[Object]) -> Option<Matrix> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_number_respects_token_boundaries() {
+        for input in ["", "-", "+.", ".", "1.2.3", "1e3", "2cm", "3é"] {
+            let mut pos = 0;
+            assert_eq!(read_number(input.as_bytes(), &mut pos), None);
+            assert_eq!(pos, 0);
+        }
+        for tail in ["", "/", "]", "\n", "%comment"] {
+            let token = format!("q -.25{tail}");
+            let mut pos = 2;
+            assert_eq!(read_number(token.as_bytes(), &mut pos), Some(-0.25));
+            assert_eq!(pos, 6);
+        }
+    }
+
+    #[test]
+    fn read_number_matches_std_parse_bit_for_bit() {
+        let mut cases: Vec<String> = [
+            "0",
+            "-0",
+            "+0",
+            "0.",
+            ".5",
+            "-.5",
+            "+.25",
+            "5.",
+            "-0.0",
+            "1",
+            "-1",
+            "612",
+            "792",
+            "0.1",
+            "0.2",
+            "0.3",
+            "1.1",
+            "-12.75",
+            "3.14159",
+            "0.000001",
+            "123456789012345",
+            "1234567890123456",
+            "12345678901234567890",
+            "0.1234567890123456789",
+            "9007199254740993",
+            "-999999999999999.9",
+            "00000000000000001.5",
+            "1e5",
+        ]
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+        // Deterministic spread of mantissas and decimal positions.
+        let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+        for _ in 0..20_000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let digits = format!(
+                "{}",
+                seed % 10_u64.pow(u32::try_from(seed % 19).unwrap() + 1)
+            );
+            let dot = usize::try_from(seed >> 40).unwrap() % (digits.len() + 1);
+            let sign = ["", "-", "+"][usize::try_from(seed >> 60).unwrap() % 3];
+            cases.push(format!("{sign}{}.{}", &digits[..dot], &digits[dot..]));
+        }
+        for case in &cases {
+            let bytes = format!("{case} ");
+            let mut pos = 0;
+            let got = read_number(bytes.as_bytes(), &mut pos);
+            let want = case.parse::<f64>().ok().filter(|_| {
+                case.bytes()
+                    .all(|b| b.is_ascii_digit() || b"+-.".contains(&b))
+            });
+            assert_eq!(
+                got.map(f64::to_bits),
+                want.map(f64::to_bits),
+                "case {case:?}"
+            );
+            if got.is_some() {
+                assert_eq!(pos, case.len(), "case {case:?}");
+            }
+        }
+    }
 
     #[test]
     fn literal_and_hex_string_lexer_handles_escapes_and_nested_parens() {

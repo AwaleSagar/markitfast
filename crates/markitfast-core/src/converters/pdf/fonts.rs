@@ -134,6 +134,15 @@ impl PdfFont {
         }
     }
 
+    /// The [`fallback_helvetica`](Self::fallback_helvetica) font, built once per process.
+    ///
+    /// Every content stream needs a default font; building its 256-entry
+    /// encoding table per stream dominated documents with many form XObjects.
+    pub(crate) fn shared_fallback_helvetica() -> &'static Self {
+        static FALLBACK: std::sync::OnceLock<PdfFont> = std::sync::OnceLock::new();
+        FALLBACK.get_or_init(Self::fallback_helvetica)
+    }
+
     /// Parse a PDF `/Font` dictionary into a cached [`PdfFont`].
     pub(crate) fn from_dict(doc: &Document, font_dict: &Dictionary) -> Self {
         let subtype = font_dict
