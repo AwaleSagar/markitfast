@@ -1,0 +1,60 @@
+name: Parity
+
+# Runs MarkItDown's pinned test suite against markitfast, reports the result
+# per format and checks that docs/PARITY.md matches it. upstream.yml stays the
+# pass/fail gate for the suite itself and is locked; this job only reports.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    name: MarkItDown parity by format (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/markitdown
+          ref: 06dd724d5ea980f03a25de87a02f5d25c68addd3
+          path: tmp/markitdown
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install local media test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libimage-exiftool-perl ffmpeg flac
+      - name: Run the suite and record each case
+        id: run
+        run: |
+          python -m venv "$RUNNER_TEMP/parity"
+          source "$RUNNER_TEMP/parity/bin/activate"
+          python -m pip install -r tests/upstream/requirements.txt
+          python -I scripts/parity_report.py selftest
+          python -I scripts/parity_report.py run "$RUNNER_TEMP/parity.json"
+      - name: Check docs/PARITY.md is current
+        run: python -I scripts/parity_report.py render "$RUNNER_TEMP/parity.json" --check
+      - name: Publish the regenerated table
+        if: always() && steps.run.outcome == 'success'
+        run: |
+          python -I scripts/parity_report.py render "$RUNNER_TEMP/parity.json"
+          cp "$RUNNER_TEMP/parity.json" parity.json
+          sed -n '/parity:begin/,/parity:end/p' docs/PARITY.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.run.outcome == 'success'
+        with:
+          name: parity
+          path: |
+            docs/PARITY.md
+            parity.json
