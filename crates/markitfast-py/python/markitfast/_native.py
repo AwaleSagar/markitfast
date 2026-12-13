@@ -116,6 +116,7 @@ def new_session(
         pdf_limits = pdf_budget.limits if pdf_budget is not None else PdfLimits()
     style_map = options.get("style_map")
     llm_prompt = options.get("llm_prompt")
+    ocr_language = options.get("ocr_language")
     return native.Session(
         archive=archive_tuple(archive_limits),
         archive_used=used,
@@ -125,6 +126,9 @@ def new_session(
         llm_prompt=llm_prompt if isinstance(llm_prompt, str) else None,
         strict=bool(options.get("strict", False)),
         native_pdf=options.get("native_pdf", True),
+        warn_on_scanned_pages=bool(options.get("warn_on_scanned_pages", False)),
+        ocr=options.get("ocr"),
+        language=ocr_language if isinstance(ocr_language, str) else None,
     )
 
 
@@ -226,7 +230,7 @@ def accepts(name: str, stream: BinaryIO, info: StreamInfo, **options: Any) -> bo
 
 
 def convert(name: str, stream: BinaryIO, info: StreamInfo, **options: Any):
-    """Run one native converter, returning ``(markdown, title)``."""
+    """Run one native converter, returning ``(markdown, title, warnings)``."""
     data = read_remaining(stream)
     try:
         return current_session(**options).convert_one(name, data, info_tuple(info))

@@ -9,7 +9,9 @@
 //!   paragraph & list reconstruction, soft-hyphen de-hyphenation, and MasterFormat
 //!   partial numbering merging.
 //! - Bordered (vector-ruled) and borderless / mixed prose+table GFM table extraction.
-//! - Scanned / image-only page detection with opt-in OCR hook behind the `ocr` feature.
+//! - Scanned / image-only page detection, opt-in warnings
+//!   ([`crate::ConversionOptions::warn_on_scanned_pages`]), and opt-in OCR behind the
+//!   `ocr` feature (`TesseractOcr`, `VisionOcrBackend`, or a custom `PdfOcrBackend`).
 //! - Strict enforcement of [`crate::PdfLimits`], timeouts, ZIP-header rejection, and
 //!   bounded stream decompression.
 
@@ -19,6 +21,8 @@ mod layout;
 mod lazy;
 pub mod ocr;
 mod tables;
+#[cfg(feature = "ocr")]
+mod tesseract;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -31,12 +35,17 @@ use self::content::{
 use self::fonts::{PdfFont, decode_pdf_text_string, obj_as_f64, resolve_dict, resolve_obj};
 use self::layout::{RenderOptions, merge_partial_numbering_lines, render_blocks};
 #[cfg(feature = "ocr")]
-pub use self::ocr::{PdfOcrBackend, ScannedPageImage};
-use self::ocr::{ScannedPageInfo, is_scanned_page};
+pub use self::ocr::{
+    DEFAULT_OCR_PROMPT, OcrImageFile, OcrImageFormat, PdfOcrBackend, ScannedPageImage,
+    VisionOcrBackend,
+};
+use self::ocr::{ScannedPageInfo, is_scanned_page, scanned_page_message};
 use self::tables::build_page_blocks;
+#[cfg(feature = "ocr")]
+pub use self::tesseract::TesseractOcr;
 use crate::converter::{
-    ConversionOptions, Converter, DocumentConverterResult, PRIORITY_SPECIFIC_FILE_FORMAT,
-    StreamInfo,
+    ConversionOptions, ConversionWarning, Converter, DocumentConverterResult,
+    PRIORITY_SPECIFIC_FILE_FORMAT, StreamInfo, WarningKind,
 };
 use crate::limits::{ConversionContext, ResourceTracker};
 use crate::{Error, Result};
@@ -47,9 +56,24 @@ const MAX_PDF_PAGES: usize = 50_000;
 const MAX_PDF_STREAM_BYTES: usize = 256 * 1024 * 1024;
 /// Upper bound on PDF page-tree and Form XObject recursion depth.
 const MAX_PDF_RECURSION_DEPTH: u32 = 64;
-/// Maximum image XObject bytes copied into an opt-in OCR backend per image.
+/// Maximum images sent to an OCR backend across one document.
 #[cfg(feature = "ocr")]
-const MAX_OCR_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_OCR_IMAGES_PER_DOCUMENT: usize = 10_000;
+
+/// What [`PdfConverter::convert_internal`] produces.
+struct PdfOutput {
+    markdown: String,
+    scanned: Vec<ScannedPageInfo>,
+    warnings: Vec<ConversionWarning>,
+}
+
+/// Text recognized on one scanned page.
+#[cfg(feature = "ocr")]
+struct PageOcr {
+    text: String,
+    /// Filters of images on the page that could not be turned into an image file.
+    unsupported: Vec<String>,
+}
 
 /// Pure-Rust local PDF-to-Markdown converter.
 ///
@@ -96,15 +120,10 @@ impl PdfConverter {
     ) -> Result<Vec<ScannedPageInfo>> {
         let tracker = ResourceTracker::from_options(options);
         let ctx = ConversionContext::new(options, &tracker, None);
-        let (_markdown, scanned) = self.convert_internal(bytes, &ctx)?;
-        Ok(scanned)
+        Ok(self.convert_internal(bytes, &ctx)?.scanned)
     }
 
-    fn convert_internal(
-        &self,
-        bytes: &[u8],
-        ctx: &ConversionContext<'_>,
-    ) -> Result<(String, Vec<ScannedPageInfo>)> {
+    fn convert_internal(&self, bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<PdfOutput> {
         let options = ctx.options();
         let pdf_limits = options.pdf_limits;
         pdf_limits.validate()?;
@@ -172,7 +191,10 @@ impl PdfConverter {
         let mut font_cache: HashMap<ObjectId, Arc<PdfFont>> = HashMap::new();
         let mut page_outputs: Vec<String> = Vec::with_capacity(pages.len());
         let mut scanned_pages: Vec<ScannedPageInfo> = Vec::new();
+        let mut warnings: Vec<ConversionWarning> = Vec::new();
         let mut output_chars = 0usize;
+        #[cfg(feature = "ocr")]
+        let mut ocr_images = 0usize;
 
         for (zero_idx, page_id) in pages.into_iter().enumerate() {
             ctx.check_timeout()?;
@@ -196,39 +218,59 @@ impl PdfConverter {
                 elements.image_coverage,
                 elements.non_whitespace_chars,
             ) {
-                scanned_pages.push(ScannedPageInfo {
+                let info = ScannedPageInfo {
                     page_number: page_num,
                     image_count: elements.image_count,
                     image_coverage: elements.image_coverage,
                     extracted_chars: elements.non_whitespace_chars,
-                });
+                };
+                #[cfg(not(feature = "ocr"))]
+                let (ocr_attempted, unsupported): (bool, Vec<String>) = (false, Vec::new());
 
                 #[cfg(feature = "ocr")]
-                if let Some(ref backend) = self.ocr_backend {
-                    let ocr_text = run_page_ocr(
-                        &doc,
-                        &resources_chain,
-                        page_num,
-                        backend.as_ref(),
-                        options.language.as_deref(),
-                        &mut budget,
-                    )?;
-                    if !ocr_text.trim().is_empty() {
-                        let page_md = merge_partial_numbering_lines(ocr_text.trim());
-                        output_chars = output_chars.saturating_add(page_md.chars().count());
-                        if output_chars > pdf_limits.max_output_chars {
-                            return Err(Error::PdfLimitExceeded(format!(
-                                "output size exceeds {}-char limit",
-                                pdf_limits.max_output_chars
-                            )));
+                let (ocr_attempted, unsupported) = match self.ocr_backend {
+                    Some(ref backend) => {
+                        let page = run_page_ocr(
+                            &doc,
+                            &resources_chain,
+                            page_num,
+                            backend.as_ref(),
+                            options.language.as_deref(),
+                            &mut budget,
+                            &mut ocr_images,
+                        )?;
+                        let text = page.text.trim();
+                        if !text.is_empty() {
+                            let page_md = merge_partial_numbering_lines(text);
+                            output_chars = output_chars.saturating_add(page_md.chars().count());
+                            if output_chars > pdf_limits.max_output_chars {
+                                return Err(Error::PdfLimitExceeded(format!(
+                                    "output size exceeds {}-char limit",
+                                    pdf_limits.max_output_chars
+                                )));
+                            }
+                            page_outputs.push(page_md);
+                            scanned_pages.push(info);
+                            continue;
                         }
-                        page_outputs.push(page_md);
+                        (true, page.unsupported)
                     }
-                    continue;
-                }
+                    None => (false, Vec::new()),
+                };
 
-                // Without an active OCR backend, scanned pages degrade cleanly without
-                // panics, C libraries, or subprocesses.
+                // Unrecovered scanned pages are only reported when asked, so
+                // default output and behaviour match MarkItDown.
+                if options.warn_on_scanned_pages {
+                    warnings.push(ConversionWarning::new(
+                        WarningKind::ScannedPage,
+                        Some(page_num),
+                        scanned_page_message(&info, ocr_attempted, &unsupported),
+                    ));
+                }
+                scanned_pages.push(info);
+
+                // Without OCR text, scanned pages degrade cleanly without panics,
+                // C libraries, or subprocesses.
                 if elements.non_whitespace_chars == 0 {
                     continue;
                 }
@@ -262,7 +304,11 @@ impl PdfConverter {
         // DocumentConverterResult::title to stay compatible with MarkItDown v0.1.10's title=None).
         let _info_title = extract_info_title(&doc);
 
-        Ok((joined, scanned_pages))
+        Ok(PdfOutput {
+            markdown: joined,
+            scanned: scanned_pages,
+            warnings,
+        })
     }
 }
 
@@ -296,8 +342,8 @@ impl Converter for PdfConverter {
     ) -> Result<DocumentConverterResult> {
         let tracker = ResourceTracker::from_options(options);
         let ctx = ConversionContext::new(options, &tracker, None);
-        let (markdown, _scanned) = self.convert_internal(bytes, &ctx)?;
-        Ok(DocumentConverterResult::new(markdown))
+        let output = self.convert_internal(bytes, &ctx)?;
+        Ok(DocumentConverterResult::new(output.markdown).with_warnings(output.warnings))
     }
 
     fn convert_with_context(
@@ -306,8 +352,8 @@ impl Converter for PdfConverter {
         _info: &StreamInfo,
         ctx: &ConversionContext<'_>,
     ) -> Result<DocumentConverterResult> {
-        let (markdown, _scanned) = self.convert_internal(bytes, ctx)?;
-        Ok(DocumentConverterResult::new(markdown))
+        let output = self.convert_internal(bytes, ctx)?;
+        Ok(DocumentConverterResult::new(output.markdown).with_warnings(output.warnings))
     }
 }
 
@@ -529,6 +575,8 @@ fn read_page_content_bounded(
     }
 }
 
+/// Run `backend` on the images of one scanned page, enforcing per-page and
+/// per-document limits and the conversion deadline.
 #[cfg(feature = "ocr")]
 fn run_page_ocr(
     doc: &Document,
@@ -537,14 +585,28 @@ fn run_page_ocr(
     backend: &dyn PdfOcrBackend,
     language: Option<&str>,
     budget: &mut ExtractionBudget<'_>,
-) -> Result<String> {
-    let images = ocr::extract_page_images(doc, resources_chain, page_number, MAX_OCR_IMAGE_BYTES);
+    ocr_images: &mut usize,
+) -> Result<PageOcr> {
+    let images = ocr::extract_page_images(doc, resources_chain, page_number, budget)?;
     let mut parts = Vec::new();
+    let mut unsupported = Vec::new();
     let mut page_chars = 0usize;
 
     for img in &images {
         budget.ctx.check_timeout()?;
-        let text = backend.recognize(img, language)?;
+        *ocr_images = ocr_images.saturating_add(1);
+        if *ocr_images > MAX_OCR_IMAGES_PER_DOCUMENT {
+            return Err(Error::PdfLimitExceeded(format!(
+                "ocr image count exceeds {MAX_OCR_IMAGES_PER_DOCUMENT}-image limit"
+            )));
+        }
+        if img.file_format().is_none()
+            && let Some(filter) = img.filter.as_deref()
+            && !unsupported.iter().any(|f: &String| f == filter)
+        {
+            unsupported.push(filter.to_string());
+        }
+        let text = backend.recognize_bounded(img, language, budget.ctx.tracker())?;
         let trimmed = text.trim();
         if trimmed.is_empty() {
             continue;
@@ -567,7 +629,10 @@ fn run_page_ocr(
         parts.push(trimmed.to_string());
     }
 
-    Ok(parts.join("\n\n"))
+    Ok(PageOcr {
+        text: parts.join("\n\n"),
+        unsupported,
+    })
 }
 
 #[cfg(test)]

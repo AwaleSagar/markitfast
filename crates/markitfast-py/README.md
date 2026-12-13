@@ -3,27 +3,28 @@
 
 <p align="center">
   <strong>Turn PDFs, Office files and web pages into Markdown for LLMs.</strong><br>
+  <strong>15–87× faster</strong> than MarkItDown through the Python API on Windows 11, with both tools loaded.<br>
   <a href="https://github.com/AwaleSagar/markitfast#quick-start">Rust CLI quick start</a> · <a href="https://github.com/AwaleSagar/markitfast#python">Python API</a> · <a href="https://github.com/AwaleSagar/markitfast#benchmarks">Benchmarks</a>
 </p>
 
 <p align="center">
-  Windows 11 CLI · Fresh process per file<br>
+  Windows 11 CLI · fresh process per file · 76–115× faster, mostly MarkItDown’s Python startup<br>
   markitfast <strong>101 PDFs/s</strong> · MarkItDown <strong>0.9 PDFs/s</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-bars.png"><img src="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-bars.png" width="720"
-    alt="Measured files per second, higher is better. markitfast converted 101 PDFs, 147 Word files, 140 Excel files or 139 PowerPoint files per second. MarkItDown converted 0.9 PDFs or 1.3 Office files per second."></a>
+    alt="Measured files per second from the Windows 11 CLI with a fresh process per file, higher is better. markitfast converted 101 PDFs, 147 Word files, 140 Excel files or 139 PowerPoint files per second. MarkItDown converted 0.9 PDFs or 1.3 Office files per second."></a>
 </p>
 
 <p align="center">
-  Projected time for one million PDFs<br>
+  Projected time for one million PDFs · Windows 11 CLI, fresh process per file<br>
   markitfast <strong>2.7 hours</strong> · MarkItDown <strong>13.1 days</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-1m-files.png"><img src="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-1m-files.png" width="720"
-    alt="Projected time for one million files, lower is better. For PDF, Word, Excel and PowerPoint respectively, markitfast would take 2.7, 1.9, 2.0 and 2.0 hours. MarkItDown would take 13.1, 9.1, 8.9 and 9.0 days."></a>
+    alt="Projected time for one million files from the Windows 11 CLI with a fresh process per file, lower is better. For PDF, Word, Excel and PowerPoint respectively, markitfast would take 2.7, 1.9, 2.0 and 2.0 hours. MarkItDown would take 13.1, 9.1, 8.9 and 9.0 days."></a>
 </p>
 
 <p align="center">
@@ -42,8 +43,11 @@
 ## Quick start
 
 [**v0.0.1**](https://github.com/AwaleSagar/markitfast/releases/tag/v0.0.1)
-is a source-only pre-release. Install [stable Rust](https://rustup.rs/)
-(1.89 or later), then clone the repository.
+is a source-only pre-release. From the next release, each
+[GitHub release](https://github.com/AwaleSagar/markitfast/releases) includes
+CLI binaries for Linux, macOS and Windows, and `pip install markitfast`
+installs a prebuilt wheel without Rust. Until then, install
+[stable Rust](https://rustup.rs/) (1.89 or later), then clone the repository.
 
 ```sh
 git clone https://github.com/AwaleSagar/markitfast.git
@@ -74,6 +78,10 @@ Use `-o` to save the result to a file.
 cargo run --locked -- tests/fixtures/docx/sample.docx -o sample.md
 ```
 
+Once a release has binaries, download the archive for your platform from
+[Releases](https://github.com/AwaleSagar/markitfast/releases), check it against
+`SHA256SUMS`, unpack it and run `markitfast` in place of `cargo run --locked --`.
+
 ### Python
 
 In a [Python 3.10+ virtual environment](https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md#python), install the
@@ -82,6 +90,9 @@ package from the repository root.
 ```sh
 python -m pip install ./crates/markitfast-py
 ```
+
+Once markitfast is published on [PyPI](https://pypi.org/project/markitfast/),
+`python -m pip install markitfast` installs a prebuilt wheel instead.
 
 If you already use [MarkItDown](https://github.com/microsoft/markitdown),
 change the import and keep the same `convert()` call.
@@ -114,20 +125,30 @@ print(result.markdown)
 | Audio | Metadata for WAV, MP3, M4A, MP4, FLAC, OGG and AAC. Optional transcription. |
 | Web and cloud services | Offline Bing and YouTube HTML extraction. Optional Azure Document Intelligence and Content Understanding clients. |
 
-**Scanned PDFs need OCR.** A PDF that contains only images can produce empty
-Markdown. The Rust `ocr` feature provides a hook for an OCR backend. See the
+[MarkItDown parity](https://github.com/AwaleSagar/markitfast/blob/main/docs/PARITY.md) lists how many of MarkItDown's own tests pass for each format.
+
+**Scanned PDFs need OCR.** A PDF that contains only images produces empty
+Markdown by default, as in MarkItDown. Opt in to a warning for such pages or to
+Tesseract OCR; see [scanned PDFs and OCR](https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md#scanned-pdfs-and-ocr). See the
 [migration guide](https://github.com/AwaleSagar/markitfast/blob/main/docs/MIGRATION.md#choose-the-right-entry-point) for PDF
 backend selection and optional dependencies.
 
 ## Benchmarks
 
-The Python API reuses a converter across files. The CLI starts a new process
-for every file, so interpreter startup and imports account for much of the CLI gap.
+Through the Python API, with a converter loaded in each tool, markitfast is
+**15–87× faster** than MarkItDown on Windows 11 and **33–426×** faster on a
+Raspberry Pi 5. This compares the conversion work itself.
+
+The CLI starts a new process for every file. On Windows, MarkItDown’s CLI
+averaged 0.76–1.14 s per file for these formats, against 3–73 ms through its
+Python API. Most of that time goes to starting Python and importing libraries,
+so the larger CLI figures mainly measure startup. The charts above show this
+CLI run.
 
 | Speedup over MarkItDown | Windows 11 | Raspberry Pi 5 |
 |---|---:|---:|
 | Python API · warm | **15–87×** | **33–426×** |
-| CLI · fresh process per file | 76–115× | 285–1,314× |
+| CLI · fresh process per file, mostly startup | 76–115× | 285–1,314× |
 
 On Windows, peak memory during the Python benchmark was **44 MiB** for
 markitfast and **385 MiB** for MarkItDown.

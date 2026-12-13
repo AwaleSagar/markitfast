@@ -4,10 +4,31 @@ Start in the repository root with stable Rust 1.89 or later. The examples use
 [files included in the repository](../tests/fixtures/NOTICE.md). See the
 [supported formats](../README.md#supported-formats) before choosing a file.
 
+## Prebuilt binaries and wheels
+
+v0.0.1 is source-only. From the next release, you will not need Rust:
+
+- **CLI.** Each [GitHub release](https://github.com/AwaleSagar/markitfast/releases)
+  includes an archive per platform: Linux x86_64 and arm64 (static musl builds),
+  macOS arm64 and x86_64, and Windows x64. Check the download against the
+  release's `SHA256SUMS` (for example `sha256sum -c SHA256SUMS --ignore-missing`),
+  unpack it and put `markitfast` (`markitfast.exe` on Windows) on your `PATH`.
+  To verify where an archive was built, run
+  `gh attestation verify <archive> --repo AwaleSagar/markitfast`.
+- **Python.** Once the package is on [PyPI](https://pypi.org/project/markitfast/),
+  `python -m pip install markitfast` installs a prebuilt wheel for CPython 3.10
+  or later on Linux (glibc and musl, x86_64 and arm64), macOS (universal2) and
+  Windows x64. Other platforms build from the sdist, which needs Rust.
+
+The CLI archives use the default, pure Rust build, without the opt-in
+[HTTP, plugin and Azure features](#optional-http-and-plugin-support). Build from
+source with Cargo features for those.
+
 ## Command line
 
-Run one conversion through Cargo, or install the CLI from this checkout for
-repeated use.
+With a [prebuilt binary](#prebuilt-binaries-and-wheels), replace
+`cargo run --locked --` with `markitfast`. From source, run one conversion
+through Cargo, or install the CLI from this checkout for repeated use.
 
 ```sh
 cargo run --locked -- tests/fixtures/people.csv
@@ -34,6 +55,8 @@ markitfast -x csv < tests/fixtures/people.csv
 | `--use-cu`, `--use-content-understanding`, `--cu-endpoint`, `--cu-analyzer`, `--cu-file-types` | Azure Content Understanding, mutually exclusive with `-d`. The endpoint defaults to `MARKITDOWN_CU_ENDPOINT`. REST calls need the `llm` Cargo feature. |
 | `-p`, `--use-plugins`, `--list-plugins` | The default binary has no Python plugins. For entry points, use the Python CLI or the opt-in bridge below. |
 | `--keep-data-uris` | Keep full `data:` URIs in the output. |
+| `--warn-scanned-pages`, `--fail-on-scanned-pages` | Report PDF pages that have no text layer on standard error; the second also exits `1` without writing output. See [scanned PDFs](#scanned-pdfs-and-ocr). |
+| `--ocr[=BACKEND]`, `--ocr-language` | Run OCR on scanned PDF pages with `tesseract` (the default) or `llm`. Needs the `ocr` Cargo feature. |
 | `-h`, `--help` | Show the `markitdown` help text. |
 | `-v`, `--version` | Print `markitfast <version>`. |
 
@@ -65,8 +88,10 @@ cargo run --locked --features python-plugins -- --list-plugins
 
 ## Python
 
-The Python package needs Python 3.10 or later and the Rust toolchain.
-These commands use a virtual environment at the repository root. On Windows
+The Python package needs Python 3.10 or later. A
+[prebuilt wheel](#prebuilt-binaries-and-wheels) needs nothing else; building
+from source also needs the Rust toolchain.
+These commands build from source in a virtual environment at the repository root. On Windows
 PowerShell, activate it with `.venv\Scripts\Activate.ps1`.
 
 ```sh
@@ -155,6 +180,89 @@ The URL identifies the page. The converter reads the HTML you supply.
 Generate the local Rust API reference from the repository root with
 `cargo doc --locked --no-deps -p markitfast-core --open`.
 
+## Scanned PDFs and OCR
+
+A scanned PDF page holds a picture of text and no text layer. By default such
+pages produce no Markdown, as in MarkItDown, so a scan can convert to an empty
+string. Two opt-in settings change that. Neither alters default output.
+
+**Warnings.** Ask for a report of pages without a text layer. The Markdown
+stays the same; the warning goes to a side channel.
+
+| Interface | Setting | Where the warning goes |
+|---|---|---|
+| CLI | `--warn-scanned-pages` | Standard error: `markitfast: warning: page 1: no text layer ...` |
+| CLI | `--fail-on-scanned-pages` | The same, then exit `1` without writing output |
+| Python | `MarkItDown(warn_on_scanned_pages=True)` or the same keyword per call | `result.warnings` and `warnings.warn(..., ScannedPageWarning)` |
+| MCP | `markitfast-mcp --warn-scanned-pages` | An extra `Warning: ...` text block after the Markdown |
+| Rust | `ConversionOptions::with_warn_on_scanned_pages(true)` | `DocumentConverterResult::warnings` (`WarningKind::ScannedPage`, page number, message) |
+
+In Python, passing `warn_on_scanned_pages=True` or `ocr=...` to `MarkItDown(...)`
+selects the Rust PDF backend even when the optional Python PDF libraries are
+installed. Passing them per call instead raises `ValueError` while the Python PDF
+backend is active; construct with `pdf_backend="rust"` to use them per call.
+
+In Python, make the warning an error with
+`warnings.simplefilter("error", markitfast.ScannedPageWarning)`. Warnings from
+PDFs inside a ZIP name the member. A page counts as scanned when it draws an
+image and has no text, or fewer than 15 characters with an image over a
+quarter of the page.
+
+**OCR.** OCR recovers the text of scanned pages. Install
+[Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html) 4 or
+later (`brew install tesseract`, `apt install tesseract-ocr`) and add language
+data for languages other than English.
+
+```sh
+cargo run --locked --features ocr -- --ocr tests/fixtures/pdf/sample_scanned_image.pdf
+# SCANNED PAGE NO TEXT LAYER
+cargo run --locked --features ocr -- --ocr --ocr-language deu+eng scan.pdf
+```
+
+```python
+from markitfast import MarkItDown
+
+result = MarkItDown(ocr="tesseract", ocr_language="en").convert("scan.pdf")
+```
+
+```rust
+use std::sync::Arc;
+use markitfast_core::converters::pdf::TesseractOcr;
+use markitfast_core::{ConversionOptions, MarkItFast};
+
+let options = ConversionOptions::default().with_language("en");
+let converter = MarkItFast::with_pdf_ocr_backend(options, Arc::new(TesseractOcr::new()));
+```
+
+For the MCP server, start it with `markitfast-mcp --ocr tesseract`. The Python
+wheel includes the OCR code; Rust builds need `--features ocr`. Default builds
+never start a subprocess, and pages with a text layer never reach OCR.
+
+- **Language.** `ConversionOptions::language` (`--ocr-language`,
+  `ocr_language=`) takes Tesseract codes such as `eng` or `deu+eng`, or BCP-47
+  tags such as `en`, `pt-BR` or `zh-Hant`. Other values are rejected before
+  Tesseract runs. Without a language, Tesseract reads English.
+- **Images.** JPEG, JPEG 2000 and CCITT fax images are passed to Tesseract as
+  they are. Raw and Flate-compressed gray or RGB images become PNG files, and
+  small 8-bit images are doubled in size first. JBIG2, indexed-color and CMYK
+  raw images are skipped; with warnings on, the warning names the encoding.
+- **Safety.** Tesseract runs directly, never through a shell, and reads the
+  image from standard input. Each image is limited to 32,767 pixels per side,
+  128 megapixels and 32 MiB encoded, and its decoded size must fit the
+  unpacked-byte limit; these are checked before anything is decoded. OCR reads
+  at most 32 images per page, and a document with more than 10,000 OCR images
+  stops with a limit error. Recognized text counts toward `PdfLimits`. Tesseract is killed when the conversion timeout or its
+  own 120-second limit per image (`TesseractOcr::with_timeout`) passes.
+- **Errors.** A missing `tesseract` program is a `MissingDependency` error
+  (`MissingDependencyException` in Python, exit `1` in the CLI). OCR failures
+  are reported, never replaced by text-layer-only output.
+
+**Vision models.** `--ocr=llm` sends page images to the OpenAI-compatible
+vision model set by `MARKITFAST_LLM_MODEL`, `MARKITFAST_LLM_API_KEY` and
+`MARKITFAST_LLM_BASE_URL`. It needs `--features ocr,llm`. In Rust, wrap any
+`ImageCaptioner` in `VisionOcrBackend`. The Python package does not offer
+`ocr="llm"` yet. Page images leave your machine with this backend.
+
 ## Input limits
 
 The Rust core uses the following defaults. Archive budgets apply across a
@@ -185,7 +293,7 @@ the expansion budget. The input cap does not bound total process memory.
 
 | Symptom | What to check |
 |---|---|
-| `markitfast` is missing from your shell | Run through Cargo or check the Cargo install directory on `PATH`. |
+| `markitfast` is missing from your shell | Run through Cargo, or check that the Cargo install directory or the unpacked release archive is on `PATH`. |
 | `import markitfast` fails | Activate the environment where you ran `maturin develop`. Rebuild after Rust changes. |
 | A URL produces a file error | Save the document locally and pass its path. |
 | An archive omits a file | Empty entries, unsupported compression methods, and files that cannot be converted may be skipped. Resource-limit errors stop conversion. |

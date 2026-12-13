@@ -8,7 +8,15 @@ from .. import _native
 from .._base_converter import DocumentConverter, DocumentConverterResult
 from .._stream_info import StreamInfo
 
-_OPTION_KEYS = ("keep_data_uris", "style_map", "llm_prompt", "strict")
+_OPTION_KEYS = (
+    "keep_data_uris",
+    "style_map",
+    "llm_prompt",
+    "strict",
+    "warn_on_scanned_pages",
+    "ocr",
+    "ocr_language",
+)
 
 
 @lru_cache(maxsize=32)
@@ -50,7 +58,7 @@ class NativeConverter(DocumentConverter):
     def convert(
         self, file_stream: BinaryIO, stream_info: StreamInfo, **kwargs: Any
     ) -> DocumentConverterResult:
-        markdown, title = _native.convert(
+        markdown, title, notes = _native.convert(
             self.NATIVE_NAME, file_stream, stream_info, **native_options(kwargs)
         )
-        return DocumentConverterResult(markdown=markdown, title=title)
+        return DocumentConverterResult(markdown=markdown, title=title, warnings=notes)

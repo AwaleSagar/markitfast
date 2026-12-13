@@ -39,7 +39,8 @@ By default, Python uses the Python PDF implementation when both
 `pdfplumber` and `pdfminer` are installed. Otherwise it uses Rust. Pin the
 backend if output stability or latency matters. Rust can recover tables and
 reading order that differ from the reference. Compare actual table cells
-and column order on your own PDFs. Scans need an OCR backend.
+and column order on your own PDFs. Scans need OCR, which runs in the Rust
+backend; see [scanned PDFs and OCR](USAGE.md#scanned-pdfs-and-ocr).
 
 The optional `office`, `outlook`, `web` and `pdf` extras supply Python
 dependencies for the corresponding adapters. To install extras from source,

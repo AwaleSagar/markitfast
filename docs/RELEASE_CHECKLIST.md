@@ -56,7 +56,8 @@ For compatibility and quality status, see the [completion plan](COMPLETION_PLAN.
 
 | Check | Status | Evidence |
 |---|---|---|
-| Release build workflow | 🔧 | [`release.yml`](../.github/workflows/release.yml) builds abi3 wheels (Linux x86_64/aarch64 manylinux, macOS universal2, Windows x64), an sdist and CLI archives (Linux musl, macOS arm64/x86_64, Windows x64). Each CLI archive includes `LICENSE` and `THIRD_PARTY_LICENSES.txt` and is smoke-tested; wheel notices are verified and `SHA256SUMS` written. It never publishes. First run at `5dc1058`: all 11 jobs passed. |
+| Release build workflow | 🔧 | [`release.yml`](../.github/workflows/release.yml) builds abi3 wheels for CPython 3.10+ (Linux x86_64/aarch64 manylinux and musllinux, macOS universal2, Windows x64), an sdist and CLI archives (Linux x86_64/arm64 musl, macOS arm64/x86_64, Windows x64). Each CLI archive includes `LICENSE` and `THIRD_PARTY_LICENSES.txt` and is smoke-tested; the wheels are installed and run on Python 3.10 and 3.13 on Linux, macOS, Windows and Alpine; wheel notices and PyPI metadata (`twine check --strict`) are verified and `SHA256SUMS` written. First run at `5dc1058`: all 11 jobs passed (before the arm64, musllinux and wheel-test jobs were added). |
+| Publishing | 🔧 ⏳ | Manual runs and pushes to `main` only build. A pushed `v*` tag also attaches every artifact and `SHA256SUMS` to a **draft** GitHub release with build provenance attestations, then uploads the wheels and sdist to PyPI by trusted publishing once a maintainer approves the `pypi` environment. Needs the one-time setup in §7. |
 | Python on every supported version | 🔧 | CI now runs the 40 package tests on Python 3.10, 3.12 and 3.13. |
 
 ## 6. Owner decisions before going public
@@ -78,7 +79,36 @@ For compatibility and quality status, see the [completion plan](COMPLETION_PLAN.
    reports platform and service skips separately. Require evidence of all 1,366
    passes before claiming full compatibility.
 
-## 7. Release day
+## 7. One-time publishing setup
+
+Do this once, before the first tag that should publish. ⏳ needs your accounts.
+
+1. **GitHub environment.** Settings → Environments → New environment `pypi`.
+   Add yourself (and any co-maintainer) as a required reviewer, turn on
+   "Prevent self-review" if there is more than one maintainer, and under
+   deployment branches and tags allow only tags matching `v*`. Create it before
+   pushing a tag: a job that names a missing environment creates it without
+   reviewers.
+2. **PyPI trusted publisher.** Before the project exists on PyPI, add a
+   [pending publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
+   at pypi.org → Account settings → Publishing; afterwards, use the project's
+   Settings → Publishing. Enter exactly:
+   - PyPI project name: `markitfast`
+   - Owner: `AwaleSagar`, repository: `markitfast`
+   - Workflow name: `release.yml`
+   - Environment name: `pypi`
+
+   No API token is needed or stored. Turn on 2FA for the PyPI account.
+3. **Actions permissions.** Leave the repository's default `GITHUB_TOKEN`
+   read-only. The release workflow grants `contents: write` only to the job that
+   drafts the release, and `id-token: write` only to that job (attestations) and
+   the PyPI job.
+4. **Optional dry run.** To test the PyPI path without a real release, add a
+   second trusted publisher on [TestPyPI](https://test.pypi.org/) and run a copy
+   of the `pypi` job with `repository-url: https://test.pypi.org/legacy/` from a
+   branch. Do not merge that copy.
+
+## 8. Release day
 
 Do these in order. Steps marked ⏳ need your accounts and approval.
 
@@ -92,19 +122,26 @@ Do these in order. Steps marked ⏳ need your accounts and approval.
 
 2. Push, run **Release build** from the Actions tab, and download `release-artifacts`.
    Install a wheel and a CLI archive on macOS, Windows and Linux and convert a few files.
-3. ✅ Make the repository public. Done on 13 December 2026.
-4. Straight after, in Settings:
-   - ✅ Advanced Security: private vulnerability reporting, secret scanning and push
-     protection are on.
-   - ✅ General: Discussions is on.
-   - ⏳ General: upload `docs/images/social-preview.png` as the social preview.
-   - ✅ Rules: the "Protect main" ruleset blocks force pushes and deletion. Add required
-     CI checks once changes go through pull requests.
-   - ✅ Actions: workflows from first-time contributors need approval.
-5. ⏳ Tag `vX.Y.Z`, create the GitHub release with the artifacts and `SHA256SUMS`.
-6. ⏳ Publish: `cargo publish -p markitfast-core`, then `cargo publish -p markitfast`;
-   upload the wheels and sdist to PyPI (trusted publishing from GitHub is the safest
-   long-term setup).
-7. Update the README's install section and status note, and add crates.io and PyPI
-   badges.
+   This run never publishes.
+3. ⏳ Tag the release commit and push the tag (`git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z`).
+   The tag must equal the Cargo version with a `v` prefix, or the run fails early.
+   The run rebuilds and retests everything, then:
+   - **Draft GitHub release.** Attaches the CLI archives, wheels, sdist and
+     `SHA256SUMS`, with generated notes. Tags with a `-` (for example
+     `v0.1.0-rc.1`) are marked as pre-releases.
+   - **PyPI.** Waits for approval in the `pypi` environment.
+4. ⏳ Review the draft: assets present, notes edited from `CHANGELOG.md`. Then
+   approve the `pypi` deployment from the run page. PyPI uploads are permanent:
+   a version number can never be reused, even after deleting it.
+5. ⏳ Check `pip install markitfast==X.Y.Z` in a fresh environment without Rust,
+   then publish the draft release on GitHub.
+6. ⏳ Publish the crates by hand: `cargo publish -p markitfast-core`, then
+   `cargo publish -p markitfast`.
+7. After the first release with binaries and wheels, update the README's install
+   section and status note (drop the "from the next release" wording and the
+   source-only note), regenerate the PyPI README, and add crates.io and PyPI badges.
 8. Announce.
+
+If a run fails after the draft exists, fix the cause and re-run the failed jobs:
+the release job adds files to the existing draft, replacing ones with the same
+name. It never replaces files on a release that is already public.

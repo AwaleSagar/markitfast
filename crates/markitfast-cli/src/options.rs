@@ -4,7 +4,9 @@ use markitfast_core::converters::{
     ContentUnderstandingConfig, ContentUnderstandingConverter, ContentUnderstandingFileType,
     DocumentIntelligenceConfig, DocumentIntelligenceConverter,
 };
-use markitfast_core::{MarkItFast, PRIORITY_SPECIFIC_FILE_FORMAT, StreamInfo};
+use markitfast_core::{
+    ConversionOptions, Error, MarkItFast, PRIORITY_SPECIFIC_FILE_FORMAT, StreamInfo,
+};
 
 use crate::args::Args;
 use crate::{Exit, RunError};
@@ -219,6 +221,68 @@ pub fn register_service(md: &mut MarkItFast, service: Service) {
             PRIORITY_SPECIFIC_FILE_FORMAT,
         ),
     }
+}
+
+/// Build the converter registry, with the `--ocr` backend in its PDF converter.
+///
+/// # Errors
+///
+/// Returns [`Error::FeatureDisabled`] when the binary lacks the `ocr` (or, for
+/// `llm`, the `llm`) feature, or [`Error::MissingDependency`] when the LLM
+/// backend is not configured.
+pub fn build_converter(options: ConversionOptions, ocr: Option<&str>) -> Result<MarkItFast, Error> {
+    let Some(backend) = ocr else {
+        return Ok(MarkItFast::with_options(options));
+    };
+    #[cfg(not(feature = "ocr"))]
+    {
+        let _ = (options, backend);
+        Err(Error::FeatureDisabled {
+            feature: "ocr",
+            format: ".pdf".into(),
+        })
+    }
+    #[cfg(feature = "ocr")]
+    {
+        use std::sync::Arc;
+
+        use markitfast_core::converters::pdf::{PdfOcrBackend, TesseractOcr};
+
+        let ocr: Arc<dyn PdfOcrBackend> = if backend == "llm" {
+            llm_ocr_backend()?
+        } else {
+            Arc::new(TesseractOcr::new())
+        };
+        Ok(MarkItFast::with_pdf_ocr_backend(options, ocr))
+    }
+}
+
+/// The vision-model OCR backend configured by `MARKITFAST_LLM_*` variables.
+#[cfg(all(feature = "ocr", feature = "llm"))]
+fn llm_ocr_backend()
+-> Result<std::sync::Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error> {
+    use markitfast_core::converters::{OpenAiVisionCaptioner, VisionOcrBackend};
+
+    let captioner = OpenAiVisionCaptioner::from_env().ok_or_else(|| {
+        Error::MissingDependency(
+            "--ocr=llm needs MARKITFAST_LLM_MODEL and MARKITFAST_LLM_API_KEY \
+             (or MARKITFAST_LLM_BASE_URL for a local server)"
+                .into(),
+        )
+    })?;
+    Ok(std::sync::Arc::new(VisionOcrBackend::new(
+        std::sync::Arc::new(captioner),
+    )))
+}
+
+/// Without the `llm` feature there is no HTTP client for the vision backend.
+#[cfg(all(feature = "ocr", not(feature = "llm")))]
+fn llm_ocr_backend()
+-> Result<std::sync::Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error> {
+    Err(Error::FeatureDisabled {
+        feature: "llm",
+        format: ".pdf".into(),
+    })
 }
 
 /// Accept an absolute drive path only. Never turn a UNC or device URI

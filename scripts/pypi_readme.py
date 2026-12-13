@@ -27,6 +27,18 @@ HEADER = "<!-- Generated from README.md by scripts/pypi_readme.py; edit README.m
 IMAGE_EXT = (".png", ".svg", ".jpg", ".jpeg", ".gif", ".webp")
 
 
+def check_headline(text):
+    """Fail unless the first speedup claim, above the CLI charts, is the Python API figure.
+
+    The CLI multiple is mostly Python startup, so it must not lead (issue #14).
+    """
+    lines = text.splitlines()
+    first = next((i for i, line in enumerate(lines) if "×" in line), len(lines))
+    chart = next((i for i, line in enumerate(lines) if "markitfast-vs-markitdown" in line), len(lines))
+    if first >= chart or "Python API" not in lines[first]:
+        sys.exit("README.md: the first speedup claim must come before the charts and cite the Python API figure.")
+
+
 def absolute(target):
     if re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("//"):
         return target  # already absolute (https:, mailto:, ...)
@@ -46,7 +58,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    text = convert(SOURCE.read_text(encoding="utf-8"))
+    source = SOURCE.read_text(encoding="utf-8")
+    check_headline(source)
+    text = convert(source)
     if args.check:
         if not OUTPUT.is_file() or OUTPUT.read_text(encoding="utf-8") != text:
             sys.exit("crates/markitfast-py/README.md is outdated. Run scripts/pypi_readme.py.")

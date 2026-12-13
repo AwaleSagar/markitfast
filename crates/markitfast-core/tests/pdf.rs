@@ -467,4 +467,351 @@ mod pdf_enabled {
             .unwrap();
         assert_eq!(res.markdown, "SCANNED PAGE RECOGNIZED BY OCR");
     }
+
+    /// A one-page PDF whose only content is an image XObject drawn over the page.
+    fn image_pdf(image_dict: &str, data: &[u8]) -> Vec<u8> {
+        let mut image = format!(
+            "<< /Type /XObject /Subtype /Image {image_dict} /Length {} >>\nstream\n",
+            data.len()
+        )
+        .into_bytes();
+        image.extend_from_slice(data);
+        image.extend_from_slice(b"\nendstream");
+        let content = b"q 612 0 0 792 0 0 cm /Im1 Do Q";
+        let mut content_obj = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+        content_obj.extend_from_slice(content);
+        content_obj.extend_from_slice(b"\nendstream");
+        assemble_pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [5 0 R] /Count 1 >>".to_vec(),
+            image,
+            content_obj,
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+               /Resources << /XObject << /Im1 3 0 R >> >> /Contents 4 0 R >>"
+                .to_vec(),
+        ])
+    }
+
+    fn scanned_fixture() -> Vec<u8> {
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/pdf/sample_scanned_image.pdf"
+        ))
+        .to_vec()
+    }
+
+    #[test]
+    fn scanned_pages_are_not_reported_by_default() {
+        let res = MarkItFast::new()
+            .convert_bytes(&scanned_fixture(), &StreamInfo::with_extension(".pdf"))
+            .unwrap();
+        assert_eq!(res.markdown, "");
+        assert!(res.warnings.is_empty());
+    }
+
+    #[test]
+    fn opt_in_warning_reports_scanned_pages_without_changing_markdown() {
+        use markitfast_core::WarningKind;
+
+        let options = ConversionOptions::default().with_warn_on_scanned_pages(true);
+        let res = MarkItFast::with_options(options)
+            .convert_bytes(&scanned_fixture(), &StreamInfo::with_extension(".pdf"))
+            .unwrap();
+        assert_eq!(res.markdown, "");
+        assert_eq!(res.warnings.len(), 1);
+        let warning = &res.warnings[0];
+        assert_eq!(warning.kind, WarningKind::ScannedPage);
+        assert_eq!(warning.kind.as_str(), "scanned_page");
+        assert_eq!(warning.page, Some(1));
+        assert_eq!(
+            warning.to_string(),
+            "page 1: no text layer (scanned or image-only page); enable OCR to extract its text"
+        );
+    }
+
+    #[test]
+    fn opt_in_warning_is_silent_for_text_pdfs() {
+        let options = ConversionOptions::default().with_warn_on_scanned_pages(true);
+        let md = MarkItFast::with_options(options);
+        for name in ["sample_prose.pdf", "sample_multicolumn.pdf", "empty.pdf"] {
+            let res = md.convert_file(fixtures_dir().join(name)).unwrap();
+            assert!(res.warnings.is_empty(), "{name}: {:?}", res.warnings);
+        }
+    }
+
+    #[test]
+    fn opt_in_warning_reaches_through_zip_archives() {
+        use std::io::Write as _;
+
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut zip = zip::ZipWriter::new(&mut buf);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zip.start_file("scans/page.pdf", opts).unwrap();
+            zip.write_all(&scanned_fixture()).unwrap();
+            zip.finish().unwrap();
+        }
+        let bytes = buf.into_inner();
+        let info = StreamInfo::with_extension(".zip");
+
+        let quiet = MarkItFast::new().convert_bytes(&bytes, &info).unwrap();
+        assert!(quiet.warnings.is_empty());
+
+        let options = ConversionOptions::default().with_warn_on_scanned_pages(true);
+        let res = MarkItFast::with_options(options)
+            .convert_bytes(&bytes, &info)
+            .unwrap();
+        assert_eq!(res.markdown, quiet.markdown);
+        assert_eq!(res.warnings.len(), 1);
+        assert!(
+            res.warnings[0]
+                .message
+                .starts_with("scans/page.pdf: page 1: no text layer"),
+            "{}",
+            res.warnings[0]
+        );
+    }
+
+    #[test]
+    fn malformed_image_pages_warn_without_panicking() {
+        let options = ConversionOptions::default().with_warn_on_scanned_pages(true);
+        let md = MarkItFast::with_options(options);
+        let info = StreamInfo::with_extension(".pdf");
+        // Declared sizes far larger than the data, a negative width, and an unknown filter.
+        for dict in [
+            "/Width 4000 /Height 4000 /ColorSpace /DeviceGray /BitsPerComponent 8",
+            "/Width -5 /Height 20 /ColorSpace /DeviceRGB /BitsPerComponent 8",
+            "/Width 64 /Height 64 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode",
+        ] {
+            let res = md
+                .convert_bytes(&image_pdf(dict, &[0u8; 32]), &info)
+                .unwrap();
+            assert_eq!(res.markdown, "", "{dict}");
+            assert_eq!(res.warnings.len(), 1, "{dict}");
+        }
+    }
+
+    #[cfg(feature = "ocr")]
+    mod ocr {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use markitfast_core::Result;
+        use markitfast_core::converters::pdf::{
+            OcrImageFormat, PdfOcrBackend, ScannedPageImage, TesseractOcr,
+        };
+
+        use super::*;
+
+        /// Records the images it is given and returns fixed text.
+        struct Recorder {
+            text: &'static str,
+            calls: AtomicUsize,
+        }
+
+        impl PdfOcrBackend for Recorder {
+            fn recognize(
+                &self,
+                image: &ScannedPageImage,
+                _language: Option<&str>,
+            ) -> Result<String> {
+                self.calls.fetch_add(1, Ordering::Relaxed);
+                assert_eq!(image.file_format(), Some(OcrImageFormat::Png));
+                let file = image
+                    .to_image_file()?
+                    .ok_or_else(|| Error::Conversion("no image file".into()))?;
+                assert!(file.bytes.starts_with(b"\x89PNG"));
+                Ok(self.text.to_string())
+            }
+        }
+
+        fn recorder(text: &'static str) -> Arc<Recorder> {
+            Arc::new(Recorder {
+                text,
+                calls: AtomicUsize::new(0),
+            })
+        }
+
+        #[test]
+        fn fixture_image_is_decoded_for_the_backend() {
+            let backend = recorder("decoded");
+            let conv = PdfConverter::with_ocr_backend(backend.clone());
+            let res = conv
+                .convert(
+                    &scanned_fixture(),
+                    &StreamInfo::with_extension(".pdf"),
+                    &ConversionOptions::default(),
+                )
+                .unwrap();
+            assert_eq!(res.markdown, "decoded");
+            assert_eq!(backend.calls.load(Ordering::Relaxed), 1);
+        }
+
+        #[test]
+        fn empty_ocr_result_is_reported_when_warnings_are_on() {
+            let conv = PdfConverter::with_ocr_backend(recorder("  "));
+            let options = ConversionOptions::default().with_warn_on_scanned_pages(true);
+            let res = conv
+                .convert(
+                    &scanned_fixture(),
+                    &StreamInfo::with_extension(".pdf"),
+                    &options,
+                )
+                .unwrap();
+            assert_eq!(res.markdown, "");
+            assert_eq!(res.warnings.len(), 1);
+            assert!(res.warnings[0].message.ends_with("OCR recognized no text"));
+        }
+
+        #[test]
+        fn recovered_pages_produce_no_warning() {
+            let conv = PdfConverter::with_ocr_backend(recorder("text"));
+            let options = ConversionOptions::default().with_warn_on_scanned_pages(true);
+            let res = conv
+                .convert(
+                    &scanned_fixture(),
+                    &StreamInfo::with_extension(".pdf"),
+                    &options,
+                )
+                .unwrap();
+            assert_eq!(res.markdown, "text");
+            assert!(res.warnings.is_empty());
+        }
+
+        #[test]
+        fn oversized_images_hit_the_ocr_limit_before_decoding() {
+            let conv = PdfConverter::with_ocr_backend(recorder("never"));
+            let pdf = image_pdf(
+                "/Width 40000 /Height 40000 /ColorSpace /DeviceGray /BitsPerComponent 8",
+                &[0u8; 16],
+            );
+            let err = conv
+                .convert(
+                    &pdf,
+                    &StreamInfo::with_extension(".pdf"),
+                    &ConversionOptions::default(),
+                )
+                .unwrap_err();
+            assert!(matches!(err, Error::PdfLimitExceeded(_)), "{err:?}");
+        }
+
+        #[test]
+        fn decoded_size_must_fit_the_stream_budget() {
+            let conv = PdfConverter::with_ocr_backend(recorder("never"));
+            let pdf = image_pdf(
+                "/Width 4000 /Height 4000 /ColorSpace /DeviceRGB /BitsPerComponent 8",
+                &[0u8; 16],
+            );
+            let options = ConversionOptions {
+                max_unpacked_bytes: 1024 * 1024,
+                ..ConversionOptions::default()
+            };
+            let err = conv
+                .convert(&pdf, &StreamInfo::with_extension(".pdf"), &options)
+                .unwrap_err();
+            assert!(matches!(err, Error::PdfLimitExceeded(_)), "{err:?}");
+        }
+
+        #[test]
+        fn truncated_and_unsupported_images_are_skipped_with_a_reason() {
+            let backend = Arc::new(TesseractOcr::new().with_executable("/nonexistent/tesseract"));
+            let conv = PdfConverter::with_ocr_backend(backend);
+            let options = ConversionOptions::default().with_warn_on_scanned_pages(true);
+            let pdf = image_pdf(
+                "/Width 64 /Height 64 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode",
+                &[0u8; 32],
+            );
+            // Unsupported images never reach the program, so a missing one is not an error.
+            let res = conv
+                .convert(&pdf, &StreamInfo::with_extension(".pdf"), &options)
+                .unwrap();
+            assert_eq!(res.markdown, "");
+            assert!(
+                res.warnings[0]
+                    .message
+                    .ends_with("(unsupported image encoding: JBIG2Decode)"),
+                "{}",
+                res.warnings[0]
+            );
+        }
+
+        #[test]
+        fn missing_tesseract_is_a_clear_error() {
+            let backend = Arc::new(TesseractOcr::new().with_executable("/nonexistent/tesseract"));
+            let conv = PdfConverter::with_ocr_backend(backend);
+            let err = conv
+                .convert(
+                    &scanned_fixture(),
+                    &StreamInfo::with_extension(".pdf"),
+                    &ConversionOptions::default(),
+                )
+                .unwrap_err();
+            assert!(matches!(err, Error::MissingDependency(_)), "{err:?}");
+        }
+
+        #[test]
+        fn ocr_failures_do_not_fall_back_to_text_only_output() {
+            let backend = Arc::new(TesseractOcr::new().with_executable("/nonexistent/tesseract"));
+            let md = MarkItFast::with_pdf_ocr_backend(ConversionOptions::default(), backend);
+            let err = md
+                .convert_bytes(&scanned_fixture(), &StreamInfo::with_extension(".pdf"))
+                .unwrap_err();
+            assert!(matches!(err, Error::MissingDependency(_)), "{err:?}");
+            // Text PDFs never reach the OCR program.
+            let res = md
+                .convert_file(fixtures_dir().join("sample_prose.pdf"))
+                .unwrap();
+            assert!(res.markdown.contains("MarkItFast Technical Whitepaper"));
+        }
+
+        #[test]
+        fn invalid_language_never_reaches_tesseract() {
+            let conv = PdfConverter::with_ocr_backend(Arc::new(TesseractOcr::new()));
+            let options = ConversionOptions::default().with_language("--psm 0");
+            let err = conv
+                .convert(
+                    &scanned_fixture(),
+                    &StreamInfo::with_extension(".pdf"),
+                    &options,
+                )
+                .unwrap_err();
+            assert!(matches!(err, Error::Conversion(_)), "{err:?}");
+        }
+
+        #[test]
+        fn expired_timeout_stops_before_ocr() {
+            let backend = recorder("never");
+            let conv = PdfConverter::with_ocr_backend(backend.clone());
+            let options = ConversionOptions::default().with_timeout(Duration::ZERO);
+            let err = conv
+                .convert(
+                    &scanned_fixture(),
+                    &StreamInfo::with_extension(".pdf"),
+                    &options,
+                )
+                .unwrap_err();
+            assert!(matches!(err, Error::Timeout { .. }), "{err:?}");
+            assert_eq!(backend.calls.load(Ordering::Relaxed), 0);
+        }
+
+        /// Runs only where Tesseract is installed; prints a note and passes otherwise.
+        #[test]
+        fn tesseract_reads_the_scanned_fixture() {
+            let tesseract = TesseractOcr::new();
+            if !tesseract.is_available() {
+                eprintln!("note: tesseract is not on PATH; skipping the Tesseract OCR test");
+                return;
+            }
+            let md = MarkItFast::with_pdf_ocr_backend(
+                ConversionOptions::default().with_language("en"),
+                Arc::new(tesseract),
+            );
+            let res = md
+                .convert_bytes(&scanned_fixture(), &StreamInfo::with_extension(".pdf"))
+                .unwrap();
+            assert_eq!(res.markdown, "SCANNED PAGE NO TEXT LAYER");
+            assert!(res.warnings.is_empty());
+        }
+    }
 }

@@ -178,6 +178,12 @@ pub struct ConversionOptions {
     pub llm_prompt: Option<String>,
     /// Optional BCP-47 language hint for audio transcription, OCR, or transcripts.
     pub language: Option<String>,
+    /// When `true`, report PDF pages that have no text layer (scanned or
+    /// image-only pages that OCR did not recover) in
+    /// [`DocumentConverterResult::warnings`].
+    ///
+    /// Off by default. It never changes the Markdown output.
+    pub warn_on_scanned_pages: bool,
 }
 
 impl Default for ConversionOptions {
@@ -194,6 +200,7 @@ impl Default for ConversionOptions {
             strict: false,
             llm_prompt: None,
             language: None,
+            warn_on_scanned_pages: false,
         }
     }
 }
@@ -230,6 +237,20 @@ impl ConversionOptions {
         self
     }
 
+    /// Return a copy of `self` with `language` set.
+    #[must_use]
+    pub fn with_language(mut self, language: impl Into<String>) -> Self {
+        self.language = Some(language.into());
+        self
+    }
+
+    /// Return a copy of `self` with [`Self::warn_on_scanned_pages`] set.
+    #[must_use]
+    pub fn with_warn_on_scanned_pages(mut self, warn: bool) -> Self {
+        self.warn_on_scanned_pages = warn;
+        self
+    }
+
     /// Effective cumulative unpacked byte cap across archives.
     ///
     /// Uses [`ArchiveLimits::max_total_bytes`] when [`Self::max_unpacked_bytes`] is left
@@ -258,6 +279,57 @@ impl ConversionOptions {
     }
 }
 
+/// What a [`ConversionWarning`] is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum WarningKind {
+    /// A PDF page has no usable text layer (scanned or image-only) and OCR
+    /// did not recover any text for it.
+    ScannedPage,
+}
+
+impl WarningKind {
+    /// A stable `snake_case` identifier, e.g. `"scanned_page"`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ScannedPage => "scanned_page",
+        }
+    }
+}
+
+/// A non-fatal problem found during a conversion.
+///
+/// Warnings are only collected when an option asks for them, such as
+/// [`ConversionOptions::warn_on_scanned_pages`], so default output stays
+/// identical to MarkItDown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ConversionWarning {
+    /// What the warning is about.
+    pub kind: WarningKind,
+    /// The 1-based page number the warning refers to, if any.
+    pub page: Option<usize>,
+    /// A human-readable description.
+    pub message: String,
+}
+
+impl ConversionWarning {
+    /// Create a warning.
+    pub fn new(kind: WarningKind, page: Option<usize>, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            page,
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for ConversionWarning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// The output, matching MarkItDown's `DocumentConverterResult`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentConverterResult {
@@ -265,6 +337,11 @@ pub struct DocumentConverterResult {
     pub markdown: String,
     /// The document title, if the format carries one.
     pub title: Option<String>,
+    /// Non-fatal problems reported during the conversion.
+    ///
+    /// Empty unless an opt-in option such as
+    /// [`ConversionOptions::warn_on_scanned_pages`] is set.
+    pub warnings: Vec<ConversionWarning>,
 }
 
 impl DocumentConverterResult {
@@ -273,6 +350,7 @@ impl DocumentConverterResult {
         Self {
             markdown: markdown.into(),
             title: None,
+            warnings: Vec::new(),
         }
     }
 
@@ -281,7 +359,15 @@ impl DocumentConverterResult {
         Self {
             markdown: markdown.into(),
             title,
+            warnings: Vec::new(),
         }
+    }
+
+    /// Return `self` with `warnings` appended.
+    #[must_use]
+    pub fn with_warnings(mut self, warnings: impl IntoIterator<Item = ConversionWarning>) -> Self {
+        self.warnings.extend(warnings);
+        self
     }
 }
 

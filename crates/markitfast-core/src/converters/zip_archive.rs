@@ -61,6 +61,7 @@ impl Converter for ZipConverter {
             .unwrap_or("(unknown)");
 
         let mut out = format!("Content from the zip file `{file_path}`:\n\n");
+        let mut warnings = Vec::new();
 
         for idx in 0..archive.len() {
             child_ctx.check_timeout()?;
@@ -100,6 +101,11 @@ impl Converter for ZipConverter {
 
             match child_ctx.convert_nested(&entry.bytes, &child_info) {
                 Ok(res) => {
+                    // Keep opt-in warnings from members, naming the member they came from.
+                    warnings.extend(res.warnings.into_iter().map(|mut warning| {
+                        warning.message = format!("{sanitized_path}: {}", warning.message);
+                        warning
+                    }));
                     let body = res.markdown.trim_end();
                     if !body.trim().is_empty() {
                         out.push_str("## File: ");
@@ -114,7 +120,7 @@ impl Converter for ZipConverter {
             }
         }
 
-        Ok(DocumentConverterResult::new(out.trim_end()))
+        Ok(DocumentConverterResult::new(out.trim_end()).with_warnings(warnings))
     }
 }
 

@@ -22,6 +22,7 @@ from ._exceptions import (
     FailedConversionAttempt,
     FileConversionException,
     UnsupportedFormatException,
+    ScannedPageWarning,
 )
 
 __all__ = [

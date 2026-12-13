@@ -8,11 +8,33 @@ import os
 import sys
 import codecs
 import io
+import warnings
 from typing import Any, BinaryIO, Dict
 from textwrap import dedent
 from importlib.metadata import entry_points
 from .__about__ import __version__
 from ._markitdown import MarkItDown, StreamInfo, DocumentConverterResult
+from ._exceptions import ScannedPageWarning
+
+#: Backends accepted by ``--ocr``; a bare ``--ocr`` means the first one.
+_OCR_BACKENDS = ("tesseract", "llm")
+
+
+def _normalize_ocr_args(argv):
+    """Give a bare ``--ocr`` its default backend, as the Rust CLI does.
+
+    A following token is only the backend when it names one, so
+    ``--ocr scan.pdf`` keeps ``scan.pdf`` as the filename.
+    """
+    out = []
+    for index, arg in enumerate(argv):
+        if arg == "--":
+            out.extend(argv[index:])
+            break
+        if arg == "--ocr" and (index + 1 >= len(argv) or argv[index + 1] not in _OCR_BACKENDS):
+            arg = f"--ocr={_OCR_BACKENDS[0]}"
+        out.append(arg)
+    return out
 
 
 class _StdinReader(io.RawIOBase):
@@ -183,8 +205,53 @@ def main():
         help="Keep data URIs (like base64-encoded images) in the output. By default, data URIs are truncated.",
     )
 
+    parser.add_argument(
+        "--ocr",
+        nargs="?",
+        choices=_OCR_BACKENDS,
+        help=(
+            "Recognize text on scanned PDF pages: 'tesseract' (the default) runs the "
+            "tesseract program; 'llm' is available in the markitfast binary only."
+        ),
+    )
+
+    parser.add_argument(
+        "--ocr-language",
+        help="Language for OCR, as a Tesseract code (eng, deu+eng) or a BCP-47 tag (en, de).",
+    )
+
+    parser.add_argument(
+        "--warn-scanned-pages",
+        action="store_true",
+        help="Print a warning on stderr for each PDF page that has no text layer and was not recovered by OCR.",
+    )
+
+    parser.add_argument(
+        "--fail-on-scanned-pages",
+        action="store_true",
+        help="Like --warn-scanned-pages, but exit with status 1 without writing output when such a page is found.",
+    )
+
     parser.add_argument("filename", nargs="?")
-    args = parser.parse_args()
+    args = parser.parse_args(_normalize_ocr_args(sys.argv[1:]))
+
+    if args.ocr == "llm":
+        _exit_with_error(
+            "--ocr=llm is not available in the Python package; use the markitfast "
+            "binary built with the ocr and llm features."
+        )
+    # Only pass options the user set, so MarkItDown(...) is called exactly as
+    # markitdown's CLI calls it when none of these flags are given.
+    warn_scanned = args.warn_scanned_pages or args.fail_on_scanned_pages
+    scan_kwargs: Dict[str, Any] = {}
+    if args.ocr is not None:
+        scan_kwargs["ocr"] = args.ocr
+    if args.ocr_language is not None:
+        scan_kwargs["ocr_language"] = args.ocr_language
+    if warn_scanned:
+        scan_kwargs["warn_on_scanned_pages"] = True
+    # Warnings are printed below in the CLI's own format.
+    warnings.simplefilter("ignore", ScannedPageWarning)
 
     # Parse the extension hint
     extension_hint = args.extension
@@ -275,7 +342,9 @@ def main():
             if fields:
                 docintel_kwargs["docintel_query_fields"] = fields
 
-        markitdown = MarkItDown(enable_plugins=args.use_plugins, **docintel_kwargs)
+        markitdown = MarkItDown(
+            enable_plugins=args.use_plugins, **docintel_kwargs, **scan_kwargs
+        )
     elif args.use_cu:
         if args.cu_endpoint is None:
             _exit_with_error(
@@ -304,9 +373,9 @@ def main():
                     _exit_with_error(f"Unknown file type: {name}")
             cu_kwargs["cu_file_types"] = cu_types
 
-        markitdown = MarkItDown(enable_plugins=args.use_plugins, **cu_kwargs)
+        markitdown = MarkItDown(enable_plugins=args.use_plugins, **cu_kwargs, **scan_kwargs)
     else:
-        markitdown = MarkItDown(enable_plugins=args.use_plugins)
+        markitdown = MarkItDown(enable_plugins=args.use_plugins, **scan_kwargs)
 
     if args.filename is None:
         # Windows pipe-backed stdin can report seekable() even though it cannot rewind.
@@ -319,6 +388,16 @@ def main():
         result = markitdown.convert(
             args.filename, stream_info=stream_info, keep_data_uris=args.keep_data_uris
         )
+
+    scan_warnings = list(getattr(result, "warnings", None) or []) if warn_scanned else []
+    for message in scan_warnings:
+        print(f"markitfast: warning: {message}", file=sys.stderr)
+    if args.fail_on_scanned_pages and scan_warnings:
+        print(
+            "markitfast: error: scanned pages without a text layer (--fail-on-scanned-pages)",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     _handle_output(args, result)
 
