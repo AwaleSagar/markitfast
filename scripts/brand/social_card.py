@@ -128,11 +128,12 @@ def main(out):
 
     # Headline stat
     y = 352
-    parts = [("About ", INDIGO), ("100×", ORANGE), (" more files per second", INDIGO)]
+    # Lead with the warm Python API range; the CLI range is mostly Python startup.
+    parts = [("15–87×", ORANGE), (" faster than MarkItDown", INDIGO)]
     x = margin
     for s, c in parts:
         ext = text(cr, s, x, y, HAND, 76, c)
-        if s == "100×":
+        if s == "15–87×":
             # hand-drawn underline under the number
             cr.set_source_rgb(*ORANGE)
             cr.set_line_width(5)
@@ -140,7 +141,7 @@ def main(out):
             wobbly_line(cr, x - 4, y + 16, x + ext[4] + 2, y + 12, amp=2.2)
             cr.stroke()
         x += ext[4]
-    text(cr, "than MarkItDown, from the command line", margin + 2, y + 62, HAND2, 50, INDIGO)
+    text(cr, "through the Python API, with both tools loaded", margin + 2, y + 62, HAND2, 50, INDIGO)
 
     # Format chips
     chips = ["PDF", "Word", "Excel", "PowerPoint", "HTML", "EPUB", "Outlook", "ZIP", "+ more"]

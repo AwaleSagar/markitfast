@@ -3,27 +3,28 @@
 
 <p align="center">
   <strong>Turn PDFs, Office files and web pages into Markdown for LLMs.</strong><br>
+  <strong>15–87× faster</strong> than MarkItDown through the Python API on Windows 11, with both tools loaded.<br>
   <a href="https://github.com/AwaleSagar/markitfast#quick-start">Rust CLI quick start</a> · <a href="https://github.com/AwaleSagar/markitfast#python">Python API</a> · <a href="https://github.com/AwaleSagar/markitfast#benchmarks">Benchmarks</a>
 </p>
 
 <p align="center">
-  Windows 11 CLI · Fresh process per file<br>
+  Windows 11 CLI · fresh process per file · 76–115× faster, mostly MarkItDown’s Python startup<br>
   markitfast <strong>101 PDFs/s</strong> · MarkItDown <strong>0.9 PDFs/s</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-bars.png"><img src="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-bars.png" width="720"
-    alt="Measured files per second, higher is better. markitfast converted 101 PDFs, 147 Word files, 140 Excel files or 139 PowerPoint files per second. MarkItDown converted 0.9 PDFs or 1.3 Office files per second."></a>
+    alt="Measured files per second from the Windows 11 CLI with a fresh process per file, higher is better. markitfast converted 101 PDFs, 147 Word files, 140 Excel files or 139 PowerPoint files per second. MarkItDown converted 0.9 PDFs or 1.3 Office files per second."></a>
 </p>
 
 <p align="center">
-  Projected time for one million PDFs<br>
+  Projected time for one million PDFs · Windows 11 CLI, fresh process per file<br>
   markitfast <strong>2.7 hours</strong> · MarkItDown <strong>13.1 days</strong>
 </p>
 
 <p align="center">
   <a href="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-1m-files.png"><img src="https://github.com/AwaleSagar/markitfast/raw/main/docs/images/markitfast-vs-markitdown-1m-files.png" width="720"
-    alt="Projected time for one million files, lower is better. For PDF, Word, Excel and PowerPoint respectively, markitfast would take 2.7, 1.9, 2.0 and 2.0 hours. MarkItDown would take 13.1, 9.1, 8.9 and 9.0 days."></a>
+    alt="Projected time for one million files from the Windows 11 CLI with a fresh process per file, lower is better. For PDF, Word, Excel and PowerPoint respectively, markitfast would take 2.7, 1.9, 2.0 and 2.0 hours. MarkItDown would take 13.1, 9.1, 8.9 and 9.0 days."></a>
 </p>
 
 <p align="center">
@@ -121,13 +122,20 @@ backend selection and optional dependencies.
 
 ## Benchmarks
 
-The Python API reuses a converter across files. The CLI starts a new process
-for every file, so interpreter startup and imports account for much of the CLI gap.
+Through the Python API, with a converter loaded in each tool, markitfast is
+**15–87× faster** than MarkItDown on Windows 11 and **33–426×** faster on a
+Raspberry Pi 5. This compares the conversion work itself.
+
+The CLI starts a new process for every file. On Windows, MarkItDown’s CLI
+averaged 0.76–1.14 s per file for these formats, against 3–73 ms through its
+Python API. Most of that time goes to starting Python and importing libraries,
+so the larger CLI figures mainly measure startup. The charts above show this
+CLI run.
 
 | Speedup over MarkItDown | Windows 11 | Raspberry Pi 5 |
 |---|---:|---:|
 | Python API · warm | **15–87×** | **33–426×** |
-| CLI · fresh process per file | 76–115× | 285–1,314× |
+| CLI · fresh process per file, mostly startup | 76–115× | 285–1,314× |
 
 On Windows, peak memory during the Python benchmark was **44 MiB** for
 markitfast and **385 MiB** for MarkItDown.
