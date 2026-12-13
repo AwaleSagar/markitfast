@@ -14,7 +14,7 @@ jobs:
     name: MarkItDown v0.1.10 integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -27,13 +27,13 @@ jobs:
           if git cat-file -e "$BASE:tests/upstream/check.py" 2>/dev/null; then
             git diff --exit-code "$BASE" HEAD -- tests/upstream .github/workflows/upstream.yml
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: microsoft/markitdown
           ref: 06dd724d5ea980f03a25de87a02f5d25c68addd3
           path: tmp/markitdown
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Compare original test sources and run negative controls
@@ -53,16 +53,16 @@ jobs:
         env:
           INTEGRITY: ${{ needs.integrity.result }}
         run: test "$INTEGRITY" = success
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: microsoft/markitdown
           ref: 06dd724d5ea980f03a25de87a02f5d25c68addd3
           path: tmp/markitdown
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@stable
