@@ -11,6 +11,7 @@ from . import (
     ResourceLimitExceeded,
     UnsupportedFormatException,
     __version__,
+    _http,
 )
 
 
@@ -21,15 +22,10 @@ def create_server():
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
 
-    class Session(requests.Session):
-        def get(self, url, **kwargs):
-            kwargs.setdefault("timeout", (10, 60))
-            return super().get(url, **kwargs)
-
     def convert(uri: str) -> str:
         enabled = os.getenv("MARKITDOWN_ENABLE_PLUGINS", "").strip().lower()
         try:
-            with Session() as http:
+            with _http.new_session() as http:
                 converter = MarkItDown(
                     requests_session=http,
                     enable_plugins=enabled in {"1", "true", "yes"},

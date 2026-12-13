@@ -11,6 +11,7 @@ import sys
 import threading
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -324,6 +325,31 @@ def test_convert_response_headers_and_precedence():
         Response(headers), stream_info=StreamInfo(extension=".csv"), url="https://mock/x"
     )
     assert (seen[0].url, seen[0].extension) == ("https://mock/x", ".csv")
+
+
+def test_convert_url_sets_requests_connect_and_read_timeouts(monkeypatch):
+    class Session:
+        def __init__(self):
+            self.headers = {}
+
+        def get(self, url, *, stream, timeout=None):
+            assert stream and timeout == (10, 60)
+            raise TimeoutError
+
+    monkeypatch.setitem(sys.modules, "requests", SimpleNamespace(Session=Session))
+    with pytest.raises(TimeoutError):
+        MarkItDown().convert("https://example.org/file.txt")
+
+
+def test_convert_url_sets_urllib_socket_timeout(monkeypatch):
+    def urlopen(request, *, timeout=None):
+        assert timeout == 60
+        raise TimeoutError
+
+    monkeypatch.setitem(sys.modules, "requests", None)
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    with pytest.raises(TimeoutError):
+        MarkItDown().convert("http://example.org/file.txt")
 
 
 def test_convert_url_and_uri_use_session_and_mock_url():
