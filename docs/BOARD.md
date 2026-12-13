@@ -45,35 +45,19 @@ Status legend: `todo` | `in-progress` | `ready-for-verify` | `verified` | `block
 | `P3-8` | Images (EXIF + optional `llm` caption), Audio (metadata + optional `audio` transcription) & `ocr` feature | `@conv-media` | `P2-2`..`P2-5`, `P1-2` | Pure-Rust EXIF metadata via `kamadak-exif` and audio header/tag extraction in default build; optional `llm` HTTP captioning (pure-Rust TLS), `audio` transcription, and `ocr` cleanly feature-gated with `Error::FeatureDisabled` / `MissingDependency`. | `verified` (`#39`/`#41` on `b09ba6c` from `b1baaf6`; `image.rs` + `audio.rs`; 5/5 `JPG_TEST_EXIFTOOL`, 4/4 `MP3_TEST_EXIFTOOL`, 190–220x CLI; observed diff: native pure-Rust EXIF/audio metadata vs 0-byte no-exiftool goldens, malformed media returns `Error::Conversion`) |
 | `P3-9` | Cloud/web converters (YouTube, Bing SERP, Azure Document Intelligence, Content Understanding) | `@conv-media` | `P3-2`, `P2-5` | Pure-Rust HTML/URL parsers (Bing SERP, YouTube metadata/transcript hooks) and optional Azure DocInt/CU HTTP clients behind feature flags / Python plugin compatibility. | `verified` (`#39`/`#41` on `b09ba6c` from `b1baaf6`; `services.rs`; 100.0% `bing_serp.html` & `youtube.html`; CU/DocInt opt-in config-gated, not active by default) |
 
-## Phase 4 · Python and CLI compatibility
+## Phases 4–7 · Release checks
 
-See the [completion plan](COMPLETION_PLAN.md) for the failure breakdown and
-the order of work. The initial review of `916c7a7` reproduced the reported
-result. Integration adds the HTML changes from `575e90c` and the input,
-archive and packaging fixes through `9980a49`.
+The [completion plan](COMPLETION_PLAN.md) records the latest reproduction
+commands and outstanding checks. Earlier milestone results above describe
+the commits reviewed at the time. The current minimum Rust version is 1.89.
 
-| ID | Owner | Acceptance criteria | Verification on macOS arm64 |
-|---|---|---|---|
-| `P4-1` | CLI | Match v0.1.10 arguments, validation, stdin, plugins, output and exit codes. | `in-progress` · The native binary rejects HTTP URLs, accepts `-p` without loading plugins, and treats the unhinted CSV sample as text. Also check empty stdin and Shift-JIS. |
-| `P4-2` | Python | Match the public API, registry, error types, plugin discovery and resource limits. Release the GIL during Rust conversion. | `in-progress` · 35 project tests passed against both the editable package and a clean wheel. Office image hooks, PDF behavior, media metadata and other gaps remain. |
-| `P4-3` | Independent verifier | Require all 1,366 locked cases to pass, including setup and teardown. | `in-progress` · 1,127 passed, 218 failed, 5 errors, 16 skipped. No missing or duplicate cases. The compatibility check failed. |
-
-## Phase 5: Hardening & Security Audit (Milestone 6)
-
-| ID | Title | Owner | Dependencies | Acceptance Criteria | Status & Verification Result |
-|---|---|---|---|---|---|
-| `P5-1` | Hostile input test suite | Wave 5 (TBD) | `P3-1`..`P3-9` | Automated tests verify ZIP bombs, deep nesting, zip-slip paths, malformed XML/HTML/OOXML/CFB/PDF, oversized streams, and timeouts return clean `Error` variants with zero panics or OOMs. | `todo` |
-| `P5-2` | Fuzz targets (`fuzz/`) | Wave 5 (TBD) | `P3-1`..`P3-9` | `cargo-fuzz` targets cover `detect` and core parsers; seed corpus and smoke-run verification documented. | `todo` |
-| `P5-3` | Security, license, MSRV & batch stress audit | `@verifier` / Wave 5 | `P5-1`, `P5-2` | Zero `unsafe`, zero C `-sys` deps in default features, dependency license/advisory audit clean, MSRV 1.89 builds, 10,000+ document batch stress test shows bounded RSS and zero leaks/panics. | `todo` |
-
-## Phase 6: Benchmarks & Evaluation (Milestone 6)
-
-| ID | Title | Owner | Dependencies | Acceptance Criteria | Status & Verification Result |
-|---|---|---|---|---|---|
-| `P6-1` | Full quality & performance benchmark report | `@benchmarker` / `@verifier` | `P1-3`, `P4-2`, `P5-3` | Reproducible benchmark report on open corpus & fixtures covering every format including PDF; >= 95% reference quality, superior PDF table accuracy, >= 10x speedup per format (>= 20x DOCX/PPTX/XLSX), startup-matched timing. | `todo` |
-
-## Phase 7: Release Readiness (Milestone 7)
-
-| ID | Title | Owner | Dependencies | Acceptance Criteria | Status & Verification Result |
-|---|---|---|---|---|---|
-| `P7-1` | Migration guide, MCP server, packaging & release docs | Wave 5 / `@integrator` | `P4-3`, `P6-1` | `docs/MIGRATION.md`, updated `README.md` roadmap & benchmark summary, MCP server (`markitfast-mcp` / Python MCP entrypoint matching `markitdown-mcp`), crate/wheel packaging metadata verified dry-run, launch notes ready. | `todo` |
+| ID | Deliverable | Evidence and status |
+|---|---|---|
+| P4-1 | CLI behavior | In progress. Local inputs, stdin, CP932, file URIs, opt-in HTTP and Python plugin dispatch tested. The locked suite uses the Python CLI. |
+| P4-2 | Python compatibility | In progress. 40 project tests passed with both the editable package and clean wheel. Live speech recognition remains unresolved. |
+| P4-3 | Locked upstream cases | Incomplete. macOS passed 1,350 of 1,366. The Linux run passed 1,305 with 61 skips. Neither run satisfies the gate. |
+| P5-1 | Malformed and oversized inputs | In progress. Archive, PDF, timeout, input and CSV padding limits have regression tests. Review residual coverage per parser. |
+| P5-2 | Fuzz targets | Ready for independent review. [Detection and conversion](../fuzz/README.md) ran 50,000 iterations each. |
+| P5-3 | Dependency and batch checks | Ready for independent review. Rust 1.89, audit and deny passed. Three unmaintained dependency warnings remain. The batch reached 100,000 conversions. |
+| P6-1 | Quality and speed | In progress. [Measurements](../benchmarks/REPORT.md) cover MarkItDown and a smaller Pandoc comparison. Six quality targets remain open. |
+| P7-1 | Migration, MCP and packages | In progress. [Migration guide](MIGRATION.md), three MCP transports and local package checks are in place. Platform coverage, independent sign-off and publication remain open. |

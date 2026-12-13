@@ -1,101 +1,90 @@
-# Finishing markitfast
+# Release readiness
 
-**12 December 2026 · Phase 4 is in progress.** Start from local `main`.
-The [roadmap](PLAN.md) defines release criteria. The [board](BOARD.md) records
-results. Use the [mapping](MAPPING_PLAN.md) for upstream symbols and paths.
-Its worktree snapshot predates the converter merges.
+**13 December 2026 · Compatibility and quality checks remain open.**
+The [roadmap](PLAN.md) defines the targets. The [board](BOARD.md) records
+milestones. Use the [mapping](MAPPING_PLAN.md) for upstream symbols and
+paths. Its checkout snapshot predates the converter merges.
 
-## Starting point
+## Verification on macOS arm64
 
-| Check on macOS arm64 | Result |
+| Check | Observed result |
 |---|---|
-| Rust default / all features / core without defaults | 238 / 240 / 178 passed |
-| Python 3.12, editable and clean wheel | 35 passed in each environment |
-| Benchmark harness and comparison tests | 5 and 7 passed |
-| Upstream integrity | 5 guard tests passed. The pinned suite collected all 1,366 distinct cases. |
-| Upstream compatibility | **Incomplete.** 1,127 passed, 218 failed, 5 errors, 16 skipped. |
+| Rust default, all features, core without defaults | 241, 244 and 180 passed respectively. No ignored tests. |
+| Rust toolchain and quality | Rust 1.89 workspace check with all features, rustfmt, Clippy and rustdoc passed. |
+| Python 3.12 | 40 tests passed in each of the editable and clean wheel environments. The installed MCP wheel passed stdio, HTTP and SSE tests. |
+| Native CLI | Loopback HTTP metadata, error and size checks passed. The optional plugin bridge discovered Microsoft's sample plugin and converted its RTF fixture. |
+| Benchmark tests | Five scorer checks and seven comparison tests passed. |
+| Integrity | Five guard tests passed. All 70 pinned files and the Microsoft license verified. |
+| Compatibility | 1,350 of 1,366 passed. One live speech test failed. Fourteen Windows cases and one LLM case were skipped. |
 
-The reference is [MarkItDown v0.1.10](../benchmarks/REFERENCE.md). The
-compatibility run exercises a fresh wheel, including its Python CLI.
-The Rust executable needs separate tests. The integration includes the
-speed audit, CLI and Python port, HTML optimization, and fixes for mixed
-Python/Rust archive accounting, input buffering, and timeout overflow.
+The first integration run passed 1,127 cases. The improved result still
+fails the [locked gate](../tests/upstream/README.md). The speech service
+returned four of the five spoken numbers on the WAV fixture. An independent
+run of the original MarkItDown v0.1.10 source in the same environment
+returned `1 2 3 4` for all three public fixtures (WAV, MP3 and M4A).
+The locked check still counts that case as a failure. The macOS candidate
+wheel SHA-256 was `165b6e0cad889f95f9350c5d5a6308bbf5c479256d2b93686ed8ebcc9ff39261`.
 
-## Work in order
+The Linux
+[upstream job](https://github.com/AwaleSagar/markitfast/actions/runs/49050063288)
+at `e73609b` recorded 1,305 passes and 61 skips. Its separate
+[standard CI](https://github.com/AwaleSagar/markitfast/actions/runs/49050063430)
+passed all six jobs. Native Windows Rust tests do not cover the Windows
+Python cases.
 
-1. **Reproduce the baseline.** Use a fresh checkout and the [locked setup](../tests/upstream/README.md).
-   Record the commit, OS, Rust and Python versions, wheel hash, and full log.
-   Keep the reference checkout, tests, case inventory, guards and workflow
-   unchanged. Compare failing case IDs after each change. A stable count can
-   conceal a regression.
-2. **Fix decoding and source dispatch (P4-1 and P4-2).** Compare the four
-   failing CLI vectors and the 15 module vector failures with the pinned
-   reference. Start with Shift-JIS CSV. Cover stdin with and without hints,
-   empty input, local paths, file and data URIs, and HTTP responses. Test
-   the native binary and Python CLI for Markdown bytes, exit codes, stdout
-   and stderr separately. Resolve native plugin and URL behavior while
-   keeping the default Rust build free of Python, subprocesses and C libraries.
-3. **Restore converter behavior (P4-2).** Work through the table below.
-   For each group, separate differences visible to callers from test failures
-   tied to upstream internals. Add focused project tests for the actual
-   behavior. Keep every incompatible case visible, including tests that
-   require a Python implementation detail. Never fake a dependency or a
-   successful conversion to satisfy a test.
-4. **Verify compatibility (P4-3).** Run both commands below on each integrated
-   commit. The 16 observed skips cover 14 Windows cases, one ExifTool case
-   and one LLM case. Schedule equivalent runs on Windows and POSIX and use
-   approved service credentials only in a controlled environment. Keep every
-   individual result. The current single-host check cannot pass mutually
-   exclusive platform tests. Document cross-platform evidence by case and
-   commit. Leave the strict gate red while any required result is unresolved.
-5. **Harden the parsers (P5).** Extend malformed and oversized input tests
-   across all formats. Include nested Office archives, damaged ZIP members,
-   large responses, PDF limits, timeouts and fallback paths. Fuzz detection
-   and each parser with a saved seed corpus. Run `cargo audit`, `cargo deny`,
-   Rust 1.89 checks and a default dependency-tree review. Process at least
-   10,000 documents and record peak RSS, memory growth, errors and panics.
-   Resolve unexplained growth and crashes before benchmarking.
-6. **Measure quality and speed (P6).** Use the [benchmark guide](../benchmarks/README.md)
-   on the same machine for both implementations. Expand the licensed corpus
-   toward 500 files per format. Separate cold CLI and warm Python results,
-   failures, coverage, memory and exact output. Require at least 95% quality
-   and 10× speed per format, rising to 20× for DOCX, PPTX and XLSX. Compare
-   PDF table cells and reading order with ground truth, including scanned
-   pages separately. Record comparisons with the other tools in the roadmap.
-7. **Prepare a release candidate (P7).** Implement the MCP server, write
-   `docs/MIGRATION.md`, and update the examples and release notes with measured
-   results. Dry-run crate packaging and test wheels and binaries on Linux,
-   macOS and Windows, including ARM. Verify third-party notices in the
-   distributions. Have an independent reviewer repeat the gates on the same
-   commit. Publish only after sign-off and explicit release approval.
+## Remaining work
 
-### Converter backlog
+1. **Compatibility.** Recheck live transcription as the speech service changes. Collect native Windows and POSIX results
+   on the same revision, and run the LLM case with approved credentials.
+   Keep every skip, failure and platform-specific result visible. The
+   reference includes mutually exclusive platform conditions. A single
+   host cannot meet the current strict gate. Preserve its verdict.
+2. **Parser hardening.** Review hostile-input coverage per parser and run
+   longer fuzz campaigns. [Two stable-Rust fuzz targets](../fuzz/README.md)
+   completed 50,000 iterations each without a crash. No memory sanitizer
+   was enabled. Both lockfiles passed `cargo audit` with maintenance warnings
+   for `fxhash`, `paste` and `ttf-parser`. `cargo deny check` passed.
+3. **Quality and performance.** Resolve the six misses in the
+   [benchmark report](../benchmarks/REPORT.md). Review metadata, PDF layout
+   and path-dependent ZIP headings against real documents. Expand the
+   licensed corpus toward 500 files per format. Evaluate scanned pages,
+   Docling and anydoc separately. Retain exact matches, errors and memory
+   measurements alongside timing ratios.
+4. **Distribution.** Repeat the package checks below on macOS, Windows
+   and Linux, including ARM. Validate the [migration examples](MIGRATION.md)
+   and third-party notices from installed packages. Obtain independent
+   sign-off on the same commit and explicit approval before publishing.
 
-| Area | Failures | First behavior to check |
-|---|---:|---|
-| DOCX, PPTX, XLSX | 48 + 34 + 22 | Image hooks, fragment order, style mapping and repair budgets |
-| Outlook MSG | 41 | ANSI terminators, code pages and message metadata |
-| PDF | 18 plus 5 setup errors | Page cleanup, table output, fallback limits and the missing `open_pdf` interface |
-| YouTube | 18 | Video ID recognition, metadata and transcripts |
-| RSS, HTML, EPUB | 9 + 3 + 1 | Line breaks, relative URLs, deep nesting and chapter output |
-| Other module tests | 5 | Notebook titles, transcription and LLM options |
+## Reproduce the checks
 
-### Verification and merge procedure
-
-Run the [project checks](../AGENTS.md) and the Python tests with the current
-wheel installed. In the separate Python 3.12 environment prepared by the
-[upstream guide](../tests/upstream/README.md), run both checks from the root.
+Follow the [project checks](../AGENTS.md) and the [locked environment
+setup](../tests/upstream/README.md). Run the guard and full suite from
+the repository root in the dedicated Python 3.12 environment.
 
 ```sh
 python -IB tests/upstream/test_guard.py
 python -I tests/upstream/check.py
 ```
 
-Use at most two implementation workers on separate branches created from
-the same integrated commit. Give each a distinct set of files. One integrator
-owns shared registries, manifests and the board. Inspect `git worktree list`
-and `git status --short` before merging. Merge committed tips in an isolated
-checkout, compare the protected paths with the pinned baseline, and repeat
-the checks above. Advance local `main` with `git merge --ff-only` after
-review. Preserve any worker drafts until their owners commit them. Keep
-development integration and release approval separate.
+Record the commit, platform, interpreter, candidate hash, full output and
+exit status. The harness builds its own wheel and exercises the Python CLI.
+Use `cargo test --locked --all-features` for the optional native CLI paths.
+Compare individual case IDs before merging. Keep worker drafts in their
+own worktrees and preserve the protected tests, inventory and workflow.
+
+In a clean checkout with maturin installed, verify local artifacts without
+publishing. Use a fresh wheel output directory for each build.
+
+```sh
+cargo package --locked --workspace --exclude markitfast-py
+maturin build --locked --release --manifest-path crates/markitfast-py/Cargo.toml -o target/wheels
+python -I scripts/check_dist.py target/package/*.crate target/wheels/*.whl
+```
+
+Install the wheel in an isolated environment for the [batch stress
+test](../benchmarks/README.md#batch-stress-test). On macOS with 29 normal
+fixtures and the Rust PDF backend, 10,000 conversions took 0.70 seconds
+with 37.8 MiB peak RSS. A separate 100,000-conversion run took 6.67 seconds.
+RSS reached 35.0 MiB at the first 10,000-document sample and remained
+there through the last sample. All titles and Markdown digests matched
+the warmup results. This measures repeatability on the fixture set.

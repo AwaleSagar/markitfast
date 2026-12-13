@@ -66,7 +66,7 @@ quality and performance verification separately.
 - [ ] Match constructor options, source dispatch, URI and HTTP response handling,
   stream metadata, result properties, and exception types.
 - [ ] Check upstream API changes monthly while keeping v0.1.10 as the reference.
-- [ ] Support converter registration, priority overrides, and Python plugins.
+- [x] Support converter registration, priority overrides, and Python plugins.
 - [ ] Complete the CLI flags, validation, exit codes, and bounded stdin handling.
 - [ ] Run the [upstream suite](COMPATIBILITY_SPEC.md#upstream-tests) and
   account for every case, including platform and service requirements.
@@ -75,10 +75,10 @@ quality and performance verification separately.
 
 - [ ] Extend hostile input coverage to all parsers. Include ZIP bombs, deep
   nesting, malformed XML, corrupt Office archives, and broken PDFs.
-- [ ] Fuzz detection and parsing with `cargo-fuzz`.
-- [ ] Audit dependencies with `cargo audit` and `cargo deny`. Check licenses,
+- [x] Fuzz detection and parsing with `cargo-fuzz`.
+- [x] Audit dependencies with `cargo audit` and `cargo deny`. Check licenses,
   the minimum supported Rust version, and the absence of unsafe core code.
-- [ ] Profile memory and run a batch of at least 10,000 documents.
+- [x] Profile memory and run a batch of at least 10,000 documents.
 
 ## Phase 6 · Benchmarks
 
@@ -94,7 +94,8 @@ quality and performance verification separately.
   the remaining ARM wheel builds, including Linux and Windows.
 - [ ] Publish Python wheels on PyPI, Rust crates on crates.io, and binaries
   through GitHub Releases and Homebrew.
-- [ ] Document migration and remaining differences. Ship the MCP server.
+- [x] Document [migration and remaining differences](MIGRATION.md). Add the optional MCP server.
+- [ ] Verify the MCP package on all release platforms.
 - [ ] Publish launch notes with benchmark methods and results.
 
 The original planning estimate was roughly 24 weeks with two or three

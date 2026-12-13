@@ -32,13 +32,30 @@ markitfast -x csv < tests/fixtures/people.csv
 | `-o`, `--output` | Write UTF-8 Markdown to the path with no added newline. The default is standard output, which gets one trailing newline as Python's `print` does. |
 | `-d`, `--use-docintel`, `-e`, `--endpoint`, `--docintel-model-id`, `--docintel-features`, `--docintel-query-fields` | Azure Document Intelligence. The endpoint defaults to `MARKITDOWN_DOCINTEL_ENDPOINT`. Requires a filename. REST calls need the `llm` Cargo feature. |
 | `--use-cu`, `--use-content-understanding`, `--cu-endpoint`, `--cu-analyzer`, `--cu-file-types` | Azure Content Understanding, mutually exclusive with `-d`. The endpoint defaults to `MARKITDOWN_CU_ENDPOINT`. REST calls need the `llm` Cargo feature. |
-| `-p`, `--use-plugins`, `--list-plugins` | Accepted for compatibility. Python entry-point plugins cannot be loaded, so `--list-plugins` always reports none installed. |
+| `-p`, `--use-plugins`, `--list-plugins` | The default binary has no Python plugins. For entry points, use the Python CLI or the opt-in bridge below. |
 | `--keep-data-uris` | Keep full `data:` URIs in the output. |
 | `-h`, `--help` | Show the `markitdown` help text. |
 | `-v`, `--version` | Print `markitfast <version>`. |
 
 A successful conversion exits with code `0`. A conversion or file error exits
 with `1` and writes a diagnostic to standard error. Invalid arguments print the usage and an `argparse`-style message to standard error and exit with `2`. Invalid hints and missing service settings print their message to standard output and exit `1`, as `markitdown` does.
+
+### Optional HTTP and plugin support
+
+The default binary runs offline. Build with `--features http` to fetch
+HTTP and HTTPS sources. Requests have a 60-second timeout, a five-redirect
+limit and the same input cap as local conversions.
+
+For plugins, use `python -m markitfast -p` in an environment with the package
+and plugin installed. To run those commands from the Rust binary, enable
+`python-plugins` and point `MARKITFAST_PLUGIN_PYTHON` at the absolute path
+of the environment's interpreter. Only `-p` and `--list-plugins` invoke it.
+The selected interpreter runs the whole command in isolated mode.
+
+```sh
+export MARKITFAST_PLUGIN_PYTHON="$PWD/.venv/bin/python"
+cargo run --locked --features python-plugins -- --list-plugins
+```
 
 ## Python
 
@@ -84,11 +101,8 @@ switching a pipeline. Use `register_converter` for custom converters.
 points. Enable only plugins you trust. Catch `ResourceLimitExceeded` for
 resource limits and `FileConversionException` for failed conversion attempts.
 
-The native CLI has separate dispatch code. It rejects HTTP sources and
-does not load Python plugins. The Python image converter can return empty
-Markdown without ExifTool or a captioning client, even when the Rust CLI
-extracts metadata. See the [completion plan](COMPLETION_PLAN.md) for other
-known differences and the [target API](COMPATIBILITY_SPEC.md#python-api).
+See the [migration guide](MIGRATION.md) for PDF backend selection, optional
+dependencies, MCP setup, and differences between the Python and native CLIs.
 
 ## Rust
 
@@ -137,6 +151,7 @@ conversion, including nested archives and ZIP-based Office files.
 | Limit | Default |
 |---|---:|
 | Input size | 512 MiB |
+| CSV cells, including padding | 8,388,608 (fixed) |
 | Uncompressed bytes per archive member | 32 MiB |
 | Total uncompressed bytes | 128 MiB |
 | Archive entries | 10,000 |
@@ -144,7 +159,7 @@ conversion, including nested archives and ZIP-based Office files.
 | Expansion ratio after the 1 MiB grace threshold | 100× |
 | Timeout | None |
 
-Set `ConversionOptions` and `ArchiveLimits` in Rust to change these values.
+Use `ConversionOptions` and `ArchiveLimits` in Rust for the configurable limits.
 Archive limits govern total unpacked bytes and nesting depth by default.
 If you also set a custom general limit, the tighter limit applies. The core
 checks timeouts during processing.

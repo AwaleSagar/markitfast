@@ -11,7 +11,9 @@ Use the command line, Python, or Rust. The default CLI needs no Python installat
 
 **In active development.** All core converters are integrated, including pure-Rust
 PDF layout and table extraction. We're working on full Python and CLI compatibility.
-Build from source to try it today.
+The latest [benchmark report](benchmarks/REPORT.md) covers 43 CLI and 48 Python
+conversions. Six format and interface combinations still miss the quality target.
+See the [migration guide](docs/MIGRATION.md) for Python, plugins and MCP.
 
 ## Quick start
 
