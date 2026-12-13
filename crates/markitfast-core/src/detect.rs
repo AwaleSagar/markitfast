@@ -277,9 +277,16 @@ fn is_text_extension(ext: &str) -> bool {
     )
 }
 
+/// Limit both detection and PDF loading to the same header search window.
+pub(crate) fn pdf_header_window(bytes: &[u8]) -> &[u8] {
+    bytes.get(..1024).unwrap_or(bytes)
+}
+
 fn sniff_binary(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
-    // PDF signature (standard offset 0, or within leading whitespace if not a ZIP).
-    if bytes.starts_with(b"%PDF-") {
+    // Only skip a UTF-8 BOM and whitespace so embedded PDFs don't claim other formats.
+    let head = pdf_header_window(bytes);
+    let body = head.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(head);
+    if body.trim_ascii_start().starts_with(b"%PDF-") {
         return Some((".pdf", "application/pdf"));
     }
 
@@ -773,6 +780,21 @@ mod tests {
         );
         assert_eq!(detect(b"hello", &none).extension.as_deref(), Some(".txt"));
         assert_eq!(detect(b"\x00\x01\x02\x80\xFF", &none).extension, None);
+    }
+
+    #[test]
+    fn pdf_sniffing_requires_a_leading_signature_within_the_first_kibibyte() {
+        let none = StreamInfo::default();
+        let mut padded = vec![b' '; 1024 - b"%PDF-".len()];
+        padded.extend_from_slice(b"%PDF-1.7");
+        assert_eq!(detect(&padded, &none).extension.as_deref(), Some(".pdf"));
+        padded.insert(0, b' ');
+        assert_eq!(detect(&padded, &none).extension.as_deref(), Some(".txt"));
+
+        let text = b"A PDF starts with %PDF-1.7";
+        assert_eq!(detect(text, &none).extension.as_deref(), Some(".txt"));
+        let zip = build_zip(&[("embedded.pdf", b"%PDF-1.7")]);
+        assert_eq!(detect(&zip, &none).extension.as_deref(), Some(".zip"));
     }
 
     #[test]

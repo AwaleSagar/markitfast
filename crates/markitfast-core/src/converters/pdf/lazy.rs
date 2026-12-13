@@ -588,8 +588,7 @@ fn is_non_text_graphic_form(bytes: &[u8], offset: usize) -> bool {
 // ---------------------------------------------------------------------------
 
 fn find_pdf_header_offset(bytes: &[u8]) -> Option<usize> {
-    let head = bytes.get(..bytes.len().min(1024))?;
-    find_subslice(head, b"%PDF-")
+    find_subslice(crate::detect::pdf_header_window(bytes), b"%PDF-")
 }
 
 fn parse_pdf_version(bytes: &[u8]) -> Option<String> {

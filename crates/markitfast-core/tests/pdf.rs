@@ -164,6 +164,19 @@ mod pdf_enabled {
     }
 
     #[test]
+    fn pdf_prefixed_with_whitespace_or_bom_converts_without_hints() {
+        let md = MarkItFast::new();
+        let pdf = std::fs::read(fixtures_dir().join("sample_prose.pdf")).unwrap();
+        let info = StreamInfo::default();
+        let expected = md.convert_bytes(&pdf, &info).unwrap().markdown;
+        for prefix in [b"\n".as_slice(), b"\xef\xbb\xbf", b"\xef\xbb\xbf \t\r\n"] {
+            let prefixed = [prefix, &pdf].concat();
+            let result = md.convert_bytes(&prefixed, &info).unwrap();
+            assert_eq!(result.markdown, expected);
+        }
+    }
+
+    #[test]
     fn pdf_multicolumn_reads_strictly_column_by_column() {
         let md = MarkItFast::new();
         let res = md
