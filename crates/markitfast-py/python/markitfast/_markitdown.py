@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 from warnings import warn
 
 from . import _http, _native
-from ._archive import ArchiveLimits, archive_context
+from ._archive import ArchiveLimits, archive_context, inside_archive
 from ._base_converter import DocumentConverter, DocumentConverterResult
 from ._exceptions import (
     MissingDependencyException,
@@ -784,7 +784,8 @@ class MarkItDown:
     def _issue_warnings(result: DocumentConverterResult) -> DocumentConverterResult:
         """Report a result's warnings through the ``warnings`` module."""
         notes = getattr(result, "warnings", None) or []
-        if notes:
+        # Emit once, after the outer ZIP has attached the full member path.
+        if notes and not inside_archive():
             # Attribute the warning to the first caller outside this package.
             package = os.path.dirname(os.path.abspath(__file__))
             frame, level = sys._getframe(0), 1

@@ -101,6 +101,7 @@ class ZipConverter(DocumentConverter):
             or "(unknown)"
         )
         md_content = f"Content from the zip file `{file_path}`:\n\n"
+        notes = []
 
         limits = kwargs.pop("archive_limits", None)
         # Drop the metadata describing the outer *archive*
@@ -129,6 +130,9 @@ class ZipConverter(DocumentConverter):
                             **member_kwargs,
                         )
                     if result is not None:
+                        notes.extend(
+                            f"{name}: {note}" for note in (getattr(result, "warnings", None) or [])
+                        )
                         md_content += f"## File: {name}\n\n"
                         md_content += result.markdown + "\n\n"
                 except UnsupportedFormatException:
@@ -136,4 +140,4 @@ class ZipConverter(DocumentConverter):
                 except FileConversionException:
                     pass
 
-        return DocumentConverterResult(markdown=md_content.strip())
+        return DocumentConverterResult(markdown=md_content.strip(), warnings=notes)

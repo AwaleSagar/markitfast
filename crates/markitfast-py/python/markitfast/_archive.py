@@ -82,6 +82,12 @@ _current_budget: ContextVar[Optional[_ArchiveBudget]] = ContextVar(
 )
 
 
+def inside_archive() -> bool:
+    """Whether the current conversion is processing an archive member."""
+    budget = _current_budget.get()
+    return budget is not None and budget.depth > 0
+
+
 @contextmanager
 def archive_context(limits: Optional[ArchiveLimits] = None) -> Iterator[_ArchiveBudget]:
     if limits is not None and not isinstance(limits, ArchiveLimits):

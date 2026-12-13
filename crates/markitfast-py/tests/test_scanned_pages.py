@@ -76,8 +76,9 @@ def test_zip_members_warn_with_their_name(tmp_path):
     archive = tmp_path / "scans.zip"
     with zipfile.ZipFile(archive, "w") as zf:
         zf.writestr("inner/page.pdf", SCANNED.read_bytes())
-    _, caught = convert_recording(MarkItDown(warn_on_scanned_pages=True), str(archive))
-    assert [str(w.message) for w in caught] == [MESSAGE]
+    result, caught = convert_recording(MarkItDown(warn_on_scanned_pages=True), str(archive))
+    assert result.warnings == [f"inner/page.pdf: {MESSAGE}"]
+    assert [str(w.message) for w in caught] == result.warnings
 
 
 def test_strict_mode_with_a_warnings_filter():
