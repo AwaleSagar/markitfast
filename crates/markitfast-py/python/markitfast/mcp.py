@@ -3,34 +3,46 @@
 import argparse
 import os
 import sys
+import warnings
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from . import (
     MarkItDown,
     MarkItDownException,
     ResourceLimitExceeded,
+    ScannedPageWarning,
     UnsupportedFormatException,
     __version__,
     _http,
 )
 
 
-def create_server():
-    """Load the optional SDK only when an MCP client needs it."""
+def create_server(ocr=None, ocr_language=None, warn_on_scanned_pages=False):
+    """Load the optional SDK only when an MCP client needs it.
+
+    ``ocr``, ``ocr_language`` and ``warn_on_scanned_pages`` are passed to
+    ``MarkItDown``. With warnings on, a scanned PDF page adds a ``Warning:``
+    text block after the Markdown; the structured result stays the Markdown.
+    """
     import anyio
     import requests
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
+    from mcp.types import CallToolResult, TextContent
 
-    def convert(uri: str) -> str:
+    def convert(uri: str):
         enabled = os.getenv("MARKITDOWN_ENABLE_PLUGINS", "").strip().lower()
         try:
             with _http.new_session() as http:
                 converter = MarkItDown(
                     requests_session=http,
                     enable_plugins=enabled in {"1", "true", "yes"},
+                    ocr=ocr,
+                    ocr_language=ocr_language,
+                    warn_on_scanned_pages=warn_on_scanned_pages,
                 )
-                return converter.convert_uri(uri).markdown
+                result = converter.convert_uri(uri)
+                return result.markdown, list(getattr(result, "warnings", None) or [])
         except requests.HTTPError as exc:
             code = exc.response.status_code if exc.response is not None else "unknown"
             raise ToolError(f"HTTP request failed with status {code}.") from exc
@@ -52,7 +64,14 @@ def create_server():
     @server.tool()
     async def convert_to_markdown(uri: str) -> str:
         """Convert a file:, data:, http: or https: URI to Markdown."""
-        return await anyio.to_thread.run_sync(convert, uri)
+        markdown, notes = await anyio.to_thread.run_sync(convert, uri)
+        if not notes:
+            return markdown
+        return CallToolResult(
+            content=[TextContent(type="text", text=markdown)]
+            + [TextContent(type="text", text=f"Warning: {note}") for note in notes],
+            structured_content={"result": markdown},
+        )
 
     return server
 
@@ -85,13 +104,30 @@ def main():
     parser.add_argument("--http", "--sse", action="store_true", help="serve /mcp and /sse")
     parser.add_argument("--host", help="bind address, default 127.0.0.1")
     parser.add_argument("--port", type=int, help="TCP port, default 3001")
+    parser.add_argument(
+        "--ocr",
+        choices=["tesseract"],
+        help="run OCR on scanned PDF pages with the tesseract program",
+    )
+    parser.add_argument("--ocr-language", help="OCR language, e.g. eng or deu+eng")
+    parser.add_argument(
+        "--warn-scanned-pages",
+        action="store_true",
+        help="add a warning to results for PDF pages without a text layer",
+    )
     args = parser.parse_args()
     if not args.http and (args.host or args.port is not None):
         parser.error("--host and --port require --http")
     if args.port is not None and not 0 < args.port <= 65535:
         parser.error("port must be between 1 and 65535")
+    # Results carry the warnings; keep them off the server's stderr.
+    warnings.simplefilter("ignore", ScannedPageWarning)
     try:
-        server = create_server()
+        server = create_server(
+            ocr=args.ocr,
+            ocr_language=args.ocr_language,
+            warn_on_scanned_pages=args.warn_scanned_pages,
+        )
     except ImportError as exc:
         parser.error(f"Install markitfast[mcp] to run this server ({exc}).")
     if not args.http:

@@ -10,6 +10,14 @@ MISSING_DEPENDENCY_MESSAGE = """{converter} recognized the input as a potential 
 * etc."""
 
 
+class ScannedPageWarning(UserWarning):
+    """A PDF page has no text layer and OCR did not recover its text.
+
+    Issued only when ``MarkItDown(warn_on_scanned_pages=True)`` is set. Turn it
+    into an error with ``warnings.simplefilter("error", ScannedPageWarning)``.
+    """
+
+
 class MarkItDownException(Exception):
     """
     Base exception class for MarkItDown.

@@ -21,6 +21,13 @@ breaking changes.
 - `THIRD_PARTY_LICENSES.txt` with the notices of every crate in the binaries, shipped
   in wheels and CLI archives.
 - Public [release checklist](docs/RELEASE_CHECKLIST.md).
+- Opt-in reports of scanned PDF pages without a text layer:
+  `--warn-scanned-pages` and `--fail-on-scanned-pages` in the CLI,
+  `warn_on_scanned_pages` and `ScannedPageWarning` in Python, a warning block in
+  MCP, and `DocumentConverterResult::warnings` in Rust (#17).
+- OCR for scanned PDF pages: a Tesseract backend (`--ocr`, `ocr="tesseract"`,
+  `markitfast-mcp --ocr tesseract`) and a vision-model backend (`--ocr=llm`)
+  behind the `ocr` feature (#17).
 
 ### Changed
 

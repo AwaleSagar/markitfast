@@ -12,8 +12,8 @@ pub mod limits;
 pub mod markdown;
 
 pub use converter::{
-    ConversionOptions, Converter, DocumentConverterResult, PRIORITY_GENERIC_FILE_FORMAT,
-    PRIORITY_SPECIFIC_FILE_FORMAT, StreamInfo,
+    ConversionOptions, ConversionWarning, Converter, DocumentConverterResult,
+    PRIORITY_GENERIC_FILE_FORMAT, PRIORITY_SPECIFIC_FILE_FORMAT, StreamInfo, WarningKind,
 };
 pub use detect::{detect, detect_guesses};
 pub use limits::{ArchiveLimits, ConversionContext, PdfLimits, ResourceTracker, read_bounded};
@@ -196,6 +196,34 @@ impl MarkItFast {
     /// Built-in registration order mirrors Microsoft MarkItDown `v0.1.10`
     /// (`docs/MAPPING_PLAN.md` and `docs/COMPATIBILITY_SPEC.md`).
     pub fn with_options(options: ConversionOptions) -> Self {
+        #[cfg(feature = "pdf")]
+        let pdf: Option<Box<dyn Converter>> = Some(Box::new(converters::PdfConverter::new()));
+        #[cfg(not(feature = "pdf"))]
+        let pdf: Option<Box<dyn Converter>> = None;
+        Self::with_builtins(options, pdf)
+    }
+
+    /// Create a converter like [`Self::with_options`] whose PDF converter runs
+    /// `backend` on scanned pages (see [`converters::pdf::TesseractOcr`]).
+    ///
+    /// The OCR-enabled converter replaces the built-in one, so an OCR failure
+    /// (such as a missing `tesseract` program) is reported instead of falling
+    /// back to text-layer-only output.
+    #[cfg(all(feature = "pdf", feature = "ocr"))]
+    pub fn with_pdf_ocr_backend(
+        options: ConversionOptions,
+        backend: std::sync::Arc<dyn converters::pdf::PdfOcrBackend>,
+    ) -> Self {
+        Self::with_builtins(
+            options,
+            Some(Box::new(converters::PdfConverter::with_ocr_backend(
+                backend,
+            ))),
+        )
+    }
+
+    /// Register every built-in converter, using `pdf` as the PDF converter.
+    fn with_builtins(options: ConversionOptions, pdf: Option<Box<dyn Converter>>) -> Self {
         let mut md = Self::empty(options);
         // Specific format converters (PRIORITY_SPECIFIC_FILE_FORMAT = 0.0) in exact
         // MarkItDown v0.1.10 evaluation order:
@@ -211,11 +239,9 @@ impl MarkItFast {
             Box::new(converters::OutlookMsgConverter),
             PRIORITY_SPECIFIC_FILE_FORMAT,
         );
-        #[cfg(feature = "pdf")]
-        md.register_with_priority(
-            Box::new(converters::PdfConverter::new()),
-            PRIORITY_SPECIFIC_FILE_FORMAT,
-        );
+        if let Some(pdf) = pdf {
+            md.register_with_priority(pdf, PRIORITY_SPECIFIC_FILE_FORMAT);
+        }
         md.register_with_priority(
             Box::new(converters::IpynbConverter),
             PRIORITY_SPECIFIC_FILE_FORMAT,

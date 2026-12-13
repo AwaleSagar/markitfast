@@ -1,6 +1,6 @@
 # Adapted from Microsoft MarkItDown v0.1.10 (https://github.com/microsoft/markitdown),
 # MIT License, Copyright (c) Microsoft Corporation.
-from typing import Any, BinaryIO, Optional
+from typing import Any, BinaryIO, List, Optional
 from ._stream_info import StreamInfo
 
 
@@ -12,6 +12,7 @@ class DocumentConverterResult:
         markdown: str,
         *,
         title: Optional[str] = None,
+        warnings: Optional[List[str]] = None,
     ):
         """
         Initialize the DocumentConverterResult.
@@ -22,9 +23,12 @@ class DocumentConverterResult:
         Parameters:
         - markdown: The converted Markdown text.
         - title: Optional title of the document.
+        - warnings: Optional non-fatal problems (markitfast extension), such as
+          scanned PDF pages reported by ``warn_on_scanned_pages=True``.
         """
         self.markdown = markdown
         self.title = title
+        self.warnings: List[str] = list(warnings) if warnings else []
 
     @property
     def text_content(self) -> str:

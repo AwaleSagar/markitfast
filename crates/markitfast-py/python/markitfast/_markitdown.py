@@ -28,6 +28,7 @@ from ._exceptions import (
     FailedConversionAttempt,
     FileConversionException,
     ResourceLimitExceeded,
+    ScannedPageWarning,
     UnsupportedFormatException,
 )
 from ._pdf_limits import PdfInputGuard, PdfLimits, pdf_context
@@ -75,7 +76,19 @@ _NATIVE_KWARGS = {
     "url",
     "archive_limits",
     "pdf_limits",
+    "warn_on_scanned_pages",
+    "ocr",
+    "ocr_language",
 }
+
+#: OCR backends accepted by ``MarkItDown(ocr=...)``.
+_OCR_BACKENDS = (None, "tesseract")
+
+
+def _check_ocr(ocr: Any) -> Optional[str]:
+    if ocr not in _OCR_BACKENDS:
+        raise ValueError(f"ocr must be None or 'tesseract', not {ocr!r}")
+    return ocr
 
 
 def _buffer_input(buffer: io.BytesIO, chunks: Iterable[bytes], guard: PdfInputGuard) -> None:
@@ -179,9 +192,25 @@ class MarkItDown:
         enable_plugins: Union[None, bool] = None,
         archive_limits: Optional[ArchiveLimits] = None,
         pdf_limits: Optional[PdfLimits] = None,
+        ocr: Optional[str] = None,
+        ocr_language: Optional[str] = None,
+        warn_on_scanned_pages: bool = False,
         **kwargs,
     ):
+        """Create a converter. Arguments beyond upstream MarkItDown's:
+
+        - ``ocr``: ``"tesseract"`` runs the ``tesseract`` program on scanned PDF
+          pages (it must be installed). ``None`` (default) never runs OCR.
+        - ``ocr_language``: Tesseract code (``"eng"``, ``"deu+eng"``) or BCP-47
+          tag (``"en"``) for OCR.
+        - ``warn_on_scanned_pages``: report PDF pages that have no text layer
+          and were not recovered by OCR, with ``warnings.warn``
+          (:class:`ScannedPageWarning`) and ``result.warnings``.
+        """
         self._native_pdf = True
+        self._ocr = _check_ocr(ocr)
+        self._ocr_language = ocr_language
+        self._warn_on_scanned_pages = bool(warn_on_scanned_pages)
         self._builtins_enabled = False
         self._plugins_enabled = False
         if archive_limits is not None and not isinstance(archive_limits, ArchiveLimits):
@@ -290,6 +319,11 @@ class MarkItDown:
             backend = kwargs.get("pdf_backend", "auto")
             if backend not in ("auto", "rust", "python"):
                 raise ValueError("pdf_backend must be auto, rust or python")
+            if self._ocr is not None:
+                # OCR runs in the Rust PDF converter.
+                if backend == "python":
+                    raise ValueError("ocr requires pdf_backend='rust' or 'auto'")
+                backend = "rust"
             self._native_pdf = backend == "rust" or not available("pdfplumber", "pdfminer")
             if backend == "python" and self._native_pdf:
                 raise MissingDependencyException("Install markitfast[pdf] for the Python PDF backend")
@@ -722,7 +756,32 @@ class MarkItDown:
             ("llm_prompt", self._llm_prompt),
         ):
             options[key] = kwargs.get(key, default)
+        options.update(self._scanned_page_options(kwargs))
         return options
+
+    def _scanned_page_options(self, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """OCR and scanned-page settings: per-call keywords override the constructor."""
+        return {
+            "warn_on_scanned_pages": kwargs.get(
+                "warn_on_scanned_pages", self._warn_on_scanned_pages
+            ),
+            "ocr": _check_ocr(kwargs.get("ocr", self._ocr)),
+            "ocr_language": kwargs.get("ocr_language", self._ocr_language),
+        }
+
+    @staticmethod
+    def _issue_warnings(result: DocumentConverterResult) -> DocumentConverterResult:
+        """Report a result's warnings through the ``warnings`` module."""
+        notes = getattr(result, "warnings", None) or []
+        if notes:
+            # Attribute the warning to the first caller outside this package.
+            package = os.path.dirname(os.path.abspath(__file__))
+            frame, level = sys._getframe(0), 1
+            while frame is not None and frame.f_code.co_filename.startswith(package):
+                frame, level = frame.f_back, level + 1
+            for message in notes:
+                warn(message, ScannedPageWarning, stacklevel=level)
+        return result
 
     def _convert_native(
         self,
@@ -746,19 +805,23 @@ class MarkItDown:
         try:
             with _native.conversion_session(**self._session_options(kwargs)) as session:
                 if path is not None:
-                    markdown, title = session.convert_path(
+                    markdown, title, notes = session.convert_path(
                         path, _native.info_tuple(base_guess)
                     )
                 else:
                     assert stream is not None
                     data = _native.read_remaining(stream)
-                    markdown, title = session.convert(data, _native.info_tuple(base_guess))
+                    markdown, title, notes = session.convert(
+                        data, _native.info_tuple(base_guess)
+                    )
         except _native.NativeError as error:
             kind = error.args[0] if error.args else ""
             if kind in ("archive_limit", "resource_limit"):
                 raise _native.translate(error) from None
             return None
-        return DocumentConverterResult(markdown=markdown, title=title)
+        return self._issue_warnings(
+            DocumentConverterResult(markdown=markdown, title=title, warnings=notes)
+        )
 
     def _convert(
         self, *, file_stream: BinaryIO, stream_info_guesses: List[StreamInfo], **kwargs
@@ -775,11 +838,14 @@ class MarkItDown:
                 style_map=kwargs.get("style_map", self._style_map),
                 llm_prompt=kwargs.get("llm_prompt", self._llm_prompt),
                 strict=kwargs.get("strict", False),
+                **self._scanned_page_options(kwargs),
             ) as session, _native.session_scope(session):
-                return self._convert_with_context(
-                    file_stream=file_stream,
-                    stream_info_guesses=stream_info_guesses,
-                    **kwargs,
+                return self._issue_warnings(
+                    self._convert_with_context(
+                        file_stream=file_stream,
+                        stream_info_guesses=stream_info_guesses,
+                        **kwargs,
+                    )
                 )
 
     def _convert_with_context(

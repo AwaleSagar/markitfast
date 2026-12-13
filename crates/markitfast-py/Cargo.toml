@@ -12,7 +12,9 @@ name = "_markitfast"
 crate-type = ["cdylib"]
 
 [dependencies]
-markitfast-core.workspace = true
+# `ocr` only adds code: the Tesseract program runs when a caller passes
+# `ocr="tesseract"`, so the default `MarkItDown()` never starts a subprocess.
+markitfast-core = { workspace = true, features = ["ocr"] }
 pyo3.workspace = true
 
 [lints]

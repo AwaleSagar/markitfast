@@ -38,6 +38,8 @@ pub use self::json::JsonConverter;
 pub use self::msg::OutlookMsgConverter;
 #[cfg(feature = "pdf")]
 pub use self::pdf::PdfConverter;
+#[cfg(all(feature = "pdf", feature = "ocr"))]
+pub use self::pdf::{TesseractOcr, VisionOcrBackend};
 pub use self::plain_text::PlainTextConverter;
 pub use self::pptx::PptxConverter;
 pub use self::rss::RssConverter;
