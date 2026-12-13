@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes to markitfast are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/). Until 1.0, minor versions may include
+breaking changes.
+
+## [Unreleased]
+
+### Added
+
+- MCP section in the README, a security policy, a code of conduct, issue templates,
+  Dependabot updates, citation metadata and a social preview image.
+
+## [0.0.1] - 2026-12-13
+
+First release: an early, source-only pre-release with no prebuilt binaries or wheels.
+
+### Added
+
+- Pure-Rust converters for PDF (multi-column layout and bordered/borderless tables),
+  Word, PowerPoint, Excel (XLSX and XLS), HTML and Wikipedia, CSV, JSON, XML, RSS/Atom,
+  EPUB, Jupyter notebooks, Outlook MSG, ZIP (recursive), and image and audio metadata.
+- `markitfast` command-line tool with MarkItDown's flags, stdin input, file URIs and
+  opt-in HTTP input.
+- Drop-in Python package (`from markitfast import MarkItDown`) with converter hooks,
+  plugin dispatch and an MCP server (`markitfast-mcp`, stdio, HTTP and SSE).
+- Optional features: `ocr` hook, `llm` image captions and Azure clients, `audio`
+  transcription hooks.
+- Default limits on input size, archive expansion, nesting depth and conversion time.
+- Benchmark harness and reports against MarkItDown 0.1.10; MarkItDown's test suite
+  pinned for compatibility checks; fuzz targets for detection and conversion.
+
+### Known limitations
+
+- Against MarkItDown v0.1.10's unchanged test suite, 1,305 of 1,366 cases pass on
+  Linux (61 skipped, none failing). The release gate requires all 1,366.
+- Output quality is still being matched to MarkItDown; see the
+  [benchmark report](benchmarks/REPORT.md).
+
+[Unreleased]: https://github.com/AwaleSagar/markitfast/compare/v0.0.1...HEAD
+[0.0.1]: https://github.com/AwaleSagar/markitfast/releases/tag/v0.0.1

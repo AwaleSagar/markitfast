@@ -125,5 +125,5 @@ Contributions use the project's [MIT license](LICENSE). Keep compatible
 third-party copyright and license notices, including Microsoft's notice
 for code derived from MarkItDown.
 
-Assume good faith and keep feedback constructive. Maintainers may remove
-harassment or personal attacks and block users who engage in them.
+Assume good faith and keep feedback constructive. Everyone taking part
+follows the [code of conduct](CODE_OF_CONDUCT.md).
