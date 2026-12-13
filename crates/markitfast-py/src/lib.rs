@@ -14,10 +14,11 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use markitfast_core::converters::html::plain_text_fallbacks;
+use markitfast_core::converters::pdf::{PdfOcrBackend, TesseractOcr};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
@@ -51,8 +52,8 @@ type InfoTuple = (
     Option<String>,
 );
 
-/// `(markdown, title)`.
-type ResultTuple = (String, Option<String>);
+/// `(markdown, title, warnings)`.
+type ResultTuple = (String, Option<String>, Vec<String>);
 
 fn info_from(t: InfoTuple) -> StreamInfo {
     StreamInfo {
@@ -106,7 +107,11 @@ fn wrap(
             ("HTML is too deeply nested for Markdown rendering. Falling back to plain text.",),
         )?;
     }
-    r.map(|r| (r.markdown, r.title)).map_err(|e| native_err(&e))
+    r.map(|r| {
+        let warnings = r.warnings.iter().map(ToString::to_string).collect();
+        (r.markdown, r.title, warnings)
+    })
+    .map_err(|e| native_err(&e))
 }
 
 /// Registry of the built-in converters, keyed by their upstream class name.
@@ -149,7 +154,11 @@ fn builtins() -> &'static HashMap<&'static str, Box<dyn Converter>> {
 /// speech transcription to the native metadata.
 /// ZIP members are converted by the Python `ZipConverter` through the owning
 /// `MarkItDown`, so registered converters also apply inside archives.
-fn dispatcher(options: ConversionOptions, native_pdf: bool) -> MarkItFast {
+fn dispatcher(
+    options: ConversionOptions,
+    native_pdf: bool,
+    ocr: Option<&Arc<dyn PdfOcrBackend>>,
+) -> MarkItFast {
     use markitfast_core::converters::{JsonConverter, PdfConverter, XmlConverter};
     use markitfast_core::{
         PRIORITY_GENERIC_FILE_FORMAT as GENERIC, PRIORITY_SPECIFIC_FILE_FORMAT as SPECIFIC,
@@ -159,7 +168,11 @@ fn dispatcher(options: ConversionOptions, native_pdf: bool) -> MarkItFast {
     md.register_with_priority(Box::new(EpubConverter), SPECIFIC);
     md.register_with_priority(Box::new(OutlookMsgConverter), SPECIFIC);
     if native_pdf {
-        md.register_with_priority(Box::new(PdfConverter::new()), SPECIFIC);
+        let pdf = match ocr {
+            Some(backend) => PdfConverter::with_ocr_backend(Arc::clone(backend)),
+            None => PdfConverter::new(),
+        };
+        md.register_with_priority(Box::new(pdf), SPECIFIC);
     }
     let specific: Vec<Box<dyn Converter>> = vec![
         Box::new(IpynbConverter),
@@ -214,6 +227,17 @@ fn with_bytes<R: Send>(
     Ok(py.detach(|| f(owned)))
 }
 
+/// The OCR backend named by the Python `ocr` option.
+fn ocr_backend(name: Option<&str>) -> PyResult<Option<Arc<dyn PdfOcrBackend>>> {
+    match name {
+        None => Ok(None),
+        Some("tesseract") => Ok(Some(Arc::new(TesseractOcr::new()))),
+        Some(other) => Err(PyValueError::new_err(format!(
+            "ocr must be None or 'tesseract', not {other:?}"
+        ))),
+    }
+}
+
 /// One top-level conversion: options plus resource budgets shared by every
 /// attempt made through it (guesses, converter fallbacks and nested archives).
 #[pyclass(name = "Session", frozen)]
@@ -221,6 +245,8 @@ struct Session {
     options: ConversionOptions,
     tracker: ResourceTracker,
     dispatcher: MarkItFast,
+    /// The PDF converter with an OCR backend, used in place of the built-in one.
+    ocr_pdf: Option<markitfast_core::converters::PdfConverter>,
 }
 
 #[pymethods]
@@ -231,7 +257,8 @@ impl Session {
     #[new]
     #[pyo3(signature = (archive=None, pdf=None, keep_data_uris=false, style_map=None,
                         llm_prompt=None, language=None, timeout=None, max_input_bytes=None,
-                        strict=false, archive_used=None, native_pdf=true))]
+                        strict=false, archive_used=None, native_pdf=true,
+                        warn_on_scanned_pages=false, ocr=None))]
     #[expect(clippy::too_many_arguments, reason = "mirrors the Python keyword set")]
     fn new(
         archive: Option<(u64, u64, u64, u32, f64, u64)>,
@@ -245,7 +272,10 @@ impl Session {
         strict: bool,
         archive_used: Option<(usize, usize, u32)>,
         native_pdf: bool,
+        warn_on_scanned_pages: bool,
+        ocr: Option<String>,
     ) -> PyResult<Self> {
+        let ocr = ocr_backend(ocr.as_deref())?;
         let mut options = ConversionOptions::default();
         if let Some((member, total, entries, depth, ratio, grace)) = archive {
             let limits = ArchiveLimits {
@@ -283,6 +313,7 @@ impl Session {
         options.llm_prompt = llm_prompt;
         options.language = language;
         options.strict = strict;
+        options.warn_on_scanned_pages = warn_on_scanned_pages;
         if let Some(limit) = max_input_bytes {
             options.max_input_bytes = to_usize(limit);
         }
@@ -292,11 +323,13 @@ impl Session {
             options = options.with_timeout(timeout);
         }
         let tracker = ResourceTracker::from_options(&options);
-        let dispatcher = dispatcher(options.clone(), native_pdf);
+        let dispatcher = dispatcher(options.clone(), native_pdf, ocr.as_ref());
+        let ocr_pdf = ocr.map(markitfast_core::converters::PdfConverter::with_ocr_backend);
         Ok(Self {
             options,
             tracker,
             dispatcher,
+            ocr_pdf,
         })
     }
 
@@ -326,7 +359,10 @@ impl Session {
         data: &Bound<'_, PyAny>,
         info: InfoTuple,
     ) -> PyResult<ResultTuple> {
-        let converter = lookup(name)?;
+        let converter = match (&self.ocr_pdf, name) {
+            (Some(pdf), "PdfConverter") => pdf as &dyn Converter,
+            _ => lookup(name)?,
+        };
         let info = info_from(info);
         let before = plain_text_fallbacks();
         let result = with_bytes(py, data, |bytes| {
