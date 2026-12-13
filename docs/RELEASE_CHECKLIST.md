@@ -92,14 +92,15 @@ Do these in order. Steps marked ⏳ need your accounts and approval.
 
 2. Push, run **Release build** from the Actions tab, and download `release-artifacts`.
    Install a wheel and a CLI archive on macOS, Windows and Linux and convert a few files.
-3. ⏳ Make the repository public (Settings → General → Danger zone).
-4. ⏳ Straight after, in Settings:
-   - Advanced Security: turn on private vulnerability reporting (SECURITY.md links to it),
-     secret scanning and push protection.
-   - General: turn on Discussions; upload `docs/images/social-preview.png` as the social preview.
-   - Rules: add a ruleset for `main` that blocks force pushes and deletion and requires
-     the CI checks.
-   - Actions: require approval for workflows from first-time contributors.
+3. ✅ Make the repository public. Done on 13 December 2026.
+4. Straight after, in Settings:
+   - ✅ Advanced Security: private vulnerability reporting, secret scanning and push
+     protection are on.
+   - ✅ General: Discussions is on.
+   - ⏳ General: upload `docs/images/social-preview.png` as the social preview.
+   - ✅ Rules: the "Protect main" ruleset blocks force pushes and deletion. Add required
+     CI checks once changes go through pull requests.
+   - ✅ Actions: workflows from first-time contributors need approval.
 5. ⏳ Tag `vX.Y.Z`, create the GitHub release with the artifacts and `SHA256SUMS`.
 6. ⏳ Publish: `cargo publish -p markitfast-core`, then `cargo publish -p markitfast`;
    upload the wheels and sdist to PyPI (trusted publishing from GitHub is the safest
