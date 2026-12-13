@@ -1,21 +1,21 @@
 # Using markitfast
 
-Start in the repository root with stable Rust 1.89 or later. The examples use
+The source examples use stable Rust 1.89 or later and
 [files included in the repository](../tests/fixtures/NOTICE.md). See the
 [supported formats](../README.md#supported-formats) before choosing a file.
 
 ## Prebuilt binaries and wheels
 
-v0.0.1 is source-only. From the next release, you will not need Rust:
+Starting with v0.1.0, the following packages run without Rust installed.
 
-- **CLI.** Each [GitHub release](https://github.com/AwaleSagar/markitfast/releases)
+- **CLI.** Each [binary release](https://github.com/AwaleSagar/markitfast/releases)
   includes an archive per platform: Linux x86_64 and arm64 (static musl builds),
   macOS arm64 and x86_64, and Windows x64. Check the download against the
   release's `SHA256SUMS` (for example `sha256sum -c SHA256SUMS --ignore-missing`),
   unpack it and put `markitfast` (`markitfast.exe` on Windows) on your `PATH`.
   To verify where an archive was built, run
   `gh attestation verify <archive> --repo AwaleSagar/markitfast`.
-- **Python.** Once the package is on [PyPI](https://pypi.org/project/markitfast/),
+- **Python.** For [PyPI releases](https://pypi.org/project/markitfast/),
   `python -m pip install markitfast` installs a prebuilt wheel for CPython 3.10
   or later on Linux (glibc and musl, x86_64 and arm64), macOS (universal2) and
   Windows x64. Other platforms build from the sdist, which needs Rust.

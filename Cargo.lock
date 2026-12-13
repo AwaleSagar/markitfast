@@ -792,7 +792,7 @@ checksum = "c41e0c4fef86961ac6d6f8a82609f55f31b05e4fce149ac5710e439df7619ba4"
 
 [[package]]
 name = "markitfast"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "codepage",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "markitfast-core"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "calamine",
@@ -830,7 +830,7 @@ dependencies = [
 
 [[package]]
 name = "markitfast-py"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "markitfast-core",
  "pyo3",

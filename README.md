@@ -41,27 +41,20 @@
 
 ## Quick start
 
-[**v0.0.1**](https://github.com/AwaleSagar/markitfast/releases/tag/v0.0.1)
-is a source-only pre-release. From the next release, each
-[GitHub release](https://github.com/AwaleSagar/markitfast/releases) includes
-CLI binaries for Linux, macOS and Windows, and `pip install markitfast`
-installs a prebuilt wheel without Rust. Until then, install
-[stable Rust](https://rustup.rs/) (1.89 or later), then clone the repository.
-
-```sh
-git clone https://github.com/AwaleSagar/markitfast.git
-cd markitfast
-```
+For v0.1.0 and later, choose the [Python wheel](#python) or a
+[CLI archive](https://github.com/AwaleSagar/markitfast/releases) for Linux,
+macOS or Windows. Both run without a Rust toolchain.
 
 ### Command line
 
-The pure Rust CLI runs offline by default and [limits input size, archive
-expansion and nesting depth](docs/USAGE.md#input-limits).
+Check the archive against `SHA256SUMS`, unpack it and put `markitfast` on your
+`PATH`. The pure Rust CLI runs offline by default and [limits input size,
+archive expansion and nesting depth](docs/USAGE.md#input-limits).
 
-Convert the [sample CSV](tests/fixtures/people.csv) to a Markdown table.
+Download the [sample CSV](tests/fixtures/people.csv) and convert it to a Markdown table.
 
 ```sh
-cargo run --locked -- tests/fixtures/people.csv
+markitfast people.csv
 ```
 
 ```markdown
@@ -74,24 +67,28 @@ cargo run --locked -- tests/fixtures/people.csv
 Use `-o` to save the result to a file.
 
 ```sh
-cargo run --locked -- tests/fixtures/docx/sample.docx -o sample.md
+markitfast report.docx -o report.md
 ```
 
-Once a release has binaries, download the archive for your platform from
-[Releases](https://github.com/AwaleSagar/markitfast/releases), check it against
-`SHA256SUMS`, unpack it and run `markitfast` in place of `cargo run --locked --`.
+To build from source, install [stable Rust](https://rustup.rs/) 1.89 or later.
+
+```sh
+git clone https://github.com/AwaleSagar/markitfast.git
+cd markitfast
+cargo run --locked -- tests/fixtures/people.csv
+```
 
 ### Python
 
-In a [Python 3.10+ virtual environment](docs/USAGE.md#python), install the
-package from the repository root.
+Install the [PyPI package](https://pypi.org/project/markitfast/) in a
+[Python 3.10+ virtual environment](docs/USAGE.md#python).
 
 ```sh
-python -m pip install ./crates/markitfast-py
+python -m pip install markitfast
 ```
 
-Once markitfast is published on [PyPI](https://pypi.org/project/markitfast/),
-`python -m pip install markitfast` installs a prebuilt wheel instead.
+To install from a source checkout, run `python -m pip install ./crates/markitfast-py`
+with Rust installed.
 
 If you already use [MarkItDown](https://github.com/microsoft/markitdown),
 change the import and keep the same `convert()` call.
@@ -100,7 +97,7 @@ change the import and keep the same `convert()` call.
 from markitfast import MarkItDown
 
 converter = MarkItDown()
-result = converter.convert("tests/fixtures/people.csv")
+result = converter.convert("people.csv")
 print(result.markdown)
 ```
 
@@ -200,11 +197,10 @@ before switching a production pipeline.
 
 ## Use it with AI agents (MCP)
 
-Install the [MCP](https://modelcontextprotocol.io/) server from the repository
-root and configure your client to launch `markitfast-mcp` over stdio.
+Install the [MCP](https://modelcontextprotocol.io/) extra and configure your client to launch `markitfast-mcp` over stdio.
 
 ```sh
-python -m pip install './crates/markitfast-py[mcp]'
+python -m pip install "markitfast[mcp]"
 markitfast-mcp
 ```
 
