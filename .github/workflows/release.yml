@@ -27,6 +27,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: python3 scripts/third_party_licenses.py --check
       - run: python3 scripts/pypi_readme.py --check
+      - name: Tag matches the Cargo version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
 
   wheels:
     name: Wheel (${{ matrix.target }})
@@ -37,6 +45,8 @@ jobs:
         include:
           - { os: ubuntu-latest, target: x86_64 }
           - { os: ubuntu-latest, target: aarch64 }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, manylinux: musllinux_1_2 }
+          - { os: ubuntu-latest, target: aarch64-unknown-linux-musl, manylinux: musllinux_1_2 }
           - { os: macos-latest, target: universal2-apple-darwin }
           - { os: windows-latest, target: x64 }
     steps:
@@ -49,12 +59,48 @@ jobs:
       - uses: PyO3/maturin-action@v1
         with:
           target: ${{ matrix.target }}
-          manylinux: auto
+          manylinux: ${{ matrix.manylinux || 'auto' }}
           args: --release --locked --out dist --manifest-path crates/markitfast-py/Cargo.toml
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.target }}
           path: dist/*.whl
+
+  # The wheels are abi3 (CPython 3.10+), so the oldest and newest supported
+  # versions cover the range. Installs from the built wheels only (no index).
+  wheel-test:
+    name: Wheel test (${{ matrix.os }}, Python ${{ matrix.python }})
+    needs: wheels
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: wheels
+          merge-multiple: true
+      - name: Install and convert
+        shell: bash
+        run: |
+          python -m pip install --no-index --find-links wheels markitfast
+          python -I -c "from markitfast import MarkItDown; md = MarkItDown().convert('tests/fixtures/people.csv').markdown; assert '| Ada | London |' in md, md"
+      - name: Install and convert (musllinux, Alpine)
+        if: runner.os == 'Linux' && matrix.python == '3.13'
+        run: |
+          docker run --rm -v "$PWD:/w:ro" -w /w python:3.13-alpine sh -euc '
+            python -m pip install --no-index --find-links wheels markitfast
+            python -I -c "from markitfast import MarkItDown; md = MarkItDown().convert(\"tests/fixtures/people.csv\").markdown; assert \"| Ada | London |\" in md, md"
+          '
 
   sdist:
     name: Python source distribution
@@ -80,6 +126,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
           - { os: macos-latest, target: aarch64-apple-darwin }
           - { os: macos-latest, target: x86_64-apple-darwin }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
@@ -111,7 +158,7 @@ jobs:
 
   bundle:
     name: Verify and bundle
-    needs: [licences, wheels, sdist, cli]
+    needs: [licences, wheels, wheel-test, sdist, cli]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,8 +168,19 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: python-dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdist
+          path: python-dist
       - name: Check licence notices in every wheel
-        run: python3 -I scripts/check_dist.py artifacts/*.whl
+        run: python3 -I scripts/check_dist.py python-dist/*.whl
+      - name: Check package metadata for PyPI
+        run: pipx run twine check --strict python-dist/*
       - name: Checksums
         run: cd artifacts && sha256sum * | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
