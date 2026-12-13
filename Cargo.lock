@@ -799,6 +799,8 @@ dependencies = [
  "encoding_rs",
  "markitfast-core",
  "percent-encoding",
+ "rustls",
+ "ureq",
 ]
 
 [[package]]

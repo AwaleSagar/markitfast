@@ -24,6 +24,7 @@ fn scratch(name: &str) -> PathBuf {
 fn command(args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_markitfast"));
     cmd.args(args)
+        .env_remove("MARKITFAST_PLUGIN_PYTHON")
         .env_remove("MARKITDOWN_DOCINTEL_ENDPOINT")
         .env_remove("MARKITDOWN_CU_ENDPOINT");
     cmd
@@ -404,4 +405,70 @@ fn data_and_file_uris_are_sources() {
     );
     let o = run(&[&uri]);
     assert_eq!(out(&o), format!("{PEOPLE_MD}\n"));
+}
+
+#[cfg(not(feature = "http"))]
+#[test]
+fn offline_build_rejects_network_sources_without_echoing_urls() {
+    let result = run(&["https://example.invalid/signed?secret=private"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(err(&result).contains("http feature"));
+    assert!(!err(&result).contains("private"));
+}
+
+#[cfg(feature = "http")]
+#[test]
+fn http_sources_respect_response_hints_limits_and_status() {
+    use std::io::Read;
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!(
+        "http://{}/download?secret=private",
+        listener.local_addr().unwrap()
+    );
+    let server = std::thread::spawn(move || {
+        for response in [
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream; Charset=\"windows-1252\"\r\nContent-Disposition: attachment; filename=\"table.csv\"\r\n\r\nname,price\nbook,\x80".as_slice(),
+            b"HTTP/1.1 200 OK\r\nContent-Length: 9999999999\r\n\r\n",
+            b"HTTP/1.1 404 Not Found\r\n\r\n",
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = [0; 4096];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            stream.write_all(response).unwrap();
+        }
+    });
+    let fetch = || {
+        command(&[&url])
+            .env("NO_PROXY", "127.0.0.1")
+            .output()
+            .unwrap()
+    };
+    let result = fetch();
+    assert!(result.status.success(), "{}", err(&result));
+    assert!(out(&result).contains("| book | € |"));
+    let too_large = fetch();
+    assert_eq!(too_large.status.code(), Some(1));
+    assert!(err(&too_large).contains("byte limit"));
+    let missing = fetch();
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(err(&missing).contains("404"));
+    assert!(!err(&missing).contains("private"));
+    server.join().unwrap();
+}
+
+#[cfg(feature = "python-plugins")]
+#[test]
+fn plugins_require_an_explicit_interpreter_path() {
+    let result = command(&["--list-plugins"])
+        .env("MARKITFAST_PLUGIN_PYTHON", "python")
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    assert!(err(&result).contains("absolute path"));
 }

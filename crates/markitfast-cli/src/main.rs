@@ -1,16 +1,17 @@
 //! Command line, with the same flags, output and exit codes as the `markitdown` CLI.
 //!
 //! Known gaps against `markitdown` 0.1.10 (see `docs/USAGE.md`):
-//! - `-p/--use-plugins` is accepted, but Python entry-point plugins cannot be
-//!   loaded by a native binary, so no plugin is ever enabled and
-//!   `--list-plugins` always reports none installed.
+//! - Python plugin flags require the python-plugins feature and a configured
+//!   interpreter with the markitfast wheel installed to access entry points.
 //! - Document Intelligence and Content Understanding calls need the `llm`
 //!   Cargo feature; without it the conversion fails with a feature error.
-//! - `http:` and `https:` sources are rejected (no network in the default build).
+//! - `http:` and `https:` sources require the http feature.
 //! - Uncaught conversion errors print `markitfast: <message>` on standard error
 //!   with exit status 1 instead of a Python traceback.
 
 mod args;
+#[cfg(feature = "http")]
+mod http;
 mod options;
 
 use std::fs::File;
@@ -92,6 +93,27 @@ impl From<std::io::Error> for RunError {
 fn run(args: &Args) -> Result<ExitCode, RunError> {
     let hints = options::parse_hints(args)?;
 
+    #[cfg(feature = "python-plugins")]
+    if (args.use_plugins || args.list_plugins)
+        && let Some(python) = std::env::var_os("MARKITFAST_PLUGIN_PYTHON")
+    {
+        if !std::path::Path::new(&python).is_absolute() {
+            return Err(RunError::Failed(
+                "MARKITFAST_PLUGIN_PYTHON must be an absolute path".into(),
+            ));
+        }
+        // Preserve stdin, output and plugin discovery in the chosen environment.
+        let status = std::process::Command::new(python)
+            .args(["-I", "-m", "markitfast"])
+            .args(std::env::args_os().skip(1))
+            .status()?;
+        return Ok(ExitCode::from(
+            status
+                .code()
+                .and_then(|c| u8::try_from(c).ok())
+                .unwrap_or(1),
+        ));
+    }
     if args.list_plugins {
         // Same text as markitdown with no `markitdown.plugin` entry points installed.
         println!("Installed MarkItDown 3rd-party Plugins:\n");
@@ -130,10 +152,15 @@ fn convert_source(
         info = info.copy_and_update(&overlay);
         return Ok(md.convert_bytes(&bytes, &info)?);
     }
-    if source.starts_with("http:") || source.starts_with("https:") {
-        return Err(RunError::Failed(format!(
-            "network sources are not supported by this build: {source}"
-        )));
+    if source.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+    }) {
+        #[cfg(feature = "http")]
+        return http::convert(md, source, &overlay);
+        #[cfg(not(feature = "http"))]
+        return Err(RunError::Failed(
+            "network sources require the http feature".into(),
+        ));
     }
     let path = if source.starts_with("file:") {
         options::file_uri_to_path(source)?

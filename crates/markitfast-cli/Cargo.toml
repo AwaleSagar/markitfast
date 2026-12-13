@@ -19,8 +19,13 @@ encoding_rs.workspace = true
 codepage.workspace = true
 base64.workspace = true
 percent-encoding.workspace = true
+ureq = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 
 [features]
+# Network transport and Python plugin execution are independent opt-ins.
+http = ["dep:ureq", "dep:rustls"]
+python-plugins = []
 # Enable the Azure Document Intelligence / Content Understanding REST clients.
 llm = ["markitfast-core/llm"]
 
