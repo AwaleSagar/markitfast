@@ -45,7 +45,7 @@ def absolute(target):
     if target.startswith("#"):
         return REPO + target  # in-page anchors point at the GitHub README
     base = RAW if target.split("#")[0].lower().endswith(IMAGE_EXT) else BLOB
-    return base + target.lstrip("./")
+    return base + target.removeprefix("./")
 
 
 def convert(text):
