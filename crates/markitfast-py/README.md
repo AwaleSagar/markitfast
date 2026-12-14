@@ -29,6 +29,8 @@
 
 <p align="center">
   <a href="https://github.com/AwaleSagar/markitfast/actions/workflows/ci.yml"><img src="https://github.com/AwaleSagar/markitfast/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://pypi.org/project/markitfast/"><img src="https://img.shields.io/pypi/v/markitfast?color=2b2061" alt="PyPI version"></a>
+  <a href="https://github.com/AwaleSagar/markitfast/releases/latest"><img src="https://img.shields.io/github/v/release/AwaleSagar/markitfast?color=2b2061" alt="Latest GitHub release"></a>
   <a href="https://github.com/AwaleSagar/markitfast/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-2b2061" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/rust-1.89%2B-e13a01" alt="Rust 1.89 or later">
   <img src="https://img.shields.io/badge/python-3.10%2B-2b2061" alt="Python 3.10 or later">
@@ -42,14 +44,37 @@
 
 ## Quick start
 
-For v0.1.0 and later, choose the [Python wheel](https://github.com/AwaleSagar/markitfast#python) or a
-[CLI archive](https://github.com/AwaleSagar/markitfast/releases) for Linux,
-macOS or Windows. Both run without a Rust toolchain.
+Starting with v0.1.0, every release ships a prebuilt [Python wheel](https://github.com/AwaleSagar/markitfast#python)
+and a [CLI archive](https://github.com/AwaleSagar/markitfast/releases/latest)
+for each platform below. Neither needs a Rust toolchain.
+
+| Platform | CLI archive | Python wheel (CPython 3.10+) |
+|---|---|---|
+| Linux x86_64 | `x86_64-unknown-linux-musl.tar.gz` (static) | manylinux and musllinux |
+| Linux arm64 | `aarch64-unknown-linux-musl.tar.gz` (static) | manylinux and musllinux |
+| macOS Apple silicon | `aarch64-apple-darwin.tar.gz` | universal2 |
+| macOS Intel | `x86_64-apple-darwin.tar.gz` | universal2 |
+| Windows x64 | `x86_64-pc-windows-msvc.zip` | `win_amd64` |
+
+On other platforms, pip builds the source distribution, which needs Rust.
 
 ### Command line
 
-Check the archive against `SHA256SUMS`, unpack it and put `markitfast` on your
-`PATH`. The pure Rust CLI runs offline by default and [limits input size,
+Download the archive for your platform and `SHA256SUMS` from the
+[latest release](https://github.com/AwaleSagar/markitfast/releases/latest).
+Check the checksum, unpack the archive and put `markitfast` (`markitfast.exe`
+on Windows) on your `PATH`. For example, on Linux x86_64:
+
+```sh
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf markitfast-0.1.0-x86_64-unknown-linux-musl.tar.gz
+```
+
+On macOS, use `shasum -a 256 -c SHA256SUMS --ignore-missing`. Each archive
+also carries a signed build provenance attestation, which
+`gh attestation verify <archive> --repo AwaleSagar/markitfast` checks.
+
+The pure Rust CLI runs offline by default and [limits input size,
 archive expansion and nesting depth](https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md#input-limits).
 
 Download the [sample CSV](https://github.com/AwaleSagar/markitfast/blob/main/tests/fixtures/people.csv) and convert it to a Markdown table.
@@ -88,8 +113,9 @@ Install the [PyPI package](https://pypi.org/project/markitfast/) in a
 python -m pip install markitfast
 ```
 
-To install from a source checkout, run `python -m pip install ./crates/markitfast-py`
-with Rust installed.
+pip picks the prebuilt abi3 wheel for your platform, so one wheel covers
+every CPython version from 3.10. To install from a source checkout, run
+`python -m pip install ./crates/markitfast-py` with Rust installed.
 
 If you already use [MarkItDown](https://github.com/microsoft/markitdown),
 change the import and keep the same `convert()` call.
@@ -214,6 +240,14 @@ HTTP transport private. See the [MCP setup guide](https://github.com/AwaleSagar/
 Found a conversion issue? [Open an issue](https://github.com/AwaleSagar/markitfast/issues/new/choose)
 with a small, shareable file and the Markdown you expected. Report security
 issues [privately](https://github.com/AwaleSagar/markitfast/blob/main/SECURITY.md).
+
+The [release workflow](https://github.com/AwaleSagar/markitfast/actions/workflows/release.yml)
+builds the wheels, the sdist and the CLI archives on every run and tests them
+on Linux, macOS, Windows and Alpine. A `v*` tag attaches them with `SHA256SUMS` to a draft GitHub
+release and, after a maintainer approves, publishes to PyPI through trusted
+publishing. To build a wheel locally, run
+`maturin build --release --manifest-path crates/markitfast-py/Cargo.toml`.
+Maintainers follow the [release checklist](https://github.com/AwaleSagar/markitfast/blob/main/docs/RELEASE_CHECKLIST.md).
 
 [Contributor guide](https://github.com/AwaleSagar/markitfast/blob/main/CONTRIBUTING.md) · [Roadmap](https://github.com/AwaleSagar/markitfast/blob/main/docs/PLAN.md) · [Delivery board](https://github.com/AwaleSagar/markitfast/blob/main/docs/BOARD.md) · [Compatibility goals](https://github.com/AwaleSagar/markitfast/blob/main/docs/COMPATIBILITY_SPEC.md) · [Changelog](https://github.com/AwaleSagar/markitfast/blob/main/CHANGELOG.md)
 
