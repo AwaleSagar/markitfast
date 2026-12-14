@@ -127,7 +127,7 @@ python benchmarks/speed_audit.py markitfast --runs 11
 
 For the full comparison, use a disposable copy of the checkout since the
 runner writes its own report. Follow the [reference setup](../benchmarks/README.md)
-and [Python release build instructions](USAGE.md#python) first.
+and [Python release build instructions](USAGE.md#build-from-source) first.
 
 ```sh
 python benchmarks/fetch_corpus.py --verify-only

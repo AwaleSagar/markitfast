@@ -6,37 +6,84 @@ The source examples use stable Rust 1.89 or later and
 
 ## Prebuilt binaries and wheels
 
-Starting with v0.1.0, the following packages run without Rust installed.
+Starting with v0.1.0, these packages run without Rust.
 
-- **CLI.** Each [binary release](https://github.com/AwaleSagar/markitfast/releases)
-  includes an archive per platform: Linux x86_64 and arm64 (static musl builds),
-  macOS arm64 and x86_64, and Windows x64. Check the download against the
-  release's `SHA256SUMS` (for example `sha256sum -c SHA256SUMS --ignore-missing`),
-  unpack it and put `markitfast` (`markitfast.exe` on Windows) on your `PATH`.
-  To verify where an archive was built, run
-  `gh attestation verify <archive> --repo AwaleSagar/markitfast`.
-- **Python.** For [PyPI releases](https://pypi.org/project/markitfast/),
-  `python -m pip install markitfast` installs a prebuilt wheel for CPython 3.10
-  or later on Linux (glibc and musl, x86_64 and arm64), macOS (universal2) and
-  Windows x64. Other platforms build from the sdist, which needs Rust.
+### Python wheels
+
+`python -m pip install markitfast` installs a prebuilt abi3 wheel for CPython
+3.10 or later on Linux (glibc and musl, x86_64 and arm64), macOS (universal2)
+and Windows x64. Other platforms build from the sdist, which needs Rust.
+The package runs from the command line as `python -m markitfast`. It does not
+install a `markitfast` command.
+
+### CLI archives
+
+Each [release](https://github.com/AwaleSagar/markitfast/releases) has an
+archive per platform: Linux x86_64 and arm64 (static musl builds), macOS arm64
+and x86_64, and Windows x64. Each archive holds the `markitfast` executable
+(`markitfast.exe` on Windows) and its licence files.
+
+With the [GitHub CLI](https://cli.github.com/), download the latest archive
+and `SHA256SUMS`, then check the checksum and build provenance. Replace the
+pattern with your platform.
+
+```sh
+gh release download --repo AwaleSagar/markitfast \
+  --pattern '*x86_64-unknown-linux-musl*' --pattern SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing    # macOS: shasum -a 256 -c SHA256SUMS --ignore-missing
+gh attestation verify markitfast-*.tar.gz --repo AwaleSagar/markitfast
+```
+
+On Windows, print the hash in PowerShell and compare it with the matching line
+in `SHA256SUMS`, then unpack the archive and add its folder to your `PATH`
+(search Windows for "Edit environment variables for your account").
+
+```powershell
+(Get-FileHash markitfast-*-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash
+Expand-Archive markitfast-*-x86_64-pc-windows-msvc.zip -DestinationPath .
+```
+
+The macOS binaries are not notarized. If you downloaded one with a browser and
+macOS says it cannot verify the developer, remove the quarantine flag with
+`xattr -d com.apple.quarantine markitfast`. Downloads made with `gh` or
+`curl` are not flagged.
 
 The CLI archives use the default, pure Rust build, without the opt-in
 [HTTP, plugin and Azure features](#optional-http-and-plugin-support). Build from
 source with Cargo features for those.
 
-## Command line
+## Build from source
 
-With a [prebuilt binary](#prebuilt-binaries-and-wheels), replace
-`cargo run --locked --` with `markitfast`. From source, run one conversion
-through Cargo, or install the CLI from this checkout for repeated use.
+Install [stable Rust](https://rustup.rs/) 1.89 or later and clone the repository.
+
+```sh
+git clone https://github.com/AwaleSagar/markitfast.git
+cd markitfast
+```
+
+**CLI.** Run one conversion through Cargo, or install the CLI for repeated use.
+Cargo normally puts the executable in `~/.cargo/bin`, which must be on your `PATH`.
 
 ```sh
 cargo run --locked -- tests/fixtures/people.csv
 cargo install --locked --path crates/markitfast-cli
 ```
 
-Cargo normally puts the installed executable in `~/.cargo/bin`. Once that
-directory is on your `PATH`, you can run `markitfast` from any directory.
+**Python.** Build a release version of the package into a virtual environment
+at the repository root. On Windows PowerShell, activate it with
+`.venv\Scripts\Activate.ps1`. Rebuild after Rust changes.
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install "maturin>=1.7,<2"
+maturin develop --locked --release --manifest-path crates/markitfast-py/Cargo.toml
+```
+
+## Command line
+
+These examples use files from the repository. From a source checkout without
+an installed CLI, replace `markitfast` with `cargo run --locked --`.
 
 ```sh
 markitfast tests/fixtures/docx/sample.docx -o sample.md
@@ -88,17 +135,14 @@ cargo run --locked --features python-plugins -- --list-plugins
 
 ## Python
 
-The Python package needs Python 3.10 or later. A
-[prebuilt wheel](#prebuilt-binaries-and-wheels) needs nothing else; building
-from source also needs the Rust toolchain.
-These commands build from source in a virtual environment at the repository root. On Windows
-PowerShell, activate it with `.venv\Scripts\Activate.ps1`.
+Install the package from PyPI in a virtual environment with Python 3.10 or
+later. On Windows PowerShell, activate it with `.venv\Scripts\Activate.ps1`.
+To work from a checkout instead, see [build from source](#build-from-source).
 
 ```sh
-python3 -m venv .venv
+python -m venv .venv
 . .venv/bin/activate
-python -m pip install "maturin>=1.7,<2"
-maturin develop --locked --release --manifest-path crates/markitfast-py/Cargo.toml
+python -m pip install markitfast
 ```
 
 Use a local path or a binary stream. The stream example supplies an extension
@@ -293,8 +337,10 @@ the expansion budget. The input cap does not bound total process memory.
 
 | Symptom | What to check |
 |---|---|
-| `markitfast` is missing from your shell | Run through Cargo, or check that the Cargo install directory or the unpacked release archive is on `PATH`. |
-| `import markitfast` fails | Activate the environment where you ran `maturin develop`. Rebuild after Rust changes. |
+| `markitfast` is missing from your shell | The pip package has no `markitfast` command; run `python -m markitfast`. For the binary or `cargo install`, check that its folder is on `PATH`. |
+| macOS cannot verify the developer of `markitfast` | Run `xattr -d com.apple.quarantine markitfast`. See [CLI archives](#cli-archives). |
+| `import markitfast` fails | Activate the virtual environment you installed into. After `maturin develop`, rebuild when Rust code changes. |
+| pip tries to compile Rust | Your platform or Python version has no prebuilt wheel. Use Python 3.10+ on a [supported platform](#python-wheels), or install Rust. |
 | A URL produces a file error | Save the document locally and pass its path. |
 | An archive omits a file | Empty entries, unsupported compression methods, and files that cannot be converted may be skipped. Resource-limit errors stop conversion. |
 | Output differs from MarkItDown | Record the input type, options, and a minimal example. Follow the [reporting guide](../CONTRIBUTING.md#report-a-problem). |

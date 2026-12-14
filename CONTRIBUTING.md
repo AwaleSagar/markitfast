@@ -30,7 +30,7 @@ cargo run --locked -- tests/fixtures/people.csv
 ```
 
 The default workspace build covers the Rust library and CLI. For Python
-changes, follow the [virtual environment setup](docs/USAGE.md#python).
+changes, follow the [source build setup](docs/USAGE.md#build-from-source).
 The workspace-wide Clippy command also checks the bindings.
 
 ## Where to make a change

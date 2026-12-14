@@ -38,7 +38,7 @@ python3 benchmarks/bench.py --compare --markitfast-bin target/release/markitfast
 
 Check the number of successful conversions and inspect errors in the JSON
 before quoting speedups. To include repeated Python calls, follow the
-[Python setup](../docs/USAGE.md#python) and add `--markitfast-python .venv/bin/python`
+[Python source build](../docs/USAGE.md#build-from-source) and add `--markitfast-python .venv/bin/python`
 to the command. Inspect `markitfast_cli` and `markitfast_py` separately in
 the JSON. Startup time affects the CLI measurement.
 
@@ -83,7 +83,7 @@ cargo build --release --locked --bin markitfast
 
 ### Windows
 
-In a disposable checkout on drive C, follow the [Python setup](../docs/USAGE.md#python)
+In a disposable checkout on drive C, follow the [Python source build](../docs/USAGE.md#build-from-source)
 to install the release build in `.venv`. Run the following in PowerShell.
 The UTF-8 setting applies to benchmark processes. The locked upstream test
 suite runs separately with its own environment.

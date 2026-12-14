@@ -3,7 +3,7 @@
 <p align="center">
   <strong>Turn PDFs, Office files and web pages into Markdown for LLMs.</strong><br>
   <strong>15–87× faster</strong> than MarkItDown across 12 formats with both Python APIs loaded on Windows 11.<br>
-  <a href="#quick-start">Rust CLI quick start</a> · <a href="#python">Python API</a> · <a href="#benchmarks">Benchmarks</a>
+  <a href="#quick-start">Quick start</a> · <a href="#python">Python API</a> · <a href="#benchmarks">Benchmarks</a>
 </p>
 
 <p align="center">
@@ -43,43 +43,53 @@
 
 ## Quick start
 
-Starting with v0.1.0, every release ships a prebuilt [Python wheel](#python)
-and a [CLI archive](https://github.com/AwaleSagar/markitfast/releases/latest)
-for each platform below. Neither needs a Rust toolchain.
+Install the Python package or download the standalone binary. Neither needs Rust.
 
-| Platform | CLI archive | Python wheel (CPython 3.10+) |
-|---|---|---|
-| Linux x86_64 | `x86_64-unknown-linux-musl.tar.gz` (static) | manylinux and musllinux |
-| Linux arm64 | `aarch64-unknown-linux-musl.tar.gz` (static) | manylinux and musllinux |
-| macOS Apple silicon | `aarch64-apple-darwin.tar.gz` | universal2 |
-| macOS Intel | `x86_64-apple-darwin.tar.gz` | universal2 |
-| Windows x64 | `x86_64-pc-windows-msvc.zip` | `win_amd64` |
-
-On other platforms, pip builds the source distribution, which needs Rust.
-
-### Command line
-
-Download the archive for your platform and `SHA256SUMS` from the
-[latest release](https://github.com/AwaleSagar/markitfast/releases/latest).
-Check the checksum, unpack the archive and put `markitfast` (`markitfast.exe`
-on Windows) on your `PATH`. For example, on Linux x86_64:
+### Python
 
 ```sh
-sha256sum -c SHA256SUMS --ignore-missing
-tar -xzf markitfast-0.1.0-x86_64-unknown-linux-musl.tar.gz
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+python -m pip install markitfast
 ```
 
-On macOS, use `shasum -a 256 -c SHA256SUMS --ignore-missing`. Each archive
-also carries a signed build provenance attestation, which
-`gh attestation verify <archive> --repo AwaleSagar/markitfast` checks.
+Prebuilt wheels cover Python 3.10+ on Linux (x86_64 and arm64), macOS and
+Windows x64. On other platforms pip builds from source, which needs
+[Rust](https://rustup.rs/).
 
-The pure Rust CLI runs offline by default and [limits input size,
-archive expansion and nesting depth](docs/USAGE.md#input-limits).
+### Standalone binary
 
-Download the [sample CSV](tests/fixtures/people.csv) and convert it to a Markdown table.
+Download the archive for your platform from the
+[latest release](https://github.com/AwaleSagar/markitfast/releases/latest),
+unpack it and move `markitfast` to a folder on your `PATH`.
+
+| Platform | Archive name ends with |
+|---|---|
+| Linux x86_64 | `x86_64-unknown-linux-musl.tar.gz` |
+| Linux arm64 | `aarch64-unknown-linux-musl.tar.gz` |
+| macOS Apple silicon | `aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `x86_64-apple-darwin.tar.gz` |
+| Windows x64 | `x86_64-pc-windows-msvc.zip` |
 
 ```sh
-markitfast people.csv
+tar -xzf markitfast-*.tar.gz
+sudo mv markitfast-*/markitfast /usr/local/bin/
+```
+
+On Windows, unzip the archive and add its folder to your `PATH`. If macOS
+blocks the binary, run `xattr -d com.apple.quarantine /usr/local/bin/markitfast`.
+The [user guide](docs/USAGE.md#prebuilt-binaries-and-wheels) shows how to
+verify checksums and build provenance.
+
+### Convert a file
+
+Download the [sample CSV](https://raw.githubusercontent.com/AwaleSagar/markitfast/main/tests/fixtures/people.csv)
+and convert it. The Python package runs as `python -m markitfast`; the
+`markitfast` command comes with the standalone binary.
+
+```sh
+markitfast people.csv              # standalone binary
+python -m markitfast people.csv    # Python package
 ```
 
 ```markdown
@@ -89,45 +99,17 @@ markitfast people.csv
 | Linus | Helsinki |
 ```
 
-Use `-o` to save the result to a file.
-
-```sh
-markitfast report.docx -o report.md
-```
-
-To build from source, install [stable Rust](https://rustup.rs/) 1.89 or later.
-
-```sh
-git clone https://github.com/AwaleSagar/markitfast.git
-cd markitfast
-cargo run --locked -- tests/fixtures/people.csv
-```
-
-### Python
-
-Install the [PyPI package](https://pypi.org/project/markitfast/) in a
-[Python 3.10+ virtual environment](docs/USAGE.md#python).
-
-```sh
-python -m pip install markitfast
-```
-
-pip picks the prebuilt abi3 wheel for your platform, so one wheel covers
-every CPython version from 3.10. To install from a source checkout, run
-`python -m pip install ./crates/markitfast-py` with Rust installed.
-
-If you already use [MarkItDown](https://github.com/microsoft/markitdown),
-change the import and keep the same `convert()` call.
+Add `-o people.md` to write the result to a file. In Python, the API matches
+[MarkItDown](https://github.com/microsoft/markitdown), so only the import changes.
 
 ```python
 from markitfast import MarkItDown
 
-converter = MarkItDown()
-result = converter.convert("people.csv")
+result = MarkItDown().convert("people.csv")
 print(result.markdown)
 ```
 
-[CLI options](docs/USAGE.md#command-line) · [Python migration guide](docs/MIGRATION.md) · [Rust library examples](docs/USAGE.md#rust)
+[CLI options](docs/USAGE.md#command-line) · [Migration guide](docs/MIGRATION.md) · [Build from source](docs/USAGE.md#build-from-source) · [Rust library](docs/USAGE.md#rust)
 
 ## Supported formats
 

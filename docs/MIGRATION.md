@@ -1,7 +1,7 @@
 # Moving from MarkItDown v0.1.10
 
 Use a separate environment while comparing the two packages. From the
-repository root, follow the [Python setup](USAGE.md#python) or build and
+repository root, follow the [Python source build](USAGE.md#build-from-source) or build and
 install the local project with `python -m pip install ./crates/markitfast-py`.
 The distribution and import are named `markitfast`. Existing installations
 of `markitdown` stay separate.
