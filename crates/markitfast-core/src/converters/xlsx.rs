@@ -39,9 +39,6 @@ const MAX_INFERRED_DECIMALS: usize = 6;
 /// Interval (in rows) between periodic timeout checks while rendering large sheets.
 const TIMEOUT_CHECK_ROW_INTERVAL: usize = 1024;
 
-/// Maximum integer magnitude that an `f64` represents exactly (2^53).
-const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0;
-
 /// Converter for modern spreadsheets (`.xlsx`, `.xlsm`, `.xlsb`, `.ods`).
 ///
 /// Matches MarkItDown's `XlsxConverter` output (`## <SheetName>` followed by a GFM table
@@ -351,7 +348,7 @@ fn analyze_columns(
                     }
                     if v.fract() != 0.0 {
                         stat.has_fraction = true;
-                        let dec = count_decimal_places(*v);
+                        let dec = count_decimal_places(&v.to_string());
                         if dec <= MAX_INFERRED_DECIMALS {
                             stat.max_decimals = stat.max_decimals.max(dec);
                         }
@@ -372,16 +369,10 @@ fn analyze_columns(
     stats
 }
 
-fn count_decimal_places(v: f64) -> usize {
-    let s = v.to_string();
-    if let Some((_, frac)) = s.split_once('.') {
-        if frac.contains(['e', 'E']) {
-            return MAX_INFERRED_DECIMALS + 1;
-        }
-        frac.trim_end_matches('0').len()
-    } else {
-        0
-    }
+fn count_decimal_places(value: &str) -> usize {
+    value
+        .split_once('.')
+        .map_or(0, |(_, fraction)| fraction.len())
 }
 
 fn format_cell(cell: &Data, col_fmt: ColumnFormat) -> String {
@@ -416,16 +407,17 @@ fn format_float(v: f64, col_fmt: ColumnFormat) -> String {
     }
     let clean = if v == 0.0 { 0.0 } else { v };
 
+    // The inferred width is a minimum. Pad the shortest round-trip
+    // representation so a precise outlier can never round down to zero.
+    let mut value = clean.to_string();
     if col_fmt.all_numeric && col_fmt.has_fraction && col_fmt.max_decimals > 0 {
-        let decimals = col_fmt.max_decimals;
-        return format!("{clean:.decimals$}");
+        let decimals = count_decimal_places(&value);
+        if decimals == 0 {
+            value.push('.');
+        }
+        value.extend((decimals..col_fmt.max_decimals).map(|_| '0'));
     }
-
-    if clean.fract() == 0.0 && clean.abs() < MAX_EXACT_F64_INT {
-        format!("{clean:.0}")
-    } else {
-        clean.to_string()
-    }
+    value
 }
 
 /// Convert an Excel serial date/time float (1900 epoch) to `YYYY-MM-DD HH:MM:SS` or `HH:MM:SS`.
@@ -498,6 +490,27 @@ mod tests {
     use zip::write::SimpleFileOptions;
 
     use super::*;
+
+    #[test]
+    fn mixed_precision_column_pads_without_rounding() {
+        let mut range = Range::new((0, 0), (5, 0));
+        range.set_value((0, 0), Data::String("value".into()));
+        range.set_value((1, 0), Data::Float(0.5));
+        range.set_value((2, 0), Data::Float("3.14159265358979".parse().unwrap()));
+        range.set_value((3, 0), Data::Float(1e-12));
+        range.set_value((4, 0), Data::Float(123456789.123));
+        range.set_value((5, 0), Data::Float(-0.0000001));
+
+        let options = ConversionOptions::default();
+        let tracker = crate::ResourceTracker::from_options(&options);
+        let ctx = ConversionContext::new(&options, &tracker, None);
+        let mut output = String::new();
+        render_sheet_range(&range, &mut output, &ctx).unwrap();
+        assert_eq!(
+            output.trim(),
+            "| value |\n| --- |\n| 0.500 |\n| 3.14159265358979 |\n| 0.000000000001 |\n| 123456789.123 |\n| -0.0000001 |"
+        );
+    }
 
     #[test]
     fn formats_excel_serial_dates_and_times() {
