@@ -66,7 +66,7 @@ pub(crate) fn escape_cell(s: &str) -> String {
 }
 
 /// Decode `bytes` to UTF-8 text using an optional `charset_hint`, BOM detection,
-/// or UTF-8 fallback.
+/// or UTF-8, CP932 and Windows-1252 detection.
 ///
 /// Strips any leading UTF-8/UTF-16 BOM. When `charset_hint` is supplied, resolves
 /// it via `encoding_rs` (or numeric Windows code pages via `codepage`).
@@ -101,9 +101,10 @@ pub fn decode_text(bytes: &[u8], charset_hint: Option<&str>) -> Result<String> {
 
     match std::str::from_utf8(bytes) {
         Ok(s) => Ok(s.strip_prefix('\u{FEFF}').unwrap_or(s).to_string()),
-        Err(_) => {
-            let (cow, _, _) = encoding_rs::UTF_8.decode(bytes);
-            Ok(cow.strip_prefix('\u{FEFF}').unwrap_or(&cow).to_string())
+        Err(err) => {
+            let encoding = crate::detect::legacy_charset(bytes, err.valid_up_to())
+                .map_or(encoding_rs::WINDOWS_1252, |(_, encoding)| encoding);
+            Ok(encoding.decode(bytes).0.into_owned())
         }
     }
 }

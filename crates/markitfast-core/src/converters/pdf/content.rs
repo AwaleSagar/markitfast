@@ -156,6 +156,57 @@ pub(crate) struct PageElements {
     pub(crate) non_whitespace_chars: usize,
 }
 
+impl PageElements {
+    /// Some producers rotate a finished page, others counter-rotate its text
+    /// for display. Use the frame with more horizontal text for layout.
+    fn orient_for_reading(&mut self) {
+        let geom = self.geom;
+        let rotation = match geom.rotate {
+            90 => 90.0,
+            180 => 180.0,
+            270 => -90.0,
+            _ => return,
+        };
+        let content_angle = |angle: f64| (angle - rotation + 180.0).rem_euclid(360.0) - 180.0;
+        let mut displayed = 0;
+        let mut original = 0;
+        for span in &self.spans {
+            if span.angle_deg.abs() <= 20.0 {
+                displayed += span.text.chars().count();
+            } else if content_angle(span.angle_deg).abs() <= 20.0 {
+                original += span.text.chars().count();
+            }
+        }
+        if original <= displayed {
+            return;
+        }
+
+        // Undo the page rotation for both text and table rules. In top-down
+        // coordinates a quarter turn also exchanges horizontal and vertical rules.
+        let unrotate = |x: f64, y: f64| match geom.rotate {
+            90 => (y, geom.width - x),
+            180 => (geom.width - x, geom.height - y),
+            _ => (geom.height - y, x),
+        };
+        let bounds = |x0, y0, x1, y1| {
+            let (ax, ay) = unrotate(x0, y0);
+            let (bx, by) = unrotate(x1, y1);
+            (ax.min(bx), ay.min(by), ax.max(bx), ay.max(by))
+        };
+        for s in &mut self.spans {
+            (s.x0, s.y0, s.x1, s.y1) = bounds(s.x0, s.y0, s.x1, s.y1);
+            s.angle_deg = content_angle(s.angle_deg);
+        }
+        for line in self.h_lines.iter_mut().chain(&mut self.v_lines) {
+            (line.x0, line.y0, line.x1, line.y1) = bounds(line.x0, line.y0, line.x1, line.y1);
+        }
+        if geom.rotate != 180 {
+            std::mem::swap(&mut self.h_lines, &mut self.v_lines);
+        }
+        self.geom = PageGeometry::new(geom.bx0, geom.by0, geom.bx1, geom.by1, 0);
+    }
+}
+
 /// 2D affine transformation matrix `[a, b, c, d, e, f]` matching PDF row-vector convention.
 #[derive(Debug, Clone, Copy)]
 struct Matrix {
@@ -336,7 +387,7 @@ pub(crate) fn extract_page_elements(
     let page_area = (geom.width * geom.height).max(1.0);
     let image_coverage = (state.image_area_sum / page_area).clamp(0.0, 1.0);
 
-    Ok(PageElements {
+    let mut page = PageElements {
         geom,
         spans: state.spans,
         h_lines: state.h_lines,
@@ -346,7 +397,9 @@ pub(crate) fn extract_page_elements(
         ocr_images: state.ocr_images,
         image_coverage,
         non_whitespace_chars: state.non_whitespace_chars,
-    })
+    };
+    page.orient_for_reading();
+    Ok(page)
 }
 
 struct InterpreterState<'doc, 'b, 'ctx> {
@@ -889,20 +942,24 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         let (ex, ey) = trm_end.transform_point(0.0, 0.0);
         let (sx_td, sy_td) = self.geom.to_top_down(p0x, p0y);
         let (ex_td, ey_td) = self.geom.to_top_down(ex, ey);
-        let (_tx_td, ty_td) = self.geom.to_top_down(p1x, p1y);
+        let (tx_td, ty_td) = self.geom.to_top_down(p1x, p1y);
 
         // Orientation angle in top-down screen space (0 = horizontal left-to-right).
         let (rx, ry) = trm_start.transform_point(1.0, 0.0);
         let (rx_td, ry_td) = self.geom.to_top_down(rx, ry);
         let angle_deg = (ry_td - sy_td).atan2(rx_td - sx_td).to_degrees();
 
-        let (x0, x1) = (sx_td.min(ex_td), sx_td.max(ex_td));
+        let (mut x0, mut x1) = (sx_td.min(ex_td), sx_td.max(ex_td));
         // Typical ascent is ~0.82 * font_size above baseline, descent ~0.20 below.
         let (y0, y1) = if angle_deg.abs() <= 20.0 {
             let top = sy_td.min(ty_td);
             let bottom = sy_td + eff_fs * 0.22;
             (top.min(bottom), top.max(bottom))
         } else {
+            // A vertical baseline needs the font height on the X axis
+            // when it becomes horizontal in the reading frame.
+            x0 = x0.min(tx_td);
+            x1 = x1.max(tx_td);
             (sy_td.min(ey_td).min(ty_td), sy_td.max(ey_td).max(ty_td))
         };
 

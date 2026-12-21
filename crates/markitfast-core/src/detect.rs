@@ -51,7 +51,7 @@ pub fn detect(bytes: &[u8], info: &StreamInfo) -> StreamInfo {
             out.mimetype = mimetype_for_extension(&ext).map(str::to_string);
         }
         if out.charset.is_none() && is_text_extension(&ext) {
-            out.charset = sniff_text_charset(bytes).map(str::to_string);
+            out.charset = sniff_text_charset(bytes).map(|(label, _)| label.to_string());
         }
         return out;
     }
@@ -460,34 +460,54 @@ fn sniff_ole_subtype(bytes: &[u8]) -> (&'static str, &'static str) {
     }
 }
 
-fn sniff_text_charset(bytes: &[u8]) -> Option<&'static str> {
+type Charset = (&'static str, &'static encoding_rs::Encoding);
+
+fn sniff_text_charset(bytes: &[u8]) -> Option<Charset> {
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return Some("utf-8");
+        return Some(("utf-8", encoding_rs::UTF_8));
     }
     if bytes.starts_with(&[0xFF, 0xFE]) {
-        return Some("utf-16le");
+        return Some(("utf-16le", encoding_rs::UTF_16LE));
     }
     if bytes.starts_with(&[0xFE, 0xFF]) {
-        return Some("utf-16be");
+        return Some(("utf-16be", encoding_rs::UTF_16BE));
     }
-    let sample = bytes
-        .get(..bytes.len().min(MAX_TEXT_SNIFF_BYTES))
-        .unwrap_or(bytes);
-    if !sample.contains(&0) && is_utf8_prefix(sample) {
-        return Some("utf-8");
+    let sample = bytes.get(..MAX_TEXT_SNIFF_BYTES).unwrap_or(bytes);
+    if sample.contains(&0) {
+        return None;
     }
-    japanese_sample(sample, bytes.len() > sample.len()).map(|_| "cp932")
+    // An ASCII prefix can hide a legacy character later in the file. Validate
+    // UTF-8 without allocating, but keep format and code-page probes bounded.
+    match std::str::from_utf8(bytes) {
+        Ok(_) => Some(("utf-8", encoding_rs::UTF_8)),
+        Err(err) => legacy_charset(bytes, err.valid_up_to()),
+    }
+}
+
+/// Prefer strictly decodable Japanese text to the Western single-byte fallback.
+pub(crate) fn legacy_charset(bytes: &[u8], valid_up_to: usize) -> Option<Charset> {
+    let probe = if valid_up_to >= MAX_TEXT_SNIFF_BYTES {
+        bytes.get(valid_up_to..)?
+    } else {
+        bytes
+    };
+    let sample = probe.get(..MAX_TEXT_SNIFF_BYTES).unwrap_or(probe);
+    if sample
+        .iter()
+        .any(|&b| (b < 32 && !matches!(b, b'\t' | b'\r' | b'\n')) || b == 127)
+    {
+        return None;
+    }
+    if japanese_sample(sample, sample.len() < probe.len()).is_some() {
+        Some(("cp932", encoding_rs::SHIFT_JIS))
+    } else {
+        Some(("windows-1252", encoding_rs::WINDOWS_1252))
+    }
 }
 
 // Require multiple Japanese characters in a strictly decodable text prefix.
 // A bounded probe can split the final double-byte character.
-fn japanese_sample(bytes: &[u8], truncated: bool) -> Option<String> {
-    if bytes
-        .iter()
-        .any(|&b| b < 32 && !matches!(b, b'\t' | b'\r' | b'\n'))
-    {
-        return None;
-    }
+fn japanese_sample(bytes: &[u8], truncated: bool) -> Option<()> {
     let decode =
         |slice| encoding_rs::SHIFT_JIS.decode_without_bom_handling_and_without_replacement(slice);
     let text = decode(bytes).or_else(|| {
@@ -502,66 +522,17 @@ fn japanese_sample(bytes: &[u8], truncated: bool) -> Option<String> {
         .chars()
         .filter(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{4e00}'..='\u{9fff}'));
     japanese.nth(1)?;
-    Some(text.into_owned())
+    Some(())
 }
 
 fn decode_text_sample(bytes: &[u8], charset_hint: Option<&str>) -> Option<(String, &'static str)> {
-    if bytes.is_empty() {
-        return Some((String::new(), "utf-8"));
-    }
-
-    if let Some(hint) = charset_hint
-        && let Some(enc) = encoding_rs::Encoding::for_label(hint.as_bytes())
-    {
-        let slice = bytes
-            .get(..bytes.len().min(MAX_TEXT_SNIFF_BYTES))
-            .unwrap_or(bytes);
-        let (cow, _, _) = enc.decode(slice);
-        return Some((cow.into_owned(), enc.name()));
-    }
-
-    if bytes.starts_with(&[0xFF, 0xFE]) {
-        let rest = bytes.get(2..).unwrap_or(&[]);
-        let slice = rest
-            .get(..(rest.len().min(MAX_TEXT_SNIFF_BYTES) & !1))
-            .unwrap_or(rest);
-        let (cow, _) = encoding_rs::UTF_16LE.decode_without_bom_handling(slice);
-        return Some((cow.into_owned(), "utf-16le"));
-    }
-    if bytes.starts_with(&[0xFE, 0xFF]) {
-        let rest = bytes.get(2..).unwrap_or(&[]);
-        let slice = rest
-            .get(..(rest.len().min(MAX_TEXT_SNIFF_BYTES) & !1))
-            .unwrap_or(rest);
-        let (cow, _) = encoding_rs::UTF_16BE.decode_without_bom_handling(slice);
-        return Some((cow.into_owned(), "utf-16be"));
-    }
-
-    let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-    let sample = body
-        .get(..body.len().min(MAX_TEXT_SNIFF_BYTES))
-        .unwrap_or(body);
-    if sample.contains(&0) {
-        return None;
-    }
-
-    // Validate UTF-8 on the bounded prefix (allowing a split trailing multi-byte sequence
-    // only when we actually truncated `body`).
-    match std::str::from_utf8(sample) {
-        Ok(text) => Some((text.to_owned(), "utf-8")),
-        Err(err) if sample.len() < body.len() && err.error_len().is_none() => {
-            let valid = std::str::from_utf8(sample.get(..err.valid_up_to())?).ok()?;
-            Some((valid.to_owned(), "utf-8"))
-        }
-        Err(_) => japanese_sample(sample, sample.len() < body.len()).map(|s| (s, "cp932")),
-    }
-}
-
-fn is_utf8_prefix(sample: &[u8]) -> bool {
-    match std::str::from_utf8(sample) {
-        Ok(_) => true,
-        Err(err) => err.error_len().is_none(),
-    }
+    let (charset, encoding) = charset_hint
+        .and_then(|hint| encoding_rs::Encoding::for_label(hint.as_bytes()))
+        .map(|enc| (enc.name(), enc))
+        .or_else(|| sniff_text_charset(bytes))?;
+    let sample = bytes.get(..MAX_TEXT_SNIFF_BYTES).unwrap_or(bytes);
+    let (text, _, _) = encoding.decode(sample);
+    Some((text.into_owned(), charset))
 }
 
 fn sniff_text_format(

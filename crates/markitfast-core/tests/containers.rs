@@ -39,6 +39,15 @@ fn make_zip(
     Ok(cursor.into_inner())
 }
 
+#[test]
+fn western_text_in_zip_preserves_accents() {
+    let bytes = make_zip(&[("notes.txt", b"Caf\xe9", CompressionMethod::Stored)]).unwrap();
+    let result = MarkItFast::new()
+        .convert_bytes(&bytes, &StreamInfo::default())
+        .unwrap();
+    assert!(result.markdown.contains("Café"));
+}
+
 fn build_msg_cfb(streams: &[(&str, &[u8])]) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut comp = cfb::CompoundFile::create(Cursor::new(Vec::new()))?;
     for (name, data) in streams {
