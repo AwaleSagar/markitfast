@@ -12,6 +12,14 @@ sys.path.insert(0, str(BENCHMARKS_DIR))
 import score  # noqa: E402
 
 
+def test_fixture_sizes_match_manifest() -> None:
+    fixtures = BENCHMARKS_DIR.parent / "tests" / "fixtures"
+    manifest = json.loads((fixtures / "manifest.json").read_text(encoding="utf-8"))
+    for item in manifest["fixtures"]:
+        path = fixtures / item["path"]
+        assert path.stat().st_size == item["bytes"], item["path"]
+
+
 def test_identical_markdown_scores_100() -> None:
     md = (
         "# Title\n\n"
@@ -90,6 +98,7 @@ def test_reading_order_detects_column_interleaving() -> None:
 
 def main() -> int:
     tests = [
+        test_fixture_sizes_match_manifest,
         test_identical_markdown_scores_100,
         test_empty_markdown_scores_100,
         test_missing_table_penalizes_score,

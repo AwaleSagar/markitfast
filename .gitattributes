@@ -13,5 +13,8 @@
 *.mp3 binary
 *.wav binary
 
+# Preserve CRLF records and the LF inside a quoted field.
+tests/fixtures/csv/sample.csv -text whitespace=cr-at-eol
+
 # Preserve the pinned upstream bytes, including any non-LF fixture data.
 tests/upstream/markitdown/** -text
