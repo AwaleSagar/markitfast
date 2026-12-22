@@ -3,8 +3,11 @@
 use scraper::{Html, Selector};
 
 use super::decode_text;
-use super::html::{convert_element_ref, convert_html_str, extract_title};
-use crate::{ConversionOptions, Converter, DocumentConverterResult, Result, StreamInfo};
+use super::html::{convert_element_ref, convert_html_str_bounded, extract_title};
+use crate::limits::TableBudget;
+use crate::{
+    ConversionContext, ConversionOptions, Converter, DocumentConverterResult, Result, StreamInfo,
+};
 
 /// Wikipedia HTML converter matching MarkItDown's `WikipediaConverter`.
 ///
@@ -32,34 +35,53 @@ impl Converter for WikipediaConverter {
         info: &StreamInfo,
         options: &ConversionOptions,
     ) -> Result<DocumentConverterResult> {
-        if bytes.is_empty() {
-            return Ok(DocumentConverterResult::new(""));
-        }
-        let text = decode_text(bytes, info.charset.as_deref())?;
-        if text.trim().is_empty() {
-            return Ok(DocumentConverterResult::new(""));
-        }
-
-        let doc = Html::parse_document(&text);
-        let content_selector = Selector::parse("#mw-content-text").ok();
-        let Some(content_el) = content_selector
-            .as_ref()
-            .and_then(|sel| doc.select(sel).next())
-        else {
-            return convert_html_str(&text, options);
-        };
-
-        let main_title = extract_wikipedia_title(&doc);
-        let body = convert_element_ref(content_el, None, options)?;
-
-        let markdown = match main_title.as_deref() {
-            Some(title) if body.is_empty() => format!("# {title}"),
-            Some(title) => format!("# {title}\n\n{body}"),
-            None => body,
-        };
-
-        Ok(DocumentConverterResult::with_title(markdown, main_title))
+        convert_bounded(bytes, info, options, &TableBudget::default())
     }
+
+    fn convert_with_context(
+        &self,
+        bytes: &[u8],
+        info: &StreamInfo,
+        ctx: &ConversionContext<'_>,
+    ) -> Result<DocumentConverterResult> {
+        ctx.check_timeout()?;
+        convert_bounded(bytes, info, ctx.options(), ctx.tracker().table_budget())
+    }
+}
+
+fn convert_bounded(
+    bytes: &[u8],
+    info: &StreamInfo,
+    options: &ConversionOptions,
+    budget: &TableBudget,
+) -> Result<DocumentConverterResult> {
+    if bytes.is_empty() {
+        return Ok(DocumentConverterResult::new(""));
+    }
+    let text = decode_text(bytes, info.charset.as_deref())?;
+    if text.trim().is_empty() {
+        return Ok(DocumentConverterResult::new(""));
+    }
+
+    let doc = Html::parse_document(&text);
+    let content_selector = Selector::parse("#mw-content-text").ok();
+    let Some(content_el) = content_selector
+        .as_ref()
+        .and_then(|sel| doc.select(sel).next())
+    else {
+        return convert_html_str_bounded(&text, options, budget);
+    };
+
+    let main_title = extract_wikipedia_title(&doc);
+    let body = convert_element_ref(content_el, None, options, budget)?;
+
+    let markdown = match main_title.as_deref() {
+        Some(title) if body.is_empty() => format!("# {title}"),
+        Some(title) => format!("# {title}\n\n{body}"),
+        None => body,
+    };
+
+    Ok(DocumentConverterResult::with_title(markdown, main_title))
 }
 
 /// Returns `true` when `raw_url` matches `^https?://[a-zA-Z]{2,3}(\.m)?\.wikipedia\.org/`.

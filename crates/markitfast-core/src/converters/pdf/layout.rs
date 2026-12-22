@@ -2,7 +2,8 @@
 //! paragraph reconstruction, de-hyphenation, heading detection, and list preservation.
 
 use super::content::{PageGeometry, TextSpan};
-use crate::markdown;
+use crate::limits::TableBudget;
+use crate::{Result, markdown};
 
 /// A contiguous horizontal text segment inside a [`VisualLine`].
 ///
@@ -514,9 +515,8 @@ pub(crate) fn split_multicolumn_zones(
 
 /// Find a vertical whitespace gutter separating multi-column prose, rejecting tabular layouts.
 ///
-/// Uses an O(N log N) sweep-line over expanded segment intervals to find contiguous clear
-/// strips (`crossing <= 1`) across the central 22%..78% span and evaluates only maximal
-/// strip midpoints without allocating per-line strings.
+/// Samples candidates every 4pt across the central 22%..78% of the content span. The best
+/// score inside a clear strip is not always at its midpoint, so every sample is scored.
 fn find_prose_vertical_gutter(lines: &[VisualLine], geom: PageGeometry) -> Option<f64> {
     let min_x = lines.iter().map(|l| l.x0).fold(f64::INFINITY, f64::min);
     let max_x = lines.iter().map(|l| l.x1).fold(f64::NEG_INFINITY, f64::max);
@@ -525,79 +525,39 @@ fn find_prose_vertical_gutter(lines: &[VisualLine], geom: PageGeometry) -> Optio
         return None;
     }
 
-    // Collect sweep-line events for all segments not spanning > 68% of the content width.
-    // A segment (sx0, sx1) crosses candidate x with half_gap=6.0 iff x in (sx0 - 6.0, sx1 + 6.0).
-    let half_gap = 6.0;
-    let mut events: Vec<(f64, i32)> = Vec::with_capacity(lines.len().saturating_mul(2));
-    let mut interval_count = 0usize;
-    for line in lines {
-        for seg in &line.segments {
-            if (seg.x1 - seg.x0) <= span_w * 0.68 {
-                events.push((seg.x0 - half_gap, 1));
-                events.push((seg.x1 + half_gap, -1));
-                interval_count += 1;
-            }
-        }
-    }
-    if interval_count < 6 {
+    // Collect segment intervals, skipping banner/title lines that span most of the width.
+    let intervals: Vec<(f64, f64)> = lines
+        .iter()
+        .flat_map(|line| &line.segments)
+        .filter(|seg| (seg.x1 - seg.x0) <= span_w * 0.68)
+        .map(|seg| (seg.x0, seg.x1))
+        .collect();
+    if intervals.len() < 6 {
         return None;
     }
-
-    // Process `-1` before `+1` at identical X so touching open intervals do not double-count.
-    events.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 
     let scan_lo = min_x + span_w * 0.22;
     let scan_hi = min_x + span_w * 0.78;
-    if scan_lo > scan_hi {
-        return None;
-    }
+    let step = 4.0f64;
+    // A gutter needs a clear strip at least 12pt wide.
+    let half_gap = 6.0;
 
-    let mut active = 0i32;
-    let mut cursor = scan_lo;
-    let mut run_start: Option<f64> = None;
     let mut best_gutter: Option<(f64, f64)> = None; // (score, gutter_x)
-
-    let mut eval_candidate = |x: f64| {
-        if let Some(score) = evaluate_prose_gutter(lines, x)
+    let mut x = scan_lo;
+    while x <= scan_hi {
+        // Allow at most 1 stray segment crossing the gutter (e.g. a lone equation or caption).
+        let blocked = intervals
+            .iter()
+            .filter(|&&(sx0, sx1)| sx0 < x + half_gap && sx1 > x - half_gap)
+            .nth(1)
+            .is_some();
+        if !blocked
+            && let Some(score) = evaluate_prose_gutter(lines, x)
             && best_gutter.is_none_or(|(best_s, _)| score > best_s)
         {
             best_gutter = Some((score, x));
         }
-    };
-
-    let mut idx = 0usize;
-    while idx < events.len() {
-        let Some(&(ev_x, _)) = events.get(idx) else {
-            break;
-        };
-        if ev_x > scan_hi {
-            break;
-        }
-        if ev_x > cursor {
-            if active <= 1 {
-                if run_start.is_none() {
-                    run_start = Some(cursor);
-                }
-            } else if let Some(rs) = run_start.take() {
-                eval_candidate((rs + cursor) * 0.5);
-            }
-            cursor = ev_x;
-        }
-        // Apply all events at this exact coordinate.
-        while let Some(&(x2, delta)) = events.get(idx) {
-            if x2.total_cmp(&ev_x).is_ne() {
-                break;
-            }
-            active += delta;
-            idx += 1;
-        }
-    }
-
-    if active <= 1 {
-        let rs = run_start.unwrap_or(cursor);
-        eval_candidate((rs + scan_hi) * 0.5);
-    } else if let Some(rs) = run_start {
-        eval_candidate((rs + cursor) * 0.5);
+        x += step;
     }
 
     best_gutter.map(|(_, gx)| gx)
@@ -1178,7 +1138,15 @@ pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
 }
 
 /// Render an ordered list of [`LayoutBlock`]s into normalized Markdown.
-pub(crate) fn render_blocks(blocks: &[LayoutBlock], opts: RenderOptions) -> String {
+///
+/// # Errors
+///
+/// Returns [`crate::Error::TablePaddingLimitExceeded`] when table padding exceeds `budget`.
+pub(crate) fn render_blocks(
+    blocks: &[LayoutBlock],
+    opts: RenderOptions,
+    budget: &TableBudget,
+) -> Result<String> {
     let mut out = String::new();
     let mut prev_was_list = false;
 
@@ -1226,7 +1194,7 @@ pub(crate) fn render_blocks(blocks: &[LayoutBlock], opts: RenderOptions) -> Stri
                 prev_was_list = true;
             }
             LayoutBlock::Table(rows) => {
-                let rendered = markdown::format_table_rows(rows);
+                let rendered = markdown::format_table_rows_bounded(rows, budget)?;
                 let trimmed = rendered.trim_end_matches('\n');
                 if trimmed.is_empty() {
                     continue;
@@ -1240,7 +1208,7 @@ pub(crate) fn render_blocks(blocks: &[LayoutBlock], opts: RenderOptions) -> Stri
         }
     }
 
-    out
+    Ok(out)
 }
 
 #[cfg(test)]

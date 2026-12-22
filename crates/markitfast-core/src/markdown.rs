@@ -9,6 +9,12 @@ use std::fmt::Write as _;
 use base64::Engine as _;
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 
+use crate::Result;
+use crate::limits::TableBudget;
+
+/// Largest buffer reserved up front for a table; bigger tables grow as they are written.
+const MAX_TABLE_PREALLOC_BYTES: usize = 1024 * 1024;
+
 /// Characters to percent-encode in Markdown link destinations while preserving
 /// valid URL punctuation and existing `%HH` escape sequences.
 const LINK_ENCODE_SET: &AsciiSet = &CONTROLS
@@ -282,23 +288,23 @@ pub fn escape_table_cell(text: &str) -> String {
 ///
 /// Ragged rows are padded with empty cells to match the widest row.
 /// Returns an empty string when `headers` and `rows` are both empty.
+///
+/// The output is `rows.len() * widest row` cells and is not limited here, so bound
+/// untrusted tables before calling this function.
 pub fn format_table<H, R, C>(headers: &[H], rows: &[R]) -> String
 where
     H: AsRef<str>,
     R: AsRef<[C]>,
     C: AsRef<str>,
 {
-    let mut width = headers.len();
-    for row in rows {
-        width = width.max(row.as_ref().len());
-    }
+    let width = table_width(headers, rows);
     if width == 0 {
         return String::new();
     }
 
     let estimated =
         (rows.len().saturating_add(2)).saturating_mul(width.saturating_mul(8).saturating_add(2));
-    let mut out = String::with_capacity(estimated);
+    let mut out = String::with_capacity(estimated.min(MAX_TABLE_PREALLOC_BYTES));
     write_table_row(&mut out, headers, width);
     write_separator_row(&mut out, width);
     for row in rows {
@@ -319,6 +325,55 @@ where
         return String::new();
     };
     format_table(first.as_ref(), rest)
+}
+
+fn table_width<H, R, C>(headers: &[H], rows: &[R]) -> usize
+where
+    R: AsRef<[C]>,
+{
+    rows.iter()
+        .map(|row| row.as_ref().len())
+        .fold(headers.len(), usize::max)
+}
+
+/// [`format_table`] for untrusted tables: charges row padding to `budget` first.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::TablePaddingLimitExceeded`] when the padding exceeds `budget`.
+pub(crate) fn format_table_bounded<H, R, C>(
+    headers: &[H],
+    rows: &[R],
+    budget: &TableBudget,
+) -> Result<String>
+where
+    H: AsRef<str>,
+    R: AsRef<[C]>,
+    C: AsRef<str>,
+{
+    let width = table_width(headers, rows);
+    let padding = rows
+        .iter()
+        .map(|row| width.saturating_sub(row.as_ref().len()))
+        .fold(width.saturating_sub(headers.len()), usize::saturating_add);
+    budget.charge(padding)?;
+    Ok(format_table(headers, rows))
+}
+
+/// [`format_table_rows`] for untrusted tables: charges row padding to `budget` first.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::TablePaddingLimitExceeded`] when the padding exceeds `budget`.
+pub(crate) fn format_table_rows_bounded<R, C>(rows: &[R], budget: &TableBudget) -> Result<String>
+where
+    R: AsRef<[C]>,
+    C: AsRef<str>,
+{
+    let Some((first, rest)) = rows.split_first() else {
+        return Ok(String::new());
+    };
+    format_table_bounded(first.as_ref(), rest, budget)
 }
 
 fn write_table_row<C: AsRef<str>>(out: &mut String, cells: &[C], width: usize) {
@@ -706,6 +761,31 @@ mod tests {
         assert_eq!(escape_table_cell("a\\|b"), "a\\\\\\|b");
         assert_eq!(escape_table_cell("a\r\nb\nc\rd"), "a b c d");
         assert_eq!(escape_table_cell("trailing\\"), "trailing\\");
+    }
+
+    #[test]
+    fn ragged_table_padding_is_budgeted_across_tables() {
+        let wide = vec![String::new(); 3_000];
+        let mut rows = vec![wide];
+        rows.resize(2_000, vec![String::new()]);
+        let budget = TableBudget::default();
+        // One table of about 6M padding cells fits, a second one does not.
+        assert!(format_table_rows_bounded(&rows, &budget).is_ok());
+        for _ in 0..2 {
+            assert!(matches!(
+                format_table_rows_bounded(&rows, &budget),
+                Err(crate::Error::TablePaddingLimitExceeded { .. })
+            ));
+        }
+        // Real cells are not charged.
+        let square = vec![vec!["x"; 10]; 10];
+        let fresh = TableBudget::default();
+        assert_eq!(
+            format_table_rows_bounded(&square, &fresh).unwrap(),
+            format_table_rows(&square)
+        );
+        fresh.charge(8 * 1024 * 1024).unwrap();
+        assert!(fresh.charge(1).is_err());
     }
 
     #[test]

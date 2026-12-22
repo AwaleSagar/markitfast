@@ -563,9 +563,10 @@ impl ListTracker {
 
 /// Flattened, pre-resolved style metadata computed once from `styles.xml` and `StyleMap`.
 #[derive(Debug, Clone, Default)]
-struct ResolvedStyle {
+struct ResolvedStyle<'s> {
     paragraph_target: Option<ParagraphTarget>,
-    num_id: Option<String>,
+    /// Borrowed: many styles may inherit one arbitrarily long `numId`.
+    num_id: Option<&'s str>,
     ilvl: Option<usize>,
     char_target: Option<RunStyleTarget>,
     is_code: bool,
@@ -575,10 +576,10 @@ struct ResolvedStyle {
     strike: bool,
 }
 
-fn build_resolved_styles(
-    styles: &HashMap<String, StyleDef>,
+fn build_resolved_styles<'s>(
+    styles: &'s HashMap<String, StyleDef>,
     style_map: &StyleMap,
-) -> HashMap<String, ResolvedStyle> {
+) -> HashMap<String, ResolvedStyle<'s>> {
     let mut resolved = HashMap::with_capacity(styles.len());
     let has_para_rules = !style_map.paragraph_rules.is_empty();
     let has_run_rules = !style_map.run_rules.is_empty();
@@ -637,7 +638,7 @@ fn build_resolved_styles(
         };
 
         // 3. Numbering along `basedOn` chain.
-        let mut found_num: Option<String> = None;
+        let mut found_num: Option<&'s str> = None;
         let mut found_ilvl: Option<usize> = None;
         {
             let mut cur = Some(sid.as_str());
@@ -645,7 +646,7 @@ fn build_resolved_styles(
                 let Some(id) = cur else { break };
                 let Some(d) = styles.get(id) else { break };
                 if found_num.is_none() {
-                    found_num = d.num_id.clone();
+                    found_num = d.num_id.as_deref();
                 }
                 if found_ilvl.is_none() {
                     found_ilvl = d.ilvl;
@@ -695,7 +696,7 @@ struct RenderState<'a> {
     doc_path: &'a str,
     rels: &'a HashMap<String, Relationship>,
     content_types: &'a ContentTypes,
-    resolved_styles: &'a HashMap<String, ResolvedStyle>,
+    resolved_styles: &'a HashMap<String, ResolvedStyle<'a>>,
     numbering: &'a NumberingDefs,
     style_map: &'a StyleMap,
     ctx: &'a ConversionContext<'a>,
@@ -743,7 +744,7 @@ impl<'a> RenderState<'a> {
 
     fn resolve_style_numbering(&self, style_id: &str) -> (Option<&'a str>, Option<usize>) {
         match self.resolved_styles.get(style_id) {
-            Some(res) => (res.num_id.as_deref(), res.ilvl),
+            Some(res) => (res.num_id, res.ilvl),
             None => (None, None),
         }
     }
@@ -1767,7 +1768,7 @@ fn read_table(
     if first_is_header {
         let mut all_rows: Vec<Vec<String>> = rows.into_iter().map(|(_, cells)| cells).collect();
         if let Some((first, rest)) = all_rows.split_first_mut() {
-            return Ok(markdown::format_table(first, rest));
+            return markdown::format_table_bounded(first, rest, state.ctx.tracker().table_budget());
         }
         return Ok(String::new());
     }
@@ -1776,7 +1777,11 @@ fn read_table(
     // empty GFM header row so all data rows remain body rows.
     let empty_header = vec![String::new(); max_cols];
     let body_rows: Vec<Vec<String>> = rows.into_iter().map(|(_, cells)| cells).collect();
-    Ok(markdown::format_table(&empty_header, &body_rows))
+    markdown::format_table_bounded(
+        &empty_header,
+        &body_rows,
+        state.ctx.tracker().table_budget(),
+    )
 }
 
 fn read_table_row(
@@ -3052,6 +3057,33 @@ fn attr_by_local(e: &BytesStart<'_>, local: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inherited_num_ids_are_borrowed_not_copied() {
+        let mut styles = HashMap::new();
+        styles.insert(
+            "root".to_string(),
+            StyleDef {
+                num_id: Some("7".repeat(1_000)),
+                ..StyleDef::default()
+            },
+        );
+        for i in 0..3 {
+            styles.insert(
+                format!("s{i}"),
+                StyleDef {
+                    based_on: Some("root".to_string()),
+                    ..StyleDef::default()
+                },
+            );
+        }
+        let resolved = build_resolved_styles(&styles, &StyleMap::default());
+        let original = styles["root"].num_id.as_deref().unwrap();
+        assert_eq!(resolved.len(), 4);
+        for style in resolved.values() {
+            assert!(std::ptr::eq(style.num_id.unwrap(), original));
+        }
+    }
 
     #[test]
     fn coalesces_styled_runs_and_moves_outer_whitespace() {

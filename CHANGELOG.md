@@ -7,6 +7,15 @@ breaking changes.
 
 ## [Unreleased]
 
+### Security
+
+- Ragged tables in HTML, feeds, DOCX, PPTX and PDF can no longer turn a small file into
+  gigabytes of padding. A conversion fails with the new `TablePaddingLimitExceeded` error
+  after about 8 million padding cells.
+- PDF `/ToUnicode` font maps now have a memory limit across the whole document, honour the
+  conversion timeout, and ignore destinations longer than the 512 bytes the PDF
+  specification allows.
+
 ## [0.1.0] - 2026-12-13
 
 ### Added

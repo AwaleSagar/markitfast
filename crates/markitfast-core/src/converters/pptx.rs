@@ -314,7 +314,8 @@ fn render_shapes(
             }
             ShapeKind::Table { rows } => {
                 if !rows.is_empty() {
-                    let table_md = markdown::format_table_rows(rows);
+                    let table_md =
+                        markdown::format_table_rows_bounded(rows, ctx.tracker().table_budget())?;
                     if !table_md.is_empty() {
                         out.push_str(&table_md);
                     }
@@ -431,7 +432,11 @@ fn render_chart_ref(
                 rows.push(row);
             }
 
-            out.push_str(&markdown::format_table(&headers, &rows));
+            out.push_str(&markdown::format_table_bounded(
+                &headers,
+                &rows,
+                ctx.tracker().table_budget(),
+            )?);
         }
         Ok(None) | Err(_) => {
             out.push_str("\n[unsupported chart]\n");

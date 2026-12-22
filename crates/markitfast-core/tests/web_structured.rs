@@ -642,3 +642,43 @@ fn unhinted_japanese_csv_and_inline_whitespace() {
         .unwrap();
     assert!(result.markdown.contains("One **two** three"));
 }
+
+fn ragged_table(size: usize) -> String {
+    format!(
+        "<table><tr>{}</tr>{}</table>",
+        "<td>".repeat(size),
+        "<tr><td>".repeat(size)
+    )
+}
+
+#[test]
+fn ragged_html_tables_share_one_padding_budget() {
+    let md = MarkItFast::new();
+    let html = StreamInfo::with_extension(".html");
+    let is_limited = |result: markitfast_core::Result<_>| {
+        matches!(result, Err(Error::TablePaddingLimitExceeded { .. }))
+    };
+
+    assert!(is_limited(
+        md.convert_bytes(ragged_table(4_000).as_bytes(), &html)
+    ));
+
+    // Each table fits on its own, but not all of them together.
+    let table = ragged_table(1_500);
+    assert!(md.convert_bytes(table.as_bytes(), &html).is_ok());
+    assert!(is_limited(
+        md.convert_bytes(table.repeat(5).as_bytes(), &html)
+    ));
+
+    // Feed items are separate fragments of the same conversion.
+    let item =
+        format!("<item><title>t</title><description><![CDATA[{table}]]></description></item>");
+    let feed = format!(
+        "<rss version=\"2.0\"><channel><title>f</title>{}</channel></rss>",
+        item.repeat(5)
+    );
+    assert!(is_limited(md.convert_bytes(
+        feed.as_bytes(),
+        &StreamInfo::with_extension(".rss")
+    )));
+}

@@ -8,7 +8,11 @@ use scraper::{ElementRef, Html, Node};
 
 use super::decode_text;
 use super::html::convert_html_fragment_with_base;
-use crate::{ConversionOptions, Converter, DocumentConverterResult, Error, Result, StreamInfo};
+use crate::limits::TableBudget;
+use crate::{
+    ConversionContext, ConversionOptions, Converter, DocumentConverterResult, Error, Result,
+    StreamInfo,
+};
 
 /// Maximum XML nesting depth allowed while streaming RSS/Atom feeds iteratively.
 const MAX_FEED_DEPTH: u32 = 4096;
@@ -62,17 +66,36 @@ impl Converter for RssConverter {
         info: &StreamInfo,
         options: &ConversionOptions,
     ) -> Result<DocumentConverterResult> {
-        if bytes.is_empty() {
-            return Ok(DocumentConverterResult::new(""));
-        }
-        let text = decode_text(bytes, info.charset.as_deref())?;
-        if text.trim().is_empty() {
-            return Ok(DocumentConverterResult::new(""));
-        }
-
-        let feed = parse_feed(&text, info.url.as_deref())?;
-        render_feed(&feed, options)
+        convert_bounded(bytes, info, options, &TableBudget::default())
     }
+
+    fn convert_with_context(
+        &self,
+        bytes: &[u8],
+        info: &StreamInfo,
+        ctx: &ConversionContext<'_>,
+    ) -> Result<DocumentConverterResult> {
+        ctx.check_timeout()?;
+        convert_bounded(bytes, info, ctx.options(), ctx.tracker().table_budget())
+    }
+}
+
+fn convert_bounded(
+    bytes: &[u8],
+    info: &StreamInfo,
+    options: &ConversionOptions,
+    budget: &TableBudget,
+) -> Result<DocumentConverterResult> {
+    if bytes.is_empty() {
+        return Ok(DocumentConverterResult::new(""));
+    }
+    let text = decode_text(bytes, info.charset.as_deref())?;
+    if text.trim().is_empty() {
+        return Ok(DocumentConverterResult::new(""));
+    }
+
+    let feed = parse_feed(&text, info.url.as_deref())?;
+    render_feed(&feed, options, budget)
 }
 
 /// Returns `true` if `bytes` looks like an RSS 2.0 (`<rss>`), RSS 1.0 (`<rdf:RDF>`),
@@ -698,7 +721,11 @@ fn commit_capture(
     }
 }
 
-fn render_feed(feed: &ParsedFeed, options: &ConversionOptions) -> Result<DocumentConverterResult> {
+fn render_feed(
+    feed: &ParsedFeed,
+    options: &ConversionOptions,
+    budget: &TableBudget,
+) -> Result<DocumentConverterResult> {
     let mut out = String::new();
 
     let result_title = feed
@@ -754,13 +781,13 @@ fn render_feed(feed: &ParsedFeed, options: &ConversionOptions) -> Result<Documen
 
         let mut bodies: Vec<String> = Vec::new();
         if let Some(ref summary) = item.summary {
-            let rendered = render_body(summary, options)?;
+            let rendered = render_body(summary, options, budget)?;
             if !rendered.is_empty() {
                 bodies.push(rendered);
             }
         }
         if let Some(ref content) = item.content {
-            let rendered = render_body(content, options)?;
+            let rendered = render_body(content, options, budget)?;
             if !rendered.is_empty() {
                 bodies.push(rendered);
             }
@@ -789,11 +816,15 @@ fn render_heading_text(tc: &TextConstruct) -> String {
     }
 }
 
-fn render_body(tc: &TextConstruct, options: &ConversionOptions) -> Result<String> {
+fn render_body(
+    tc: &TextConstruct,
+    options: &ConversionOptions,
+    budget: &TableBudget,
+) -> Result<String> {
     match tc.kind {
         ContentKind::PlainText => Ok(dedent_atom_text(&tc.value)),
         ContentKind::Html | ContentKind::Xhtml => {
-            convert_html_fragment_with_base(&tc.value, tc.base_url.as_deref(), options)
+            convert_html_fragment_with_base(&tc.value, tc.base_url.as_deref(), options, budget)
         }
         ContentKind::Binary => Ok(String::new()),
     }

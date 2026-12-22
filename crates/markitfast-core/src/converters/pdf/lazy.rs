@@ -116,13 +116,17 @@ impl LazyLoader<'_> {
         let loc = *self.xref.get(&id.0)?;
         let obj = match loc {
             XrefLoc::Normal(off) => self.parse_indirect_at(off, keep_stream_bytes)?,
-            XrefLoc::Compressed { stm_num } => self.load_from_objstm(stm_num, id.0, true)?,
+            XrefLoc::Compressed { stm_num } => self.load_from_objstm(stm_num, id.0)?,
         };
         self.doc.objects.insert(id, obj);
         Some(())
     }
 
-    fn load_from_objstm(&mut self, stm_num: u32, target_num: u32, take: bool) -> Option<Object> {
+    /// Return a copy of one object from an object stream.
+    ///
+    /// The cached object stays in place because the same object may be needed
+    /// again, for example as the indirect `/Length` of a later stream.
+    fn load_from_objstm(&mut self, stm_num: u32, target_num: u32) -> Option<Object> {
         if !self.objstm_cache.contains_key(&stm_num) {
             let Some(&XrefLoc::Normal(off)) = self.xref.get(&stm_num) else {
                 return None;
@@ -168,16 +172,10 @@ impl LazyLoader<'_> {
             }
             self.objstm_cache.insert(stm_num, map);
         }
-        if take {
-            self.objstm_cache
-                .get_mut(&stm_num)
-                .and_then(|m| m.remove(&target_num))
-        } else {
-            self.objstm_cache
-                .get(&stm_num)
-                .and_then(|m| m.get(&target_num))
-                .cloned()
-        }
+        self.objstm_cache
+            .get(&stm_num)
+            .and_then(|m| m.get(&target_num))
+            .cloned()
     }
 
     fn parse_indirect_at(&mut self, offset: usize, keep_stream_bytes: bool) -> Option<Object> {
@@ -228,9 +226,7 @@ impl LazyLoader<'_> {
                 let loc = *self.xref.get(&id.0)?;
                 let obj = match loc {
                     XrefLoc::Normal(off) => self.parse_indirect_at(off, false)?,
-                    XrefLoc::Compressed { stm_num } => {
-                        self.load_from_objstm(stm_num, id.0, false)?
-                    }
+                    XrefLoc::Compressed { stm_num } => self.load_from_objstm(stm_num, id.0)?,
                 };
                 obj.as_i64().ok().and_then(|v| usize::try_from(v).ok())
             }

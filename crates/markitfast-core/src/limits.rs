@@ -136,6 +136,52 @@ impl PdfLimits {
     }
 }
 
+/// Maximum empty cells added to pad ragged table rows in one conversion.
+///
+/// Real cells cost input bytes, but one wide row makes every short row grow, so
+/// padding alone can turn a small file into gigabytes of output.
+const MAX_TABLE_PADDING_CELLS: usize = 8 * 1024 * 1024;
+
+/// Cumulative budget for the empty cells that pad ragged table rows.
+#[derive(Debug, Default)]
+pub(crate) struct TableBudget {
+    used: AtomicUsize,
+}
+
+impl TableBudget {
+    /// Charge `cells` padding cells. Once exceeded, the budget stays exceeded.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::TablePaddingLimitExceeded`] when the budget is exhausted.
+    pub(crate) fn charge(&self, cells: usize) -> Result<()> {
+        let mut current = self.used.load(Ordering::Relaxed);
+        while let Err(observed) = self.used.compare_exchange_weak(
+            current,
+            current.saturating_add(cells),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            current = observed;
+        }
+        self.check()
+    }
+
+    /// Verify that no earlier charge exceeded the budget.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::TablePaddingLimitExceeded`] when the budget is exhausted.
+    pub(crate) fn check(&self) -> Result<()> {
+        if self.used.load(Ordering::Relaxed) > MAX_TABLE_PADDING_CELLS {
+            return Err(Error::TablePaddingLimitExceeded {
+                limit: MAX_TABLE_PADDING_CELLS,
+            });
+        }
+        Ok(())
+    }
+}
+
 /// Cumulative resource usage tracker shared across a top-level conversion and all
 /// recursive sub-conversions (e.g. ZIP inside ZIP, DOCX inside ZIP).
 #[derive(Debug)]
@@ -148,6 +194,7 @@ pub struct ResourceTracker {
     ratio_grace_bytes: usize,
     unpacked_bytes: AtomicUsize,
     entries_seen: AtomicUsize,
+    table_budget: TableBudget,
     deadline: Option<Instant>,
     timeout: Option<Duration>,
 }
@@ -167,9 +214,15 @@ impl ResourceTracker {
             ratio_grace_bytes: options.archive_limits.ratio_grace_bytes,
             unpacked_bytes: AtomicUsize::new(0),
             entries_seen: AtomicUsize::new(0),
+            table_budget: TableBudget::default(),
             deadline,
             timeout: options.timeout,
         }
+    }
+
+    /// Shared budget for padding ragged table rows.
+    pub(crate) fn table_budget(&self) -> &TableBudget {
+        &self.table_budget
     }
 
     /// Cumulative unpacked bytes recorded so far.

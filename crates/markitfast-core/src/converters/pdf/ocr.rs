@@ -23,7 +23,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 #[cfg(feature = "ocr")]
 use super::content::{ExtractionBudget, decompress_stream_bounded};
 #[cfg(feature = "ocr")]
-use super::fonts::{obj_as_f64, resolve_dict, resolve_obj, resolve_stream};
+use super::fonts::{CMapBudget, obj_as_f64, resolve_dict, resolve_obj, resolve_stream};
 #[cfg(feature = "ocr")]
 use crate::converters::image::ImageCaptioner;
 #[cfg(feature = "ocr")]
@@ -613,6 +613,7 @@ pub(super) fn extract_image(
                 max_xobject_depth: budget.max_xobject_depth,
                 unpacked_stream_bytes: 0,
                 total_chars: 0,
+                cmaps: CMapBudget::new(budget.ctx.tracker()),
                 ctx: budget.ctx,
             };
             let mut decoded = decompress_stream_bounded(doc, stream, &mut image_budget)?;

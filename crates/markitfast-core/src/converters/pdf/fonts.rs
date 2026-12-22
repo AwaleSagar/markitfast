@@ -21,10 +21,23 @@ use encoding_rs::{MACINTOSH, WINDOWS_1252};
 use flate2::read::{DeflateDecoder, ZlibDecoder};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 
+use crate::Error;
+use crate::limits::ResourceTracker;
+
 /// Maximum bytes decompressed when reading a `/ToUnicode` CMap or Type1 `FontFile` header.
 const MAX_FONT_STREAM_BYTES: usize = 4 * 1024 * 1024;
 /// Maximum entries expanded from a single `bfrange` entry to guard against malicious CMaps.
 const MAX_BFRANGE_SPAN: u32 = 65_536;
+/// Longest `/ToUnicode` destination in bytes; the PDF specification allows no more.
+const MAX_CMAP_DST_BYTES: usize = 512;
+/// Estimated memory held by one `/ToUnicode` mapping, excluding its text.
+const CMAP_ENTRY_BYTES: u64 = 64;
+/// Maximum estimated memory held by all `/ToUnicode` mappings alive at once.
+const MAX_LIVE_CMAP_BYTES: u64 = 256 * 1024 * 1024;
+/// Maximum estimated `/ToUnicode` bytes built during one conversion, bounding CPU time.
+const MAX_TOTAL_CMAP_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Number of `/ToUnicode` mappings built between two timeout checks.
+const CMAP_TIMEOUT_INTERVAL: u32 = 1024;
 /// Maximum bytes scanned from an embedded Type1 `FontFile` stream for its `/Encoding` table.
 const MAX_TYPE1_HEADER_SCAN: usize = 16 * 1024;
 
@@ -134,7 +147,15 @@ impl PdfFont {
     }
 
     /// Parse a PDF `/Font` dictionary into a cached [`PdfFont`].
-    pub(crate) fn from_dict(doc: &Document, font_dict: &Dictionary) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the `/ToUnicode` map exceeds `budget` or the deadline passes.
+    pub(crate) fn from_dict(
+        doc: &Document,
+        font_dict: &Dictionary,
+        budget: &mut CMapBudget<'_>,
+    ) -> crate::Result<Self> {
         let subtype = font_dict
             .get(b"Subtype")
             .ok()
@@ -191,7 +212,8 @@ impl PdfFont {
             .ok()
             .and_then(|o| resolve_stream(doc, o))
             .and_then(|stream| decompress_font_stream(stream, MAX_FONT_STREAM_BYTES).ok())
-            .map(|bytes| ToUnicodeMap::parse(&bytes))
+            .map(|bytes| ToUnicodeMap::parse(&bytes, budget))
+            .transpose()?
             .filter(|cmap| !cmap.is_empty());
 
         let is_identity_cid = is_composite
@@ -300,7 +322,7 @@ impl PdfFont {
                 WidthFamily::Courier => 600.0,
             });
 
-        Self {
+        Ok(Self {
             is_bold,
             is_composite,
             is_identity_cid,
@@ -311,7 +333,7 @@ impl PdfFont {
             default_width,
             space_width_1000,
             fallback_family,
-        }
+        })
     }
 
     /// Stream decoded glyph runs from a PDF string byte slice directly to `f` without
@@ -494,6 +516,66 @@ struct CodeSpaceRange {
     hi: u32,
 }
 
+/// Document-wide budget for expanded `/ToUnicode` mappings.
+///
+/// A few bytes of `bfrange` can describe 65,536 mappings, so the expansion is
+/// limited across all fonts rather than per range.
+pub(crate) struct CMapBudget<'a> {
+    tracker: &'a ResourceTracker,
+    /// Bytes held by fonts cached for the whole document.
+    cached: u64,
+    /// Bytes held by inline fonts, which are dropped with their page.
+    page: u64,
+    total: u64,
+    until_timeout_check: u32,
+    inline_font: bool,
+}
+
+impl<'a> CMapBudget<'a> {
+    pub(crate) fn new(tracker: &'a ResourceTracker) -> Self {
+        Self {
+            tracker,
+            cached: 0,
+            page: 0,
+            total: 0,
+            until_timeout_check: 0,
+            inline_font: false,
+        }
+    }
+
+    /// Release the inline fonts of the previous page.
+    pub(crate) fn start_page(&mut self) {
+        self.page = 0;
+    }
+
+    /// Charge one mapping whose UTF-16BE destination is `dst_len` bytes long.
+    fn charge(&mut self, dst_len: usize) -> crate::Result<()> {
+        if self.until_timeout_check == 0 {
+            self.tracker.check_timeout()?;
+            self.until_timeout_check = CMAP_TIMEOUT_INTERVAL;
+        }
+        self.until_timeout_check -= 1;
+
+        let text = u64::try_from(dst_len).unwrap_or(u64::MAX).saturating_mul(2);
+        let cost = CMAP_ENTRY_BYTES.saturating_add(text);
+        let held = if self.inline_font {
+            &mut self.page
+        } else {
+            &mut self.cached
+        };
+        *held = held.saturating_add(cost);
+        self.total = self.total.saturating_add(cost);
+        if self.cached.saturating_add(self.page) > MAX_LIVE_CMAP_BYTES
+            || self.total > MAX_TOTAL_CMAP_BYTES
+        {
+            return Err(Error::PdfLimitExceeded(
+                "too many /ToUnicode font mappings".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Parsed `/ToUnicode` CMap supporting 1..=4-byte source codes and UTF-16BE targets.
 ///
 /// All stored strings have ligatures and control characters pre-expanded at parse time.
@@ -549,7 +631,14 @@ impl ToUnicodeMap {
     }
 
     /// Parse raw `/ToUnicode` CMap stream bytes.
-    pub(crate) fn parse(data: &[u8]) -> Self {
+    ///
+    /// Mappings with a destination longer than [`MAX_CMAP_DST_BYTES`] are ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::PdfLimitExceeded`] when the mappings exceed `budget`, or
+    /// [`Error::Timeout`] when the conversion deadline has passed.
+    pub(crate) fn parse(data: &[u8], budget: &mut CMapBudget<'_>) -> crate::Result<Self> {
         let mut cmap = Self::default();
         let tokens = tokenize_cmap(data);
         let mut idx = 0usize;
@@ -595,7 +684,7 @@ impl ToUnicodeMap {
                         if let (Some(CMapToken::Hex(src)), Some(CMapToken::Hex(dst))) =
                             (tokens.get(idx), tokens.get(idx + 1))
                         {
-                            cmap.insert_hex(src, dst);
+                            cmap.insert_hex(src, dst, budget)?;
                             idx += 2;
                         } else {
                             idx += 1;
@@ -624,9 +713,11 @@ impl ToUnicodeMap {
                                 if (1..=4).contains(&byte_len)
                                     && lo <= hi
                                     && hi.saturating_sub(lo) < MAX_BFRANGE_SPAN
+                                    && dst_start.len() <= MAX_CMAP_DST_BYTES
                                 {
                                     let mut cur_dst = dst_start.clone();
                                     for code in lo..=hi {
+                                        budget.charge(cur_dst.len())?;
                                         let decoded = decode_utf16be(&cur_dst);
                                         cmap.insert_decoded(byte_len, code, &decoded);
                                         increment_be_bytes(&mut cur_dst);
@@ -648,7 +739,9 @@ impl ToUnicodeMap {
                                                 && offset < MAX_BFRANGE_SPAN
                                                 && let Some(code) = lo.checked_add(offset)
                                                 && code <= hi
+                                                && dst.len() <= MAX_CMAP_DST_BYTES
                                             {
+                                                budget.charge(dst.len())?;
                                                 let decoded = decode_utf16be(dst);
                                                 cmap.insert_decoded(byte_len, code, &decoded);
                                             }
@@ -683,17 +776,24 @@ impl ToUnicodeMap {
                 cmap.active_lengths.push(len);
             }
         }
-        cmap
+        Ok(cmap)
     }
 
-    fn insert_hex(&mut self, src: &[u8], dst: &[u8]) {
+    fn insert_hex(
+        &mut self,
+        src: &[u8],
+        dst: &[u8],
+        budget: &mut CMapBudget<'_>,
+    ) -> crate::Result<()> {
         let byte_len = src.len();
-        if !(1..=4).contains(&byte_len) {
-            return;
+        if !(1..=4).contains(&byte_len) || dst.len() > MAX_CMAP_DST_BYTES {
+            return Ok(());
         }
+        budget.charge(dst.len())?;
         let code = bytes_to_u32(src);
         let decoded = decode_utf16be(dst);
         self.insert_decoded(byte_len, code, &decoded);
+        Ok(())
     }
 
     /// Match the next code at `bytes[pos..]` against codespace ranges and mappings.
@@ -1921,18 +2021,23 @@ pub(crate) fn obj_as_f64(obj: &Object) -> Option<f64> {
 
 /// Collect and cache fonts referenced by a PDF `/Resources` dictionary using `Arc`
 /// so multi-page documents never clone parsed CMaps or encoding tables.
+///
+/// # Errors
+///
+/// Returns an error when font maps exceed `budget` or the deadline passes.
 pub(crate) fn resolve_resources_fonts(
     doc: &Document,
     resources: &Dictionary,
     cache: &mut HashMap<ObjectId, Arc<PdfFont>>,
     scope: &mut HashMap<Vec<u8>, Arc<PdfFont>>,
-) {
+    budget: &mut CMapBudget<'_>,
+) -> crate::Result<()> {
     let Some(font_dict) = resources
         .get(b"Font")
         .ok()
         .and_then(|o| resolve_dict(doc, o))
     else {
-        return;
+        return Ok(());
     };
 
     for (name, val) in font_dict.iter() {
@@ -1944,17 +2049,21 @@ pub(crate) fn resolve_resources_fonts(
                 if let Some(cached) = cache.get(id) {
                     scope.insert(name.clone(), Arc::clone(cached));
                 } else if let Some(dict) = doc.objects.get(id).and_then(|o| o.as_dict().ok()) {
-                    let parsed = Arc::new(PdfFont::from_dict(doc, dict));
+                    budget.inline_font = false;
+                    let parsed = Arc::new(PdfFont::from_dict(doc, dict, budget)?);
                     cache.insert(*id, Arc::clone(&parsed));
                     scope.insert(name.clone(), parsed);
                 }
             }
             Object::Dictionary(dict) => {
-                scope.insert(name.clone(), Arc::new(PdfFont::from_dict(doc, dict)));
+                budget.inline_font = true;
+                let parsed = PdfFont::from_dict(doc, dict, budget)?;
+                scope.insert(name.clone(), Arc::new(parsed));
             }
             _ => {}
         }
     }
+    Ok(())
 }
 
 /// Bounded decompression helper for font/CMap streams (`FlateDecode` or raw).
@@ -2000,6 +2109,60 @@ fn decompress_font_stream(stream: &Stream, max_bytes: usize) -> Result<Vec<u8>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ConversionOptions;
+
+    fn parse_cmap(src: &[u8]) -> crate::Result<ToUnicodeMap> {
+        let tracker = ResourceTracker::from_options(&ConversionOptions::default());
+        ToUnicodeMap::parse(src, &mut CMapBudget::new(&tracker))
+    }
+
+    #[test]
+    fn overlong_cmap_destinations_are_ignored() {
+        let longest = "0041".repeat(MAX_CMAP_DST_BYTES / 2);
+        let src = format!(
+            "beginbfrange <01> <02> <{longest}> <0000> <FFFF> <{longest}0041> endbfrange \
+             beginbfchar <03> <{longest}0041> endbfchar"
+        );
+        let cmap = parse_cmap(src.as_bytes()).unwrap();
+        assert_eq!(
+            cmap.get_code(1, 1).map(str::len),
+            Some(MAX_CMAP_DST_BYTES / 2)
+        );
+        assert_eq!(cmap.get_code(1, 3), None);
+        assert_eq!(cmap.get_code(2, 0), None);
+    }
+
+    #[test]
+    fn cmap_budget_spans_ranges_and_fonts() {
+        let tracker = ResourceTracker::from_options(&ConversionOptions::default());
+        let mut budget = CMapBudget::new(&tracker);
+        let src = b"beginbfrange <0000> <FFFF> <0000> endbfrange";
+        // Typical full-range fonts fit; an unbounded number of them does not.
+        for _ in 0..40 {
+            ToUnicodeMap::parse(src, &mut budget).unwrap();
+        }
+        let result = (0..40).try_for_each(|_| ToUnicodeMap::parse(src, &mut budget).map(drop));
+        assert!(matches!(result, Err(Error::PdfLimitExceeded(_))));
+
+        // Inline fonts are dropped with their page, so each page starts afresh.
+        let mut budget = CMapBudget::new(&tracker);
+        budget.inline_font = true;
+        for _ in 0..80 {
+            budget.start_page();
+            ToUnicodeMap::parse(src, &mut budget).unwrap();
+        }
+    }
+
+    #[test]
+    fn cmap_expansion_honours_the_timeout() {
+        let options = ConversionOptions::default().with_timeout(std::time::Duration::ZERO);
+        let tracker = ResourceTracker::from_options(&options);
+        let result = ToUnicodeMap::parse(
+            b"beginbfrange <0000> <FFFF> <0041> endbfrange",
+            &mut CMapBudget::new(&tracker),
+        );
+        assert!(matches!(result, Err(Error::Timeout { .. })));
+    }
 
     #[test]
     fn tounicode_cmap_decodes_bfchar_bfrange_and_surrogates() {
@@ -2020,7 +2183,7 @@ endbfchar
 endbfrange
 endcmap
 "#;
-        let cmap = ToUnicodeMap::parse(cmap_src);
+        let cmap = parse_cmap(cmap_src).unwrap();
         assert_eq!(cmap.match_at(&[0x00, 0x01], 0, true), Some((1, 2, "fi")));
         assert_eq!(cmap.match_at(&[0x00, 0x02], 0, true), Some((2, 2, "𝑒")));
         assert_eq!(cmap.match_at(&[0x00, 0x10], 0, true), Some((0x10, 2, "A")));

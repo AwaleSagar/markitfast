@@ -32,7 +32,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 use self::content::{
     ExtractionBudget, PageGeometry, decompress_stream_bounded, extract_page_elements,
 };
-use self::fonts::{PdfFont, obj_as_f64, resolve_dict, resolve_obj};
+use self::fonts::{CMapBudget, PdfFont, obj_as_f64, resolve_dict, resolve_obj};
 use self::layout::{RenderOptions, merge_partial_numbering_lines, render_blocks};
 #[cfg(feature = "ocr")]
 pub use self::ocr::{
@@ -186,6 +186,7 @@ impl PdfConverter {
             max_xobject_depth: max_depth,
             unpacked_stream_bytes: 0,
             total_chars: 0,
+            cmaps: CMapBudget::new(ctx.tracker()),
             ctx,
         };
         let mut font_cache: HashMap<ObjectId, Arc<PdfFont>> = HashMap::new();
@@ -277,7 +278,11 @@ impl PdfConverter {
             }
 
             let blocks = build_page_blocks(&elements);
-            let rendered = render_blocks(&blocks, RenderOptions::default());
+            let rendered = render_blocks(
+                &blocks,
+                RenderOptions::default(),
+                ctx.tracker().table_budget(),
+            )?;
             let cleaned = merge_partial_numbering_lines(&rendered);
             let trimmed = cleaned.trim();
             if !trimmed.is_empty() {

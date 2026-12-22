@@ -27,6 +27,7 @@ use quick_xml::events::Event as XmlEvent;
 use scraper::{ElementRef, Html, Node, Selector};
 
 use super::decode_text;
+use crate::limits::TableBudget;
 use crate::markdown;
 use crate::{
     ConversionOptions, Converter, DocumentConverterResult, Error, PRIORITY_SPECIFIC_FILE_FORMAT,
@@ -116,16 +117,19 @@ impl Converter for BingSerpConverter {
             return Err(Error::Conversion("invalid internal css selector".into()));
         };
 
+        let table_budget = TableBudget::default();
         let mut results: Vec<String> = Vec::new();
         for elem in document.select(&algo_sel) {
             let mut rendered = String::new();
             let mut render_ctx = HtmlRenderCtx {
+                table_budget: &table_budget,
                 keep_data_uris: options.keep_data_uris,
                 decode_bing_redirects: true,
                 in_pre: false,
                 list_depth: 0,
             };
             render_element(elem, &mut rendered, &mut render_ctx, 0);
+            table_budget.check()?;
 
             let collapsed = rendered
                 .split('\n')
@@ -428,7 +432,7 @@ impl Converter for YouTubeConverter {
         }
 
         if webpage_text.is_empty() {
-            let fallback = render_html_document(&document, options);
+            let fallback = render_html_document(&document, options)?;
             return Ok(DocumentConverterResult::with_title(fallback, None));
         }
 
@@ -2685,16 +2689,19 @@ fn extract_html_title(document: &Html) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-struct HtmlRenderCtx {
+struct HtmlRenderCtx<'a> {
+    table_budget: &'a TableBudget,
     keep_data_uris: bool,
     decode_bing_redirects: bool,
     in_pre: bool,
     list_depth: usize,
 }
 
-fn render_html_document(document: &Html, options: &ConversionOptions) -> String {
+fn render_html_document(document: &Html, options: &ConversionOptions) -> Result<String> {
     let mut out = String::new();
+    let table_budget = TableBudget::default();
     let mut ctx = HtmlRenderCtx {
+        table_budget: &table_budget,
         keep_data_uris: options.keep_data_uris,
         decode_bing_redirects: false,
         in_pre: false,
@@ -2705,13 +2712,20 @@ fn render_html_document(document: &Html, options: &ConversionOptions) -> String 
         && let Some(body) = document.select(&body_sel).next()
     {
         render_children(body, &mut out, &mut ctx, 0);
-        return markdown::normalize_output(out.trim());
+        table_budget.check()?;
+        return Ok(markdown::normalize_output(out.trim()));
     }
     render_children(document.root_element(), &mut out, &mut ctx, 0);
-    markdown::normalize_output(out.trim())
+    table_budget.check()?;
+    Ok(markdown::normalize_output(out.trim()))
 }
 
-fn render_children(elem: ElementRef<'_>, out: &mut String, ctx: &mut HtmlRenderCtx, depth: usize) {
+fn render_children(
+    elem: ElementRef<'_>,
+    out: &mut String,
+    ctx: &mut HtmlRenderCtx<'_>,
+    depth: usize,
+) {
     if depth >= MAX_HTML_DEPTH {
         let plain: String = elem.text().collect();
         out.push_str(&collapse_whitespace(&plain));
@@ -2736,7 +2750,12 @@ fn render_children(elem: ElementRef<'_>, out: &mut String, ctx: &mut HtmlRenderC
     }
 }
 
-fn render_element(elem: ElementRef<'_>, out: &mut String, ctx: &mut HtmlRenderCtx, depth: usize) {
+fn render_element(
+    elem: ElementRef<'_>,
+    out: &mut String,
+    ctx: &mut HtmlRenderCtx<'_>,
+    depth: usize,
+) {
     if depth >= MAX_HTML_DEPTH {
         let plain: String = elem.text().collect();
         out.push_str(&collapse_whitespace(&plain));
@@ -2911,7 +2930,7 @@ fn render_element(elem: ElementRef<'_>, out: &mut String, ctx: &mut HtmlRenderCt
 fn render_inline_wrapper(
     elem: ElementRef<'_>,
     out: &mut String,
-    ctx: &mut HtmlRenderCtx,
+    ctx: &mut HtmlRenderCtx<'_>,
     depth: usize,
     open: &str,
     close: &str,
@@ -2937,7 +2956,7 @@ fn render_inline_wrapper(
 fn render_html_table(
     table: ElementRef<'_>,
     out: &mut String,
-    ctx: &mut HtmlRenderCtx,
+    ctx: &mut HtmlRenderCtx<'_>,
     depth: usize,
 ) {
     let Ok(tr_sel) = Selector::parse("tr") else {
@@ -2960,7 +2979,10 @@ fn render_html_table(
             rows.push(row);
         }
     }
-    let formatted = markdown::format_table_rows(&rows);
+    // The caller reports an exhausted budget once rendering returns.
+    let Ok(formatted) = markdown::format_table_rows_bounded(&rows, ctx.table_budget) else {
+        return;
+    };
     if !formatted.is_empty() {
         ensure_blank_line(out);
         out.push_str(&formatted);

@@ -20,7 +20,9 @@ use std::sync::Arc;
 use flate2::read::{DeflateDecoder, ZlibDecoder};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 
-use super::fonts::{PdfFont, obj_as_f64, resolve_dict, resolve_obj, resolve_resources_fonts};
+use super::fonts::{
+    CMapBudget, PdfFont, obj_as_f64, resolve_dict, resolve_obj, resolve_resources_fonts,
+};
 use crate::limits::{ConversionContext, PdfLimits};
 use crate::{Error, Result};
 
@@ -271,6 +273,7 @@ pub(crate) struct ExtractionBudget<'a> {
     pub(crate) max_xobject_depth: u32,
     pub(crate) unpacked_stream_bytes: usize,
     pub(crate) total_chars: usize,
+    pub(crate) cmaps: CMapBudget<'a>,
     pub(crate) ctx: &'a ConversionContext<'a>,
 }
 
@@ -302,8 +305,9 @@ pub(crate) fn extract_page_elements(
     budget: &mut ExtractionBudget<'_>,
 ) -> Result<PageElements> {
     let mut font_scope: HashMap<Vec<u8>, Arc<PdfFont>> = HashMap::new();
+    budget.cmaps.start_page();
     for res in resources_chain {
-        resolve_resources_fonts(doc, res, font_cache, &mut font_scope);
+        resolve_resources_fonts(doc, res, font_cache, &mut font_scope, &mut budget.cmaps)?;
     }
 
     let mut state = InterpreterState {
@@ -1053,7 +1057,13 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
             // `parent_fonts` when the Form declares no local `/Font` entries.
             if form_res.has(b"Font") {
                 let mut local_fonts = HashMap::new();
-                resolve_resources_fonts(self.doc, form_res, self.font_cache, &mut local_fonts);
+                resolve_resources_fonts(
+                    self.doc,
+                    form_res,
+                    self.font_cache,
+                    &mut local_fonts,
+                    &mut self.budget.cmaps,
+                )?;
                 if !local_fonts.is_empty() {
                     let mut merged = parent_fonts.clone();
                     merged.extend(local_fonts);

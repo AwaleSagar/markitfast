@@ -14,13 +14,14 @@ use scraper::{ElementRef, Html, Node, Selector};
 use url::Url;
 
 use super::decode_text;
+use crate::limits::TableBudget;
 use crate::markdown::{
-    blockquote, code_fence, format_image, format_table, inline_code, is_allowed_link_scheme,
-    normalize_output, truncate_data_uri,
+    blockquote, code_fence, format_image, format_table_bounded, inline_code,
+    is_allowed_link_scheme, normalize_output, truncate_data_uri,
 };
 use crate::{
-    ConversionOptions, Converter, DocumentConverterResult, Error, PRIORITY_GENERIC_FILE_FORMAT,
-    Result, StreamInfo,
+    ConversionContext, ConversionOptions, Converter, DocumentConverterResult, Error,
+    PRIORITY_GENERIC_FILE_FORMAT, Result, StreamInfo,
 };
 
 thread_local! {
@@ -75,12 +76,31 @@ impl Converter for HtmlConverter {
         info: &StreamInfo,
         options: &ConversionOptions,
     ) -> Result<DocumentConverterResult> {
-        if bytes.is_empty() {
-            return Ok(DocumentConverterResult::new(""));
-        }
-        let text = decode_text(bytes, info.charset.as_deref())?;
-        convert_html_str(&text, options)
+        convert_bounded(bytes, info, options, &TableBudget::default())
     }
+
+    fn convert_with_context(
+        &self,
+        bytes: &[u8],
+        info: &StreamInfo,
+        ctx: &ConversionContext<'_>,
+    ) -> Result<DocumentConverterResult> {
+        ctx.check_timeout()?;
+        convert_bounded(bytes, info, ctx.options(), ctx.tracker().table_budget())
+    }
+}
+
+fn convert_bounded(
+    bytes: &[u8],
+    info: &StreamInfo,
+    options: &ConversionOptions,
+    budget: &TableBudget,
+) -> Result<DocumentConverterResult> {
+    if bytes.is_empty() {
+        return Ok(DocumentConverterResult::new(""));
+    }
+    let text = decode_text(bytes, info.charset.as_deref())?;
+    convert_html_str_bounded(&text, options, budget)
 }
 
 fn body_selector() -> Option<&'static Selector> {
@@ -102,10 +122,20 @@ fn title_selector() -> Option<&'static Selector> {
 /// # Errors
 ///
 /// Returns [`Error::NestingDepthExceeded`] when HTML nesting exceeds the maximum depth
-/// and [`ConversionOptions::strict`] is `true`.
+/// and [`ConversionOptions::strict`] is `true`, or [`Error::TablePaddingLimitExceeded`]
+/// when padding ragged tables needs too many cells.
 pub fn convert_html_str(
     html: &str,
     options: &ConversionOptions,
+) -> Result<DocumentConverterResult> {
+    convert_html_str_bounded(html, options, &TableBudget::default())
+}
+
+/// [`convert_html_str`] charging table padding to a shared `budget`.
+pub(crate) fn convert_html_str_bounded(
+    html: &str,
+    options: &ConversionOptions,
+    budget: &TableBudget,
 ) -> Result<DocumentConverterResult> {
     if html.trim().is_empty() {
         return Ok(DocumentConverterResult::new(""));
@@ -118,7 +148,7 @@ pub fn convert_html_str(
         .and_then(|sel| doc.select(sel).next())
         .unwrap_or_else(|| doc.root_element());
 
-    let markdown = convert_element_ref_with_capacity(root, None, options, html.len() / 2)?;
+    let markdown = convert_element_ref_with_capacity(root, None, options, budget, html.len() / 2)?;
     Ok(DocumentConverterResult::with_title(markdown, title))
 }
 
@@ -128,9 +158,10 @@ pub fn convert_html_str(
 /// # Errors
 ///
 /// Returns [`Error::NestingDepthExceeded`] when HTML nesting exceeds the maximum depth
-/// and [`ConversionOptions::strict`] is `true`.
+/// and [`ConversionOptions::strict`] is `true`, or [`Error::TablePaddingLimitExceeded`]
+/// when padding ragged tables needs too many cells.
 pub fn convert_html_fragment(html: &str, options: &ConversionOptions) -> Result<String> {
-    convert_html_fragment_with_base(html, None, options)
+    convert_html_fragment_with_base(html, None, options, &TableBudget::default())
 }
 
 /// Convert an HTML fragment string to Markdown, resolving relative link/image URLs
@@ -139,12 +170,19 @@ pub(crate) fn convert_html_fragment_with_base(
     html: &str,
     base_url: Option<&str>,
     options: &ConversionOptions,
+    budget: &TableBudget,
 ) -> Result<String> {
     if html.trim().is_empty() {
         return Ok(String::new());
     }
     let fragment = Html::parse_fragment(html);
-    convert_element_ref_with_capacity(fragment.root_element(), base_url, options, html.len() / 2)
+    convert_element_ref_with_capacity(
+        fragment.root_element(),
+        base_url,
+        options,
+        budget,
+        html.len() / 2,
+    )
 }
 
 /// Convert a selected `scraper` element directly to normalized Markdown without re-parsing.
@@ -152,17 +190,19 @@ pub(crate) fn convert_element_ref(
     element: ElementRef<'_>,
     base_url: Option<&str>,
     options: &ConversionOptions,
+    budget: &TableBudget,
 ) -> Result<String> {
-    convert_element_ref_with_capacity(element, base_url, options, 0)
+    convert_element_ref_with_capacity(element, base_url, options, budget, 0)
 }
 
 fn convert_element_ref_with_capacity(
     element: ElementRef<'_>,
     base_url: Option<&str>,
     options: &ConversionOptions,
+    budget: &TableBudget,
     capacity_hint: usize,
 ) -> Result<String> {
-    let walker = HtmlWalker { options };
+    let walker = HtmlWalker { options, budget };
     let initial = WalkState {
         depth: 0,
         in_pre: false,
@@ -178,6 +218,10 @@ fn convert_element_ref_with_capacity(
     let mut raw = String::with_capacity(capacity_hint);
     match walker.render_children(element, parsed_base.as_ref(), initial, &mut raw) {
         Ok(()) => Ok(normalize_output(raw.trim())),
+        Err(WalkError::TableBudgetExceeded) => {
+            budget.check()?;
+            Ok(String::new())
+        }
         Err(WalkError::DepthExceeded) => {
             if options.strict {
                 Err(Error::NestingDepthExceeded {
@@ -204,6 +248,7 @@ pub(crate) fn extract_title(doc: &Html) -> Option<String> {
 #[derive(Debug, Clone, Copy)]
 enum WalkError {
     DepthExceeded,
+    TableBudgetExceeded,
 }
 
 /// Result of a walker step. Rendered Markdown is appended to the shared output buffer.
@@ -240,6 +285,7 @@ impl WalkState {
 /// element's standalone rendering, without copying child output at every level.
 struct HtmlWalker<'a> {
     options: &'a ConversionOptions,
+    budget: &'a TableBudget,
 }
 
 impl HtmlWalker<'_> {
@@ -761,14 +807,15 @@ impl HtmlWalker<'_> {
             let table_md = match rows.split_first() {
                 Some((first, rest)) if first.in_thead || first.all_th => {
                     let body: Vec<&[String]> = rest.iter().map(|r| r.cells.as_slice()).collect();
-                    format_table(&first.cells, &body)
+                    format_table_bounded(&first.cells, &body, self.budget)
                 }
                 _ => {
                     let empty_header = vec![String::new(); width];
                     let body: Vec<&[String]> = rows.iter().map(|r| r.cells.as_slice()).collect();
-                    format_table(&empty_header, &body)
+                    format_table_bounded(&empty_header, &body, self.budget)
                 }
-            };
+            }
+            .map_err(|_| WalkError::TableBudgetExceeded)?;
             let trimmed_table = table_md.trim_end_matches('\n');
             if !trimmed_table.is_empty() {
                 if out.len() > content_start {

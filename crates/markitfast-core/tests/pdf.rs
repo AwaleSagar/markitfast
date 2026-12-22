@@ -137,6 +137,154 @@ mod pdf_enabled {
         out
     }
 
+    /// A page whose only font is composite and uses `cmap` as its `/ToUnicode` map.
+    fn pdf_with_cmap(cmap: &str) -> Vec<u8> {
+        let content = "BT /F1 12 Tf 72 720 Td <00010002> Tj ET";
+        assemble_pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H /ToUnicode 6 0 R \
+              /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /X >>] >>"
+                .to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+              /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>"
+                .to_vec(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            )
+            .into_bytes(),
+            format!("<< /Length {} >>\nstream\n{cmap}\nendstream", cmap.len()).into_bytes(),
+        ])
+    }
+
+    #[test]
+    fn tounicode_ranges_cannot_amplify_memory() {
+        let pdf = StreamInfo::with_extension(".pdf");
+        // One range whose long destination would be copied for 65,536 codes.
+        let long = format!(
+            "beginbfrange <0000> <FFFF> <{}> endbfrange",
+            "0041".repeat(50_000)
+        );
+        assert!(
+            MarkItFast::new()
+                .convert_bytes(&pdf_with_cmap(&long), &pdf)
+                .is_ok()
+        );
+
+        // Many short ranges that together describe about 13 million mappings.
+        let many = format!(
+            "beginbfrange {} endbfrange",
+            "<0000> <FFFF> <0041> ".repeat(200)
+        );
+        let err = MarkItFast::new()
+            .convert_bytes(&pdf_with_cmap(&many), &pdf)
+            .unwrap_err();
+        assert!(matches!(err, Error::PdfLimitExceeded(_)), "{err:?}");
+        assert!(err.is_terminal());
+
+        let normal = "beginbfrange <0001> <0002> <0041> endbfrange";
+        let res = MarkItFast::new()
+            .convert_bytes(&pdf_with_cmap(normal), &pdf)
+            .unwrap();
+        assert_eq!(res.markdown, "AB");
+    }
+
+    /// Object 9 lives in an object stream. Page one names it as a font, and it is also
+    /// the `/Length` of page two's content, so it must still be readable afterwards.
+    #[test]
+    fn object_stream_member_used_twice_keeps_later_pages() {
+        let two = "BT /F 12 Tf 72 720 Td (page two text) Tj ET";
+        let one = "BT /F 12 Tf 72 720 Td (page one text) Tj ET";
+        let member = format!("9 0 {}", two.len());
+        let bodies = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+             /Resources << /Font << /F 5 0 R /Z 9 0 R >> >> >>"
+                .to_string(),
+            format!("<< /Length {} >>stream\n{one}\nendstream", one.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R \
+             /Resources << /Font << /F 5 0 R >> >> >>"
+                .to_string(),
+            format!("<< /Length 9 0 R >>stream\n{two}\nendstream"),
+            format!(
+                "<< /Type /ObjStm /N 1 /First 4 /Length {} >>stream\n{member}\nendstream",
+                member.len()
+            ),
+        ];
+        let mut out = b"%PDF-1.5\n".to_vec();
+        let mut rows = vec![[0u8; 6]];
+        for (idx, body) in bodies.iter().enumerate() {
+            let [a, b, c, d] = u32::try_from(out.len()).unwrap().to_be_bytes();
+            rows.push([1, a, b, c, d, 0]);
+            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", idx + 1).as_bytes());
+        }
+        rows.push([2, 0, 0, 0, 8, 0]); // object 9 is member 0 of object stream 8
+        let startxref = out.len();
+        let [a, b, c, d] = u32::try_from(startxref).unwrap().to_be_bytes();
+        rows.push([1, a, b, c, d, 0]);
+        let table = rows.concat();
+        out.extend_from_slice(
+            format!(
+                "10 0 obj\n<< /Type /XRef /Size 11 /W [1 4 1] /Root 1 0 R /Length {} >>stream\n",
+                table.len()
+            )
+            .as_bytes(),
+        );
+        out.extend_from_slice(&table);
+        out.extend_from_slice(
+            format!("\nendstream\nendobj\nstartxref\n{startxref}\n%%EOF").as_bytes(),
+        );
+
+        let res = MarkItFast::new()
+            .convert_bytes(&out, &StreamInfo::with_extension(".pdf"))
+            .unwrap();
+        assert_eq!(res.markdown, "page one text\n\npage two text");
+    }
+
+    /// The middle of the clear strip between these columns scores as a table, while other
+    /// positions in the same strip score as prose.
+    #[test]
+    fn uneven_prose_columns_are_not_turned_into_a_table() {
+        let lines = [
+            (50, 720, "lorem 42 amet, A 42 lorem A sit "),
+            (302, 720, "(n) Ipsum A dolor-42 Ipsum (n) (n) "),
+            (50, 707, "(n) (n) "),
+            (307, 707, "lorem Az"),
+            (50, 698, "lorem amet, Ipsum dolor-A sit Ipsum A dolor-"),
+            (301, 698, "sit sit amet, "),
+            (50, 684, "lorem sit (q) Ipsum amet, "),
+            (306, 684, "lorem 42 sit "),
+            (50, 672, "dolor-sit dolor-dolor-sit (q) A Ipsum "),
+            (304, 672, "(q) (q) 42 dolor-dolor-42 A amet, "),
+            (50, 660, "(n) "),
+            (303, 660, "sit Ipsum lorem "),
+        ];
+        let content: String = lines
+            .iter()
+            .map(|(x, y, text)| format!("BT /F1 10 Tf {x} {y} Td ({text}) Tj ET\n"))
+            .collect();
+        let pdf = assemble_pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] \
+              /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>"
+                .to_vec(),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            )
+            .into_bytes(),
+        ]);
+        let res = MarkItFast::new()
+            .convert_bytes(&pdf, &StreamInfo::with_extension(".pdf"))
+            .unwrap();
+        assert!(!res.markdown.contains("| --- |"), "{}", res.markdown);
+    }
+
     #[test]
     fn pdf_prose_fixture_converts_with_masterformat_merge() {
         let md = MarkItFast::new();

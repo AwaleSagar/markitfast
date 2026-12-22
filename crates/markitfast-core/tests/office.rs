@@ -861,3 +861,28 @@ fn docx_underlined_whitespace_embedded_style_map_omml_and_zip_casing() {
         .unwrap();
     assert_eq!(actual.markdown, expected.markdown);
 }
+
+#[test]
+fn ragged_office_tables_are_limited_before_allocation() {
+    // One wide row makes every one-cell row grow to the same width.
+    const N: usize = 4_000;
+    let docx = format!(
+        "<w:document><w:body><w:tbl><w:tr>{}</w:tr>{}</w:tbl></w:body></w:document>",
+        "<w:tc><w:p/></w:tc>".repeat(N),
+        "<w:tr><w:tc><w:p/></w:tc></w:tr>".repeat(N)
+    );
+    let bytes = build_zip(&[(
+        "word/document.xml",
+        docx.as_bytes(),
+        CompressionMethod::Stored,
+    )])
+    .unwrap();
+    let err = MarkItFast::new()
+        .convert_bytes(&bytes, &StreamInfo::with_extension(".docx"))
+        .unwrap_err();
+    assert!(
+        matches!(err, Error::TablePaddingLimitExceeded { .. }),
+        "{err:?}"
+    );
+    assert!(err.is_terminal());
+}

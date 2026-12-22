@@ -43,6 +43,13 @@ pub enum Error {
         limit: usize,
     },
 
+    /// Padding the short rows of tables needs more empty cells than allowed.
+    #[error("table padding exceeds the {limit}-cell limit")]
+    TablePaddingLimitExceeded {
+        /// Maximum number of padding cells in one conversion.
+        limit: usize,
+    },
+
     /// Cumulative unpacked bytes from archives exceed the configured limit.
     #[error("unpacked archive size exceeds the {limit}-byte limit")]
     UnpackedLimitExceeded {
@@ -145,6 +152,7 @@ impl Error {
                 self,
                 Self::InputTooLarge { .. }
                     | Self::TableCellLimitExceeded { .. }
+                    | Self::TablePaddingLimitExceeded { .. }
                     | Self::PdfLimitExceeded(_)
                     | Self::Timeout { .. }
             )
