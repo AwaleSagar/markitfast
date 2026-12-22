@@ -18,6 +18,21 @@ fn csv_becomes_markdown_table() {
 }
 
 #[test]
+fn csv_strips_all_leading_boms_but_preserves_cell_content() {
+    let md = MarkItFast::new();
+    for value in ["plain", "with,comma"] {
+        let csv = format!("\u{feff}\u{feff}\u{feff}name,notes\nAda,\"\u{feff}{value}\"");
+        let out = md
+            .convert_bytes(csv.as_bytes(), &StreamInfo::with_extension("csv"))
+            .unwrap();
+        assert_eq!(
+            out.markdown,
+            format!("| name | notes |\n| --- | --- |\n| Ada | \u{feff}{value} |")
+        );
+    }
+}
+
+#[test]
 fn csv_escapes_pipes() {
     let md = MarkItFast::new();
     let out = md

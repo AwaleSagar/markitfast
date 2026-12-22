@@ -52,7 +52,9 @@ impl Converter for DocxConverter {
             return true;
         }
         if let Some(mime) = info.mimetype_essence()
-            && mime.to_ascii_lowercase().starts_with(DOCX_MIME)
+            && mime
+                .get(..DOCX_MIME.len())
+                .is_some_and(|p| p.eq_ignore_ascii_case(DOCX_MIME))
         {
             return true;
         }
@@ -145,19 +147,24 @@ impl Converter for DocxConverter {
             "word/comments.xml",
         );
 
+        let resolved_styles = build_resolved_styles(&styles, &style_map);
+
         let mut state = RenderState {
             package: &package,
             doc_path: &doc_path,
             rels: &doc_rels,
             content_types: &content_types,
-            styles: &styles,
+            resolved_styles: &resolved_styles,
             numbering: &numbering,
             style_map: &style_map,
             ctx,
             list_tracker: ListTracker::default(),
             footnotes_cited: Vec::new(),
+            footnotes_index: HashMap::new(),
             endnotes_cited: Vec::new(),
+            endnotes_index: HashMap::new(),
             comments_cited: Vec::new(),
+            comments_index: HashMap::new(),
         };
 
         let mut out = String::with_capacity(doc_bytes.len() / 4);
@@ -184,7 +191,8 @@ impl Converter for DocxConverter {
             append_comments_section(&state.comments_cited, &cm_map, &mut out);
         }
 
-        Ok(DocumentConverterResult::new(out.trim()))
+        trim_string_in_place(&mut out);
+        Ok(DocumentConverterResult::new(out))
     }
 }
 
@@ -214,19 +222,17 @@ impl DocxPackage {
     }
 }
 
-/// Read and validate every archive entry once through [`open_zip_archive`], keeping
-/// only the XML/rels parts (plus media bytes when `keep_data_uris` is enabled).
+/// Read needed XML/rels parts (plus media when `keep_data_uris` is enabled) through
+/// [`open_zip_archive`], while validating archive safety limits on skipped entries
+/// without allocating entry buffers.
 fn load_docx_package(bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<DocxPackage> {
     let (mut archive, child_ctx) = open_zip_archive(bytes, ctx)?;
     let keep_media = child_ctx.options().keep_data_uris;
+    let entry_names = archive.entry_names();
     let mut parts = HashMap::new();
 
-    for idx in 0..archive.len() {
-        let entry = archive.read_entry_by_index(idx, &child_ctx)?;
-        if entry.is_dir {
-            continue;
-        }
-        let key = normalize_part_key(&entry.name);
+    for (idx, raw_name) in entry_names.iter().enumerate() {
+        let key = normalize_part_key(raw_name);
         let should_keep = key == "[content_types].xml"
             || key == "_rels/.rels"
             || key == "mammoth/style-map"
@@ -234,7 +240,12 @@ fn load_docx_package(bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<DocxPa
             || is_docx_xml_part(&key)
             || (keep_media && key.contains("/media/"));
         if should_keep {
-            parts.insert(key, entry.bytes);
+            let entry = archive.read_entry_by_index(idx, &child_ctx)?;
+            if !entry.is_dir {
+                parts.insert(key, entry.bytes);
+            }
+        } else {
+            archive.validate_entry_by_index(idx, &child_ctx)?;
         }
     }
 
@@ -520,16 +531,9 @@ impl ListTracker {
         defs: &NumberingDefs,
     ) -> (ListMarker, bool) {
         let info = defs.level_info(num_id, ilvl);
-        // Reset counters for deeper levels of the same list.
-        let deeper_keys: Vec<(String, usize)> = self
-            .counters
-            .keys()
-            .filter(|(nid, lvl)| nid == num_id && *lvl > ilvl)
-            .cloned()
-            .collect();
-        for key in deeper_keys {
-            self.counters.remove(&key);
-        }
+        // Reset counters for deeper levels of the same list in place.
+        self.counters
+            .retain(|(nid, lvl), _| !(nid == num_id && *lvl > ilvl));
 
         let marker = if info.is_ordered {
             let entry = self
@@ -557,33 +561,176 @@ impl ListTracker {
     }
 }
 
+/// Flattened, pre-resolved style metadata computed once from `styles.xml` and `StyleMap`.
+#[derive(Debug, Clone, Default)]
+struct ResolvedStyle {
+    paragraph_target: Option<ParagraphTarget>,
+    num_id: Option<String>,
+    ilvl: Option<usize>,
+    char_target: Option<RunStyleTarget>,
+    is_code: bool,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+}
+
+fn build_resolved_styles(
+    styles: &HashMap<String, StyleDef>,
+    style_map: &StyleMap,
+) -> HashMap<String, ResolvedStyle> {
+    let mut resolved = HashMap::with_capacity(styles.len());
+    let has_para_rules = !style_map.paragraph_rules.is_empty();
+    let has_run_rules = !style_map.run_rules.is_empty();
+
+    for (sid, def) in styles {
+        // 1. Style-map paragraph override along `basedOn` chain.
+        let mut mapped_target: Option<ParagraphTarget> = None;
+        if has_para_rules {
+            let mut cur = Some(sid.as_str());
+            for _ in 0..MAX_STYLE_INHERITANCE_DEPTH {
+                let Some(id) = cur else { break };
+                if let Some(t) = style_map.paragraph_rules.get(&id.to_ascii_lowercase()) {
+                    mapped_target = Some(*t);
+                    break;
+                }
+                let Some(d) = styles.get(id) else { break };
+                if !d.name.is_empty()
+                    && let Some(t) = style_map.paragraph_rules.get(&d.name.to_ascii_lowercase())
+                {
+                    mapped_target = Some(*t);
+                    break;
+                }
+                cur = d.based_on.as_deref();
+            }
+        }
+
+        // 2. Heading level along `basedOn` chain (if no style-map override).
+        let paragraph_target = if mapped_target.is_some() {
+            mapped_target
+        } else {
+            let mut heading_lvl: Option<u8> = None;
+            let mut cur = Some(sid.as_str());
+            for _ in 0..MAX_STYLE_INHERITANCE_DEPTH {
+                let Some(id) = cur else { break };
+                if let Some(lvl) = heading_level_from_name(id) {
+                    heading_lvl = Some(lvl);
+                    break;
+                }
+                if let Some(d) = styles.get(id) {
+                    if let Some(lvl) = heading_level_from_name(&d.name) {
+                        heading_lvl = Some(lvl);
+                        break;
+                    }
+                    if let Some(outline) = d.outline_lvl
+                        && outline < 6
+                    {
+                        heading_lvl = Some(outline + 1);
+                        break;
+                    }
+                    cur = d.based_on.as_deref();
+                } else {
+                    break;
+                }
+            }
+            heading_lvl.map(ParagraphTarget::Heading)
+        };
+
+        // 3. Numbering along `basedOn` chain.
+        let mut found_num: Option<String> = None;
+        let mut found_ilvl: Option<usize> = None;
+        {
+            let mut cur = Some(sid.as_str());
+            for _ in 0..MAX_STYLE_INHERITANCE_DEPTH {
+                let Some(id) = cur else { break };
+                let Some(d) = styles.get(id) else { break };
+                if found_num.is_none() {
+                    found_num = d.num_id.clone();
+                }
+                if found_ilvl.is_none() {
+                    found_ilvl = d.ilvl;
+                }
+                if found_num.is_some() && found_ilvl.is_some() {
+                    break;
+                }
+                cur = d.based_on.as_deref();
+            }
+        }
+
+        // 4. Character style rules.
+        let lower_id = sid.to_ascii_lowercase();
+        let lower_name = def.name.to_ascii_lowercase();
+        let char_target = if has_run_rules {
+            style_map
+                .run_rules
+                .get(&lower_name)
+                .or_else(|| style_map.run_rules.get(&lower_id))
+                .copied()
+        } else {
+            None
+        };
+        let is_code = is_code_style_name(&lower_id) || is_code_style_name(&lower_name);
+
+        resolved.insert(
+            sid.clone(),
+            ResolvedStyle {
+                paragraph_target,
+                num_id: found_num,
+                ilvl: found_ilvl,
+                char_target,
+                is_code,
+                bold: def.bold == Some(true),
+                italic: def.italic == Some(true),
+                underline: def.underline == Some(true),
+                strike: def.strike == Some(true),
+            },
+        );
+    }
+
+    resolved
+}
+
 struct RenderState<'a> {
     package: &'a DocxPackage,
     doc_path: &'a str,
     rels: &'a HashMap<String, Relationship>,
     content_types: &'a ContentTypes,
-    styles: &'a HashMap<String, StyleDef>,
+    resolved_styles: &'a HashMap<String, ResolvedStyle>,
     numbering: &'a NumberingDefs,
     style_map: &'a StyleMap,
     ctx: &'a ConversionContext<'a>,
     list_tracker: ListTracker,
     footnotes_cited: Vec<String>,
+    footnotes_index: HashMap<String, usize>,
     endnotes_cited: Vec<String>,
+    endnotes_index: HashMap<String, usize>,
     comments_cited: Vec<String>,
+    comments_index: HashMap<String, usize>,
 }
 
-impl RenderState<'_> {
+impl<'a> RenderState<'a> {
     fn resolve_paragraph_target(
         &self,
         style_id: Option<&str>,
         direct_outline: Option<u8>,
     ) -> ParagraphTarget {
         if let Some(sid) = style_id {
-            if let Some(target) = self.lookup_style_map_paragraph(sid) {
-                return target;
-            }
-            if let Some(lvl) = self.resolve_heading_level(sid) {
-                return ParagraphTarget::Heading(lvl);
+            if let Some(res) = self.resolved_styles.get(sid) {
+                if let Some(target) = res.paragraph_target {
+                    return target;
+                }
+            } else {
+                if !self.style_map.paragraph_rules.is_empty()
+                    && let Some(target) = self
+                        .style_map
+                        .paragraph_rules
+                        .get(&sid.to_ascii_lowercase())
+                {
+                    return *target;
+                }
+                if let Some(lvl) = heading_level_from_name(sid) {
+                    return ParagraphTarget::Heading(lvl);
+                }
             }
         }
         if let Some(outline) = direct_outline
@@ -594,155 +741,103 @@ impl RenderState<'_> {
         ParagraphTarget::Paragraph
     }
 
-    fn lookup_style_map_paragraph(&self, style_id: &str) -> Option<ParagraphTarget> {
-        let mut current = Some(style_id);
-        for _ in 0..MAX_STYLE_INHERITANCE_DEPTH {
-            let sid = current?;
-            if let Some(target) = self
-                .style_map
-                .paragraph_rules
-                .get(&sid.to_ascii_lowercase())
-            {
-                return Some(*target);
-            }
-            let def = self.styles.get(sid)?;
-            if !def.name.is_empty()
-                && let Some(target) = self
-                    .style_map
-                    .paragraph_rules
-                    .get(&def.name.to_ascii_lowercase())
-            {
-                return Some(*target);
-            }
-            current = def.based_on.as_deref();
+    fn resolve_style_numbering(&self, style_id: &str) -> (Option<&'a str>, Option<usize>) {
+        match self.resolved_styles.get(style_id) {
+            Some(res) => (res.num_id.as_deref(), res.ilvl),
+            None => (None, None),
         }
-        None
-    }
-
-    fn resolve_heading_level(&self, style_id: &str) -> Option<u8> {
-        let mut current = Some(style_id);
-        for _ in 0..MAX_STYLE_INHERITANCE_DEPTH {
-            let sid = current?;
-            if let Some(lvl) = heading_level_from_name(sid) {
-                return Some(lvl);
-            }
-            if let Some(def) = self.styles.get(sid) {
-                if let Some(lvl) = heading_level_from_name(&def.name) {
-                    return Some(lvl);
-                }
-                if let Some(outline) = def.outline_lvl
-                    && outline < 6
-                {
-                    return Some(outline + 1);
-                }
-                current = def.based_on.as_deref();
-            } else {
-                break;
-            }
-        }
-        None
-    }
-
-    fn resolve_style_numbering(&self, style_id: &str) -> (Option<String>, Option<usize>) {
-        let mut current = Some(style_id);
-        let mut found_num: Option<String> = None;
-        let mut found_ilvl: Option<usize> = None;
-        for _ in 0..MAX_STYLE_INHERITANCE_DEPTH {
-            let Some(sid) = current else { break };
-            let Some(def) = self.styles.get(sid) else {
-                break;
-            };
-            if found_num.is_none() {
-                found_num = def.num_id.clone();
-            }
-            if found_ilvl.is_none() {
-                found_ilvl = def.ilvl;
-            }
-            if found_num.is_some() && found_ilvl.is_some() {
-                break;
-            }
-            current = def.based_on.as_deref();
-        }
-        (found_num, found_ilvl)
     }
 
     fn resolve_char_style(&self, r_style: &str, style: &mut RunStyle) {
-        let lower_id = r_style.to_ascii_lowercase();
-        let style_name_lower = self
-            .styles
-            .get(r_style)
-            .map(|s| s.name.to_ascii_lowercase())
-            .unwrap_or_default();
-
-        if let Some(target) = self
-            .style_map
-            .run_rules
-            .get(&style_name_lower)
-            .or_else(|| self.style_map.run_rules.get(&lower_id))
-        {
-            match target {
-                RunStyleTarget::Code => style.code = true,
-                RunStyleTarget::Bold => style.bold = true,
-                RunStyleTarget::Italic => style.italic = true,
-                RunStyleTarget::Strike => style.strike = true,
-                RunStyleTarget::Underline => style.underline = true,
-                RunStyleTarget::Sup => style.vert_align = VertAlign::Sup,
-                RunStyleTarget::Sub => style.vert_align = VertAlign::Sub,
-                RunStyleTarget::Ignore => style.ignore = true,
+        if let Some(res) = self.resolved_styles.get(r_style) {
+            if let Some(target) = res.char_target {
+                apply_run_style_target(target, style);
+                return;
+            }
+            if res.is_code {
+                style.code = true;
+            }
+            if res.bold {
+                style.bold = true;
+            }
+            if res.italic {
+                style.italic = true;
+            }
+            if res.underline {
+                style.underline = true;
+            }
+            if res.strike {
+                style.strike = true;
             }
             return;
         }
 
-        if is_code_style_name(&lower_id) || is_code_style_name(&style_name_lower) {
-            style.code = true;
+        let lower_id = r_style.to_ascii_lowercase();
+        if let Some(target) = self.style_map.run_rules.get(&lower_id) {
+            apply_run_style_target(*target, style);
+            return;
         }
-        if let Some(def) = self.styles.get(r_style) {
-            if def.bold == Some(true) {
-                style.bold = true;
-            }
-            if def.italic == Some(true) {
-                style.italic = true;
-            }
-            if def.underline == Some(true) {
-                style.underline = true;
-            }
-            if def.strike == Some(true) {
-                style.strike = true;
-            }
+        if is_code_style_name(&lower_id) {
+            style.code = true;
         }
     }
 
     fn cite_footnote(&mut self, id: &str) -> usize {
-        if let Some(pos) = self.footnotes_cited.iter().position(|x| x == id) {
-            return pos + 1;
+        if let Some(&num) = self.footnotes_index.get(id) {
+            return num;
         }
-        self.footnotes_cited.push(id.to_string());
-        self.footnotes_cited.len()
+        let owned = id.to_string();
+        self.footnotes_cited.push(owned.clone());
+        let num = self.footnotes_cited.len();
+        self.footnotes_index.insert(owned, num);
+        num
     }
 
     fn cite_endnote(&mut self, id: &str) -> usize {
-        if let Some(pos) = self.endnotes_cited.iter().position(|x| x == id) {
-            return pos + 1;
+        if let Some(&num) = self.endnotes_index.get(id) {
+            return num;
         }
-        self.endnotes_cited.push(id.to_string());
-        self.endnotes_cited.len()
+        let owned = id.to_string();
+        self.endnotes_cited.push(owned.clone());
+        let num = self.endnotes_cited.len();
+        self.endnotes_index.insert(owned, num);
+        num
     }
 
     fn cite_comment(&mut self, id: &str) -> usize {
-        if let Some(pos) = self.comments_cited.iter().position(|x| x == id) {
-            return pos + 1;
+        if let Some(&num) = self.comments_index.get(id) {
+            return num;
         }
-        self.comments_cited.push(id.to_string());
-        self.comments_cited.len()
+        let owned = id.to_string();
+        self.comments_cited.push(owned.clone());
+        let num = self.comments_cited.len();
+        self.comments_index.insert(owned, num);
+        num
+    }
+}
+
+fn apply_run_style_target(target: RunStyleTarget, style: &mut RunStyle) {
+    match target {
+        RunStyleTarget::Code => style.code = true,
+        RunStyleTarget::Bold => style.bold = true,
+        RunStyleTarget::Italic => style.italic = true,
+        RunStyleTarget::Strike => style.strike = true,
+        RunStyleTarget::Underline => style.underline = true,
+        RunStyleTarget::Sup => style.vert_align = VertAlign::Sup,
+        RunStyleTarget::Sub => style.vert_align = VertAlign::Sub,
+        RunStyleTarget::Ignore => style.ignore = true,
     }
 }
 
 fn heading_level_from_name(name: &str) -> Option<u8> {
     let trimmed = name.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    let rest = lower
-        .strip_prefix("heading ")
-        .or_else(|| lower.strip_prefix("heading"))?;
+    if !trimmed
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("heading"))
+    {
+        return None;
+    }
+    let rest = trimmed.get(7..)?;
     let level = rest.trim().parse::<u8>().ok()?;
     if (1..=6).contains(&level) {
         Some(level)
@@ -803,25 +898,32 @@ fn push_inline_text(pieces: &mut Vec<InlinePiece>, style: RunStyle, text: &str) 
 }
 
 fn render_inline_pieces(pieces: &[InlinePiece], underline_mode: UnderlineMode) -> String {
-    let mut out = String::new();
+    let est_len: usize = pieces
+        .iter()
+        .map(|p| match p {
+            InlinePiece::Raw(s) | InlinePiece::StyledText { text: s, .. } => s.len(),
+        })
+        .sum();
+    let mut out = String::with_capacity(est_len);
     for piece in pieces {
         match piece {
             InlinePiece::Raw(raw) => out.push_str(raw),
             InlinePiece::StyledText { style, text } => {
-                out.push_str(&format_styled_span(text, *style, underline_mode));
+                write_styled_span(text, *style, underline_mode, &mut out);
             }
         }
     }
     out
 }
 
-fn format_styled_span(text: &str, style: RunStyle, underline_mode: UnderlineMode) -> String {
+fn write_styled_span(text: &str, style: RunStyle, underline_mode: UnderlineMode, out: &mut String) {
     if text.is_empty() || style.ignore {
-        return String::new();
+        return;
     }
 
     if style.code {
-        return markdown::inline_code(text);
+        out.push_str(&markdown::inline_code(text));
+        return;
     }
 
     let mut eff_bold = style.bold;
@@ -847,33 +949,49 @@ fn format_styled_span(text: &str, style: RunStyle, underline_mode: UnderlineMode
     };
 
     if core.is_empty() {
-        return text.to_string();
+        out.push_str(text);
+        return;
     }
 
-    let mut inner = core.to_string();
-    if style.strike {
-        inner = format!("~~{inner}~~");
-    }
-    if use_html_u {
-        inner = format!("<u>{inner}</u>");
+    out.push_str(lead);
+    match style.vert_align {
+        VertAlign::Sup => out.push_str("<sup>"),
+        VertAlign::Sub => out.push_str("<sub>"),
+        VertAlign::Baseline => {}
     }
     match (eff_bold, eff_italic) {
-        (true, true) => inner = format!("***{inner}***"),
-        (true, false) => inner = format!("**{inner}**"),
-        (false, true) => inner = format!("*{inner}*"),
+        (true, true) => out.push_str("***"),
+        (true, false) => out.push_str("**"),
+        (false, true) => out.push('*'),
+        (false, false) => {}
+    }
+    if use_html_u {
+        out.push_str("<u>");
+    }
+    if style.strike {
+        out.push_str("~~");
+    }
+
+    out.push_str(core);
+
+    if style.strike {
+        out.push_str("~~");
+    }
+    if use_html_u {
+        out.push_str("</u>");
+    }
+    match (eff_bold, eff_italic) {
+        (true, true) => out.push_str("***"),
+        (true, false) => out.push_str("**"),
+        (false, true) => out.push('*'),
         (false, false) => {}
     }
     match style.vert_align {
-        VertAlign::Sup => inner = format!("<sup>{inner}</sup>"),
-        VertAlign::Sub => inner = format!("<sub>{inner}</sub>"),
+        VertAlign::Sup => out.push_str("</sup>"),
+        VertAlign::Sub => out.push_str("</sub>"),
         VertAlign::Baseline => {}
     }
-
-    if lead.is_empty() && trail.is_empty() {
-        inner
-    } else {
-        format!("{lead}{inner}{trail}")
-    }
+    out.push_str(trail);
 }
 
 fn split_outer_whitespace(s: &str) -> (&str, &str, &str) {
@@ -888,11 +1006,9 @@ fn split_outer_whitespace(s: &str) -> (&str, &str, &str) {
 
 fn render_document_xml(bytes: &[u8], state: &mut RenderState<'_>, out: &mut String) -> Result<()> {
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"body" {
                     render_block_container(&mut reader, b"body", state, out, 0)?;
@@ -918,13 +1034,11 @@ fn render_block_container(
     out: &mut String,
     table_depth: u32,
 ) -> Result<()> {
-    let mut buf = Vec::new();
     let mut skip_fallback = false;
 
     loop {
         state.ctx.check_timeout()?;
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1016,12 +1130,10 @@ fn read_paragraph(
     let mut num_id: Option<String> = None;
     let mut ilvl: Option<usize> = None;
     let mut pieces: Vec<InlinePiece> = Vec::new();
-    let mut buf = Vec::new();
     let mut skip_fallback = false;
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1107,12 +1219,10 @@ fn read_inline_wrapper(
     pieces: &mut Vec<InlinePiece>,
     depth: u32,
 ) -> Result<()> {
-    let mut buf = Vec::new();
     let mut skip_fallback = false;
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1180,11 +1290,9 @@ fn read_paragraph_props(
     ilvl: &mut Option<usize>,
 ) -> Result<()> {
     let mut in_num_pr = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1238,11 +1346,9 @@ fn read_run(
 ) -> Result<()> {
     let mut style = RunStyle::default();
     let mut in_t = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1358,11 +1464,8 @@ fn read_run_props(
     state: &RenderState<'_>,
     style: &mut RunStyle,
 ) -> Result<()> {
-    let mut buf = Vec::new();
-
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 apply_run_prop_tag(e, state, style);
             }
@@ -1476,11 +1579,9 @@ fn read_drawing_image(
     let mut descr = String::new();
     let mut title = String::new();
     let mut embed_rid: Option<String> = None;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1569,7 +1670,7 @@ fn emit_paragraph(para: &ParsedParagraph, state: &mut RenderState<'_>, out: &mut
 
     // Check explicit list numbering (direct `<w:numPr>` or inherited from style).
     let (resolved_num_id, resolved_ilvl) = if para.num_id.is_some() {
-        (para.num_id.clone(), para.ilvl)
+        (para.num_id.as_deref(), para.ilvl)
     } else if let Some(sid) = para.style_id.as_deref() {
         state.resolve_style_numbering(sid)
     } else {
@@ -1577,11 +1678,9 @@ fn emit_paragraph(para: &ParsedParagraph, state: &mut RenderState<'_>, out: &mut
     };
 
     let is_list_item = matches!(target, ParagraphTarget::Paragraph)
-        && resolved_num_id
-            .as_deref()
-            .is_some_and(|id| !id.is_empty() && id != "0");
+        && resolved_num_id.is_some_and(|id| !id.is_empty() && id != "0");
 
-    if is_list_item && let Some(num_id) = resolved_num_id.as_deref() {
+    if is_list_item && let Some(num_id) = resolved_num_id {
         let depth = resolved_ilvl.unwrap_or(0).min(16);
         let (marker, switched) = state
             .list_tracker
@@ -1632,12 +1731,10 @@ fn read_table(
     table_depth: u32,
 ) -> Result<String> {
     let mut rows: Vec<(bool, Vec<String>)> = Vec::new();
-    let mut buf = Vec::new();
 
     loop {
         state.ctx.check_timeout()?;
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"tr" {
                     let row = read_table_row(reader, state, table_depth)?;
@@ -1690,11 +1787,9 @@ fn read_table_row(
     let mut is_header = false;
     let mut cells: Vec<String> = Vec::new();
     let mut in_tr_pr = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1745,11 +1840,9 @@ fn read_table_cell(
     let mut is_vmerge_continue = false;
     let mut parts: Vec<String> = Vec::new();
     let mut in_tc_pr = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1826,13 +1919,11 @@ fn read_table_cell(
 // ---------------------------------------------------------------------------
 
 fn read_omml_para(reader: &mut XmlReader<&[u8]>, pieces: &mut Vec<InlinePiece>) -> Result<()> {
-    let mut buf = Vec::new();
     let mut emitted_any = false;
     let mut fallback = String::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"oMath" => {
                     let latex = read_omml_element(reader, b"oMath", 0)?;
@@ -1872,11 +1963,9 @@ fn read_omml_element(reader: &mut XmlReader<&[u8]>, end_tag: &[u8], depth: u32) 
     }
 
     let mut out = String::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1940,11 +2029,9 @@ fn read_omml_element(reader: &mut XmlReader<&[u8]>, end_tag: &[u8], depth: u32) 
 fn read_omml_run(reader: &mut XmlReader<&[u8]>) -> Result<String> {
     let mut out = String::new();
     let mut in_t = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"t" {
                     in_t = true;
@@ -1986,11 +2073,9 @@ fn read_omml_fraction(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<Strin
     let mut num = String::new();
     let mut den = String::new();
     let mut is_linear = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"type" => {
                     is_linear = attr_by_local(e, b"val").as_deref() == Some("lin");
@@ -2032,11 +2117,9 @@ fn read_omml_script(
     let mut base = String::new();
     let mut sub = String::new();
     let mut sup = String::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"e" => base = read_omml_element(reader, b"e", depth + 1)?,
                 b"sub" => sub = read_omml_element(reader, b"sub", depth + 1)?,
@@ -2071,11 +2154,9 @@ fn read_omml_pre_script(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<Str
     let mut base = String::new();
     let mut sub = String::new();
     let mut sup = String::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"e" => base = read_omml_element(reader, b"e", depth + 1)?,
                 b"sub" => sub = read_omml_element(reader, b"sub", depth + 1)?,
@@ -2107,11 +2188,9 @@ fn read_omml_pre_script(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<Str
 fn read_omml_radical(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut deg = String::new();
     let mut body = String::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"deg" => deg = read_omml_element(reader, b"deg", depth + 1)?,
                 b"e" => body = read_omml_element(reader, b"e", depth + 1)?,
@@ -2141,11 +2220,9 @@ fn read_omml_delimiter(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<Stri
     let mut sep = "|".to_string();
     let mut items: Vec<String> = Vec::new();
     let mut in_d_pr = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"dPr" => in_d_pr = true,
                 b"begChr" if in_d_pr => {
@@ -2200,11 +2277,9 @@ fn read_omml_nary(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut sup = String::new();
     let mut body = String::new();
     let mut in_pr = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"naryPr" => in_pr = true,
                 b"chr" if in_pr => {
@@ -2266,11 +2341,9 @@ fn read_omml_nary(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
 fn read_omml_func(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut fname = String::new();
     let mut arg = String::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"fName" => fname = read_omml_element(reader, b"fName", depth + 1)?,
                 b"e" => arg = read_omml_element(reader, b"e", depth + 1)?,
@@ -2305,11 +2378,9 @@ fn read_omml_accent(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String>
     let mut chr = "\u{0302}".to_string();
     let mut body = String::new();
     let mut in_pr = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"accPr" => in_pr = true,
                 b"chr" if in_pr => {
@@ -2363,11 +2434,9 @@ fn read_omml_bar(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut is_bottom = false;
     let mut body = String::new();
     let mut in_pr = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"barPr" => in_pr = true,
                 b"pos" if in_pr => {
@@ -2409,11 +2478,9 @@ fn read_omml_limit(
 ) -> Result<String> {
     let mut base = String::new();
     let mut lim = String::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"e" => base = read_omml_element(reader, b"e", depth + 1)?,
                 b"lim" => lim = read_omml_element(reader, b"lim", depth + 1)?,
@@ -2442,18 +2509,14 @@ fn read_omml_limit(
 
 fn read_omml_matrix(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut rows: Vec<String> = Vec::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"mr" => {
                     let mut cells: Vec<String> = Vec::new();
-                    let mut rbuf = Vec::new();
                     loop {
-                        rbuf.clear();
-                        match reader.read_event_into(&mut rbuf) {
+                        match reader.read_event() {
                             Ok(Event::Start(ref re)) if re.local_name().as_ref() == b"e" => {
                                 cells.push(read_omml_element(reader, b"e", depth + 1)?);
                             }
@@ -2485,11 +2548,9 @@ fn read_omml_matrix(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String>
 
 fn read_omml_eq_arr(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut lines: Vec<String> = Vec::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"e" => lines.push(read_omml_element(reader, b"e", depth + 1)?),
                 b"eqArrPr" => skip_element(reader, b"eqArrPr")?,
@@ -2522,12 +2583,10 @@ fn parse_notes_map(
 ) -> Result<HashMap<String, String>> {
     let mut map = HashMap::new();
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
 
     loop {
         state.ctx.check_timeout()?;
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == item_tag {
                     let id = attr_by_local(e, b"id");
@@ -2598,11 +2657,9 @@ fn append_comments_section(
 fn parse_styles(bytes: &[u8]) -> HashMap<String, StyleDef> {
     let mut map = HashMap::new();
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"style" {
                     let style_id = attr_by_local(e, b"styleId");
@@ -2624,11 +2681,9 @@ fn read_style_def(reader: &mut XmlReader<&[u8]>) -> Result<StyleDef> {
     let mut def = StyleDef::default();
     let mut in_num_pr = false;
     let mut in_r_pr = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"name" => {
                     if let Some(v) = attr_by_local(e, b"val") {
@@ -2699,7 +2754,6 @@ fn read_style_def(reader: &mut XmlReader<&[u8]>) -> Result<StyleDef> {
 fn parse_numbering(bytes: &[u8]) -> NumberingDefs {
     let mut defs = NumberingDefs::default();
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
 
     let mut cur_abstract_id: Option<String> = None;
     let mut cur_ilvl: Option<usize> = None;
@@ -2714,8 +2768,7 @@ fn parse_numbering(bytes: &[u8]) -> NumberingDefs {
     let mut cur_overrides: HashMap<usize, usize> = HashMap::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
                 b"abstractNum" => {
                     cur_abstract_id = attr_by_local(e, b"abstractNumId");
@@ -2824,11 +2877,9 @@ fn is_ordered_num_fmt(fmt: &str) -> bool {
 fn parse_content_types(bytes: &[u8]) -> ContentTypes {
     let mut ct = ContentTypes::default();
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 if local.as_ref() == b"Default" {
@@ -2854,11 +2905,9 @@ fn parse_content_types(bytes: &[u8]) -> ContentTypes {
 fn parse_relationships(bytes: &[u8]) -> HashMap<String, Relationship> {
     let mut map = HashMap::new();
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 if e.local_name().as_ref() == b"Relationship" {
                     let id = attr_str(e, b"Id");
@@ -2923,6 +2972,15 @@ fn resolve_ooxml_target(base_part: &str, target: &str) -> Option<String> {
     sanitize_archive_path(&joined)
 }
 
+fn trim_string_in_place(s: &mut String) {
+    let trimmed_end_len = s.trim_end().len();
+    s.truncate(trimmed_end_len);
+    let leading = s.len().saturating_sub(s.trim_start().len());
+    if leading > 0 {
+        s.drain(..leading);
+    }
+}
+
 fn ensure_blank_line(out: &mut String) {
     if out.is_empty() || out.ends_with("\n\n") {
         return;
@@ -2936,10 +2994,8 @@ fn ensure_blank_line(out: &mut String) {
 
 fn skip_element(reader: &mut XmlReader<&[u8]>, target_local: &[u8]) -> Result<()> {
     let mut depth: usize = 1;
-    let mut buf = Vec::new();
     while depth > 0 {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == target_local {
                     depth += 1;

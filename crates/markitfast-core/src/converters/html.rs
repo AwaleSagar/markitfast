@@ -7,9 +7,11 @@
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::fmt::Write as _;
+use std::sync::OnceLock;
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use scraper::{ElementRef, Html, Node, Selector};
+use url::Url;
 
 use super::decode_text;
 use crate::markdown::{
@@ -81,6 +83,16 @@ impl Converter for HtmlConverter {
     }
 }
 
+fn body_selector() -> Option<&'static Selector> {
+    static SEL: OnceLock<Option<Selector>> = OnceLock::new();
+    SEL.get_or_init(|| Selector::parse("body").ok()).as_ref()
+}
+
+fn title_selector() -> Option<&'static Selector> {
+    static SEL: OnceLock<Option<Selector>> = OnceLock::new();
+    SEL.get_or_init(|| Selector::parse("title").ok()).as_ref()
+}
+
 /// Convert a full HTML document string to Markdown, extracting `<title>` if present.
 ///
 /// Strips `<script>`, `<style>`, and `<noscript>` elements, enforces a recursion depth
@@ -102,13 +114,11 @@ pub fn convert_html_str(
     let doc = Html::parse_document(html);
     let title = extract_title(&doc);
 
-    let body_selector = Selector::parse("body").ok();
-    let root = body_selector
-        .as_ref()
+    let root = body_selector()
         .and_then(|sel| doc.select(sel).next())
         .unwrap_or_else(|| doc.root_element());
 
-    let markdown = convert_element_ref(root, None, options)?;
+    let markdown = convert_element_ref_with_capacity(root, None, options, html.len() / 2)?;
     Ok(DocumentConverterResult::with_title(markdown, title))
 }
 
@@ -134,7 +144,7 @@ pub(crate) fn convert_html_fragment_with_base(
         return Ok(String::new());
     }
     let fragment = Html::parse_fragment(html);
-    convert_element_ref(fragment.root_element(), base_url, options)
+    convert_element_ref_with_capacity(fragment.root_element(), base_url, options, html.len() / 2)
 }
 
 /// Convert a selected `scraper` element directly to normalized Markdown without re-parsing.
@@ -142,6 +152,15 @@ pub(crate) fn convert_element_ref(
     element: ElementRef<'_>,
     base_url: Option<&str>,
     options: &ConversionOptions,
+) -> Result<String> {
+    convert_element_ref_with_capacity(element, base_url, options, 0)
+}
+
+fn convert_element_ref_with_capacity(
+    element: ElementRef<'_>,
+    base_url: Option<&str>,
+    options: &ConversionOptions,
+    capacity_hint: usize,
 ) -> Result<String> {
     let walker = HtmlWalker { options };
     let initial = WalkState {
@@ -151,9 +170,13 @@ pub(crate) fn convert_element_ref(
         in_table_cell: false,
         list_depth: 0,
     };
+    let parsed_base = base_url
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+        .and_then(|b| Url::parse(b).ok());
 
-    let mut raw = String::new();
-    match walker.render_children(element, base_url, initial, &mut raw) {
+    let mut raw = String::with_capacity(capacity_hint);
+    match walker.render_children(element, parsed_base.as_ref(), initial, &mut raw) {
         Ok(()) => Ok(normalize_output(raw.trim())),
         Err(WalkError::DepthExceeded) => {
             if options.strict {
@@ -171,8 +194,8 @@ pub(crate) fn convert_element_ref(
 
 /// Extract trimmed `<title>` text from a parsed HTML document, if non-empty.
 pub(crate) fn extract_title(doc: &Html) -> Option<String> {
-    let sel = Selector::parse("title").ok()?;
-    let title_el = doc.select(&sel).next()?;
+    let sel = title_selector()?;
+    let title_el = doc.select(sel).next()?;
     let raw: String = title_el.text().collect();
     let trimmed = raw.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
@@ -223,7 +246,7 @@ impl HtmlWalker<'_> {
     fn render_children(
         &self,
         parent: ElementRef<'_>,
-        base_url: Option<&str>,
+        base_url: Option<&Url>,
         state: WalkState,
         out: &mut String,
     ) -> WalkResult {
@@ -274,7 +297,7 @@ impl HtmlWalker<'_> {
         &self,
         el: ElementRef<'_>,
         tag: &str,
-        base_url: Option<&str>,
+        base_url: Option<&Url>,
         state: WalkState,
         out: &mut String,
     ) -> WalkResult {
@@ -283,12 +306,8 @@ impl HtmlWalker<'_> {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.render_children(el, base_url, state, out)?;
                 collapse_newlines_in_region(out, start);
-                let hashes = "#".repeat(heading_level(tag));
-                if state.in_table_cell {
-                    wrap_trimmed_region(out, start, &format!("{hashes} "), "");
-                } else {
-                    wrap_trimmed_region(out, start, &format!("\n\n{hashes} "), "\n\n");
-                }
+                let (prefix, suffix) = heading_wrapper(tag, state.in_table_cell);
+                wrap_trimmed_region(out, start, prefix, suffix);
             }
             "p" | "div" | "section" | "article" | "main" | "header" | "footer" | "aside"
             | "nav" | "figure" | "figcaption" | "form" | "fieldset" | "address" | "details"
@@ -395,7 +414,7 @@ impl HtmlWalker<'_> {
     fn render_pre(
         &self,
         el: ElementRef<'_>,
-        base_url: Option<&str>,
+        base_url: Option<&Url>,
         state: WalkState,
         out: &mut String,
     ) -> WalkResult {
@@ -430,7 +449,7 @@ impl HtmlWalker<'_> {
     fn render_link(
         &self,
         el: ElementRef<'_>,
-        base_url: Option<&str>,
+        base_url: Option<&Url>,
         state: WalkState,
         out: &mut String,
     ) -> WalkResult {
@@ -497,7 +516,7 @@ impl HtmlWalker<'_> {
         Ok(())
     }
 
-    fn render_image(&self, el: ElementRef<'_>, base_url: Option<&str>) -> String {
+    fn render_image(&self, el: ElementRef<'_>, base_url: Option<&Url>) -> String {
         let raw_src = el.attr("src").map(str::trim).unwrap_or("");
         let data_src = el.attr("data-src").map(str::trim).unwrap_or("");
         let chosen = if !data_src.is_empty()
@@ -527,7 +546,7 @@ impl HtmlWalker<'_> {
         &self,
         el: ElementRef<'_>,
         ordered: bool,
-        base_url: Option<&str>,
+        base_url: Option<&Url>,
         state: WalkState,
         out: &mut String,
     ) -> WalkResult {
@@ -614,16 +633,26 @@ impl HtmlWalker<'_> {
         &self,
         el: ElementRef<'_>,
         marker: &str,
-        base_url: Option<&str>,
+        base_url: Option<&Url>,
         state: WalkState,
         out: &mut String,
     ) -> WalkResult {
         let next_state = state.descend()?;
-        let indent = "  ".repeat(state.list_depth);
+        let (indent_cow, cont_cow): (Cow<'static, str>, Cow<'static, str>) = match state.list_depth
+        {
+            0 => (Cow::Borrowed(""), Cow::Borrowed("  ")),
+            1 => (Cow::Borrowed("  "), Cow::Borrowed("    ")),
+            2 => (Cow::Borrowed("    "), Cow::Borrowed("      ")),
+            d => {
+                let ind = "  ".repeat(d);
+                let cont = format!("{ind}  ");
+                (Cow::Owned(ind), Cow::Owned(cont))
+            }
+        };
         let item = ListItemFormat {
             marker,
-            continuation_indent: &format!("{indent}  "),
-            indent: &indent,
+            continuation_indent: &cont_cow,
+            indent: &indent_cow,
         };
         let mut wrote_marker = false;
         // Start of the inline text collected since the last nested list.
@@ -693,7 +722,7 @@ impl HtmlWalker<'_> {
     fn render_table(
         &self,
         el: ElementRef<'_>,
-        base_url: Option<&str>,
+        base_url: Option<&Url>,
         state: WalkState,
         out: &mut String,
     ) -> WalkResult {
@@ -761,7 +790,7 @@ impl HtmlWalker<'_> {
         &self,
         parent: ElementRef<'_>,
         in_thead: bool,
-        base_url: Option<&str>,
+        base_url: Option<&Url>,
         state: WalkState,
         parts: &mut TableParts<'_>,
     ) -> WalkResult {
@@ -827,7 +856,7 @@ impl HtmlWalker<'_> {
         &self,
         tr: ElementRef<'_>,
         in_thead: bool,
-        base_url: Option<&str>,
+        base_url: Option<&Url>,
         state: WalkState,
         scratch: &mut String,
     ) -> std::result::Result<Option<TableRow>, WalkError> {
@@ -884,11 +913,18 @@ impl HtmlWalker<'_> {
 
 /// Resolve an element's `xml:base` against the inherited base URL, borrowing the
 /// inherited value when the element does not override it.
-fn effective_base<'b>(el: ElementRef<'_>, inherited: Option<&'b str>) -> Option<Cow<'b, str>> {
+fn effective_base<'b>(el: ElementRef<'_>, inherited: Option<&'b Url>) -> Option<Cow<'b, Url>> {
     if let Some(override_base) = el.attr("xml:base") {
         let trimmed = override_base.trim();
         if !trimmed.is_empty() {
-            return Some(Cow::Owned(resolve_url(trimmed, inherited).into_owned()));
+            if let Some(parent) = inherited
+                && let Ok(joined) = parent.join(trimmed)
+            {
+                return Some(Cow::Owned(joined));
+            }
+            if let Ok(abs) = Url::parse(trimmed) {
+                return Some(Cow::Owned(abs));
+            }
         }
     }
     inherited.map(Cow::Borrowed)
@@ -1112,14 +1148,27 @@ fn is_block_tag(tag: &str) -> bool {
     )
 }
 
-fn heading_level(tag: &str) -> usize {
-    match tag {
-        "h1" => 1,
-        "h2" => 2,
-        "h3" => 3,
-        "h4" => 4,
-        "h5" => 5,
-        _ => 6,
+fn heading_wrapper(tag: &str, in_table_cell: bool) -> (&'static str, &'static str) {
+    if in_table_cell {
+        let prefix = match tag {
+            "h1" => "# ",
+            "h2" => "## ",
+            "h3" => "### ",
+            "h4" => "#### ",
+            "h5" => "##### ",
+            _ => "###### ",
+        };
+        (prefix, "")
+    } else {
+        let prefix = match tag {
+            "h1" => "\n\n# ",
+            "h2" => "\n\n## ",
+            "h3" => "\n\n### ",
+            "h4" => "\n\n#### ",
+            "h5" => "\n\n##### ",
+            _ => "\n\n###### ",
+        };
+        (prefix, "\n\n")
     }
 }
 
@@ -1310,27 +1359,34 @@ fn element_contains_img(el: ElementRef<'_>) -> bool {
 }
 
 fn is_malformed_http_url(raw: &str) -> bool {
-    let lower = raw.to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") {
-        // Check authority bracket balance (e.g. `http://[invalid`).
-        let after = raw
-            .get(if lower.starts_with("https://") { 8 } else { 7 }..)
-            .unwrap_or("");
-        let authority = after.split(['/', '?', '#']).next().unwrap_or("");
-        if authority.contains('[') || authority.contains(']') {
-            return url::Url::parse(raw).is_err();
-        }
+    let prefix_len = if raw
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
+        8
+    } else if raw
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+    {
+        7
+    } else {
+        return false;
+    };
+    // Check authority bracket balance (e.g. `http://[invalid`).
+    let after = raw.get(prefix_len..).unwrap_or("");
+    let authority = after.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('[') || authority.contains(']') {
+        return Url::parse(raw).is_err();
     }
     false
 }
 
-fn resolve_url<'a>(raw: &'a str, base_url: Option<&str>) -> Cow<'a, str> {
+fn resolve_url<'a>(raw: &'a str, base_url: Option<&Url>) -> Cow<'a, str> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Cow::Borrowed("");
     }
-    if let Some(base) = base_url.map(str::trim).filter(|b| !b.is_empty())
-        && let Ok(parsed_base) = url::Url::parse(base)
+    if let Some(parsed_base) = base_url
         && let Ok(joined) = parsed_base.join(trimmed)
     {
         return Cow::Owned(joined.into());
@@ -1466,8 +1522,7 @@ fn extract_plain_text_iterative(root: ElementRef<'_>) -> String {
                 if is_block_tag(tag) && !out.is_empty() && !out.ends_with('\n') {
                     out.push('\n');
                 }
-                let children: Vec<_> = el.children().collect();
-                for child in children.into_iter().rev() {
+                for child in el.children().rev() {
                     match child.value() {
                         Node::Text(t) => stack.push(WalkItem::Text(t.as_ref())),
                         Node::Element(_) => {

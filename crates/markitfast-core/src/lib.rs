@@ -471,7 +471,7 @@ impl MarkItFast {
                 if entry.converter.accepts_bytes(bytes, guess) {
                     match entry.converter.convert_with_context(bytes, guess, ctx) {
                         Ok(mut result) => {
-                            result.markdown = markdown::normalize_output(&result.markdown);
+                            markdown::normalize_output_in_place(&mut result.markdown);
                             return Ok(Some(result));
                         }
                         Err(err) if err.is_terminal() => return Err(err),

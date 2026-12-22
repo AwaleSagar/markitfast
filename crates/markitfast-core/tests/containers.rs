@@ -229,6 +229,18 @@ fn ipynb_detects_from_json_mime_with_bom_and_ignores_plain_json() {
     assert_eq!(res.title.as_deref(), Some("R Stats"));
     assert_eq!(res.markdown, "# Heading\n\n```r\nsummary(cars)\n```");
 
+    let repeated = [b"\xef\xbb\xbf\xef\xbb\xbf".as_slice(), &bom_nb].concat();
+    for hint in [
+        StreamInfo::with_extension("ipynb"),
+        StreamInfo::with_extension("json"),
+        StreamInfo::with_mimetype("application/json"),
+        StreamInfo::default(),
+    ] {
+        let converted = md.convert_bytes(&repeated, &hint).unwrap();
+        assert_eq!(converted.markdown, res.markdown, "{hint:?}");
+        assert_eq!(converted.title, res.title);
+    }
+
     // Plain JSON must NOT be claimed by IpynbConverter.
     let plain = br#"{"hello": "world"}"#;
     let plain_res = md

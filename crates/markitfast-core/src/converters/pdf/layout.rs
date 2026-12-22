@@ -513,6 +513,10 @@ pub(crate) fn split_multicolumn_zones(
 }
 
 /// Find a vertical whitespace gutter separating multi-column prose, rejecting tabular layouts.
+///
+/// Uses an O(N log N) sweep-line over expanded segment intervals to find contiguous clear
+/// strips (`crossing <= 1`) across the central 22%..78% span and evaluates only maximal
+/// strip midpoints without allocating per-line strings.
 fn find_prose_vertical_gutter(lines: &[VisualLine], geom: PageGeometry) -> Option<f64> {
     let min_x = lines.iter().map(|l| l.x0).fold(f64::INFINITY, f64::min);
     let max_x = lines.iter().map(|l| l.x1).fold(f64::NEG_INFINITY, f64::max);
@@ -521,55 +525,166 @@ fn find_prose_vertical_gutter(lines: &[VisualLine], geom: PageGeometry) -> Optio
         return None;
     }
 
-    // Collect all segment intervals across lines that have >= 2 segments or stay inside one half.
-    let mut intervals: Vec<(f64, f64)> = Vec::new();
+    // Collect sweep-line events for all segments not spanning > 68% of the content width.
+    // A segment (sx0, sx1) crosses candidate x with half_gap=6.0 iff x in (sx0 - 6.0, sx1 + 6.0).
+    let half_gap = 6.0;
+    let mut events: Vec<(f64, i32)> = Vec::with_capacity(lines.len().saturating_mul(2));
+    let mut interval_count = 0usize;
     for line in lines {
         for seg in &line.segments {
-            // Skip banner/title lines that span > 70% of the content width.
             if (seg.x1 - seg.x0) <= span_w * 0.68 {
-                intervals.push((seg.x0, seg.x1));
+                events.push((seg.x0 - half_gap, 1));
+                events.push((seg.x1 + half_gap, -1));
+                interval_count += 1;
             }
         }
     }
-    if intervals.len() < 6 {
+    if interval_count < 6 {
         return None;
     }
 
-    // Sample candidate gutter X coordinates across the central 22%..78% of the content span.
+    // Process `-1` before `+1` at identical X so touching open intervals do not double-count.
+    events.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+
     let scan_lo = min_x + span_w * 0.22;
     let scan_hi = min_x + span_w * 0.78;
-    let step = 4.0f64;
+    if scan_lo > scan_hi {
+        return None;
+    }
 
+    let mut active = 0i32;
+    let mut cursor = scan_lo;
+    let mut run_start: Option<f64> = None;
     let mut best_gutter: Option<(f64, f64)> = None; // (score, gutter_x)
-    let mut x = scan_lo;
-    while x <= scan_hi {
-        // Check a minimum clear strip of width >= 12pt around x.
-        let half_gap = 6.0;
-        let crossing = intervals
-            .iter()
-            .filter(|&&(sx0, sx1)| sx0 < x + half_gap && sx1 > x - half_gap)
-            .count();
 
-        // Allow at most 1 stray segment crossing the gutter (e.g. a lone equation or caption).
-        if crossing <= 1
-            && let Some(score) = evaluate_prose_gutter(lines, x)
+    let mut eval_candidate = |x: f64| {
+        if let Some(score) = evaluate_prose_gutter(lines, x)
             && best_gutter.is_none_or(|(best_s, _)| score > best_s)
         {
             best_gutter = Some((score, x));
         }
-        x += step;
+    };
+
+    let mut idx = 0usize;
+    while idx < events.len() {
+        let Some(&(ev_x, _)) = events.get(idx) else {
+            break;
+        };
+        if ev_x > scan_hi {
+            break;
+        }
+        if ev_x > cursor {
+            if active <= 1 {
+                if run_start.is_none() {
+                    run_start = Some(cursor);
+                }
+            } else if let Some(rs) = run_start.take() {
+                eval_candidate((rs + cursor) * 0.5);
+            }
+            cursor = ev_x;
+        }
+        // Apply all events at this exact coordinate.
+        while let Some(&(x2, delta)) = events.get(idx) {
+            if x2.total_cmp(&ev_x).is_ne() {
+                break;
+            }
+            active += delta;
+            idx += 1;
+        }
+    }
+
+    if active <= 1 {
+        let rs = run_start.unwrap_or(cursor);
+        eval_candidate((rs + scan_hi) * 0.5);
+    } else if let Some(rs) = run_start {
+        eval_candidate((rs + cursor) * 0.5);
     }
 
     best_gutter.map(|(_, gx)| gx)
 }
 
+/// Streaming per-side prose metrics accumulated without intermediate `Vec<String>` allocations.
+#[derive(Default)]
+struct SideStats {
+    line_count: usize,
+    total_chars: usize,
+    total_words: usize,
+    ymin: f64,
+    ymax: f64,
+    continuations: usize,
+    prev_ends_hyphen: bool,
+}
+
+impl SideStats {
+    fn new() -> Self {
+        Self {
+            ymin: f64::INFINITY,
+            ymax: f64::NEG_INFINITY,
+            ..Self::default()
+        }
+    }
+
+    fn record_line(
+        &mut self,
+        y_mid: f64,
+        chars: usize,
+        words: usize,
+        starts_lower: bool,
+        ends_hyphen: bool,
+    ) {
+        if self.line_count > 0 && (starts_lower || self.prev_ends_hyphen) {
+            self.continuations += 1;
+        }
+        self.line_count += 1;
+        self.total_chars += chars;
+        self.total_words += words;
+        self.ymin = self.ymin.min(y_mid);
+        self.ymax = self.ymax.max(y_mid);
+        self.prev_ends_hyphen = ends_hyphen;
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "average length only needs approximate precision"
+    )]
+    fn avg_chars(&self) -> f64 {
+        if self.line_count == 0 {
+            0.0
+        } else {
+            (self.total_chars as f64) / (self.line_count as f64)
+        }
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "average word count only needs approximate precision"
+    )]
+    fn avg_words(&self) -> f64 {
+        if self.line_count == 0 {
+            0.0
+        } else {
+            (self.total_words as f64) / (self.line_count as f64)
+        }
+    }
+
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "continuation ratio only needs approximate precision"
+    )]
+    fn continuation_ratio(&self) -> f64 {
+        if self.line_count < 2 {
+            0.0
+        } else {
+            (self.continuations as f64) / ((self.line_count - 1) as f64)
+        }
+    }
+}
+
 /// Score a candidate gutter X and return `Some(score)` ONLY if both sides genuinely look like
 /// multi-column prose rather than a borderless table or key-value form.
 fn evaluate_prose_gutter(lines: &[VisualLine], gutter_x: f64) -> Option<f64> {
-    let mut left_lines: Vec<String> = Vec::new();
-    let mut right_lines: Vec<String> = Vec::new();
-    let mut left_ys: Vec<f64> = Vec::new();
-    let mut right_ys: Vec<f64> = Vec::new();
+    let mut left = SideStats::new();
+    let mut right = SideStats::new();
     let mut total_segs = 0usize;
     let mut numeric_segs = 0usize;
     let mut multi_seg_lines_inside_side = 0usize;
@@ -582,49 +697,91 @@ fn evaluate_prose_gutter(lines: &[VisualLine], gutter_x: f64) -> Option<f64> {
         if crosses {
             continue;
         }
-        let mut l_parts = Vec::new();
-        let mut r_parts = Vec::new();
+
+        let mut l_segs = 0usize;
+        let mut l_chars = 0usize;
+        let mut l_words = 0usize;
+        let mut l_starts_lower = false;
+        let mut l_ends_hyphen = false;
+
+        let mut r_segs = 0usize;
+        let mut r_chars = 0usize;
+        let mut r_words = 0usize;
+        let mut r_starts_lower = false;
+        let mut r_ends_hyphen = false;
+
         for seg in &line.segments {
             total_segs += 1;
             if looks_numeric_or_code(&seg.text) {
                 numeric_segs += 1;
             }
+            let seg_chars = seg.text.chars().count();
+            let seg_words = seg.text.split_whitespace().count();
             if seg.x_mid() < gutter_x {
-                l_parts.push(seg.text.as_str());
+                if l_segs == 0 {
+                    l_starts_lower = seg
+                        .text
+                        .trim_start()
+                        .chars()
+                        .next()
+                        .is_some_and(char::is_lowercase);
+                } else {
+                    // Account for the single joining space between segments.
+                    l_chars += 1;
+                }
+                l_segs += 1;
+                l_chars += seg_chars;
+                l_words += seg_words;
+                let trimmed_end = seg.text.trim_end();
+                if !trimmed_end.is_empty() {
+                    l_ends_hyphen = trimmed_end.ends_with('-');
+                }
             } else {
-                r_parts.push(seg.text.as_str());
+                if r_segs == 0 {
+                    r_starts_lower = seg
+                        .text
+                        .trim_start()
+                        .chars()
+                        .next()
+                        .is_some_and(char::is_lowercase);
+                } else {
+                    r_chars += 1;
+                }
+                r_segs += 1;
+                r_chars += seg_chars;
+                r_words += seg_words;
+                let trimmed_end = seg.text.trim_end();
+                if !trimmed_end.is_empty() {
+                    r_ends_hyphen = trimmed_end.ends_with('-');
+                }
             }
         }
-        if l_parts.len() >= 2 || r_parts.len() >= 2 {
+
+        if l_segs >= 2 || r_segs >= 2 {
             multi_seg_lines_inside_side += 1;
         }
-        if !l_parts.is_empty() {
-            left_lines.push(l_parts.join(" "));
-            left_ys.push(line.y_mid());
+        let ym = line.y_mid();
+        if l_segs > 0 {
+            left.record_line(ym, l_chars, l_words, l_starts_lower, l_ends_hyphen);
         }
-        if !r_parts.is_empty() {
-            right_lines.push(r_parts.join(" "));
-            right_ys.push(line.y_mid());
+        if r_segs > 0 {
+            right.record_line(ym, r_chars, r_words, r_starts_lower, r_ends_hyphen);
         }
     }
 
-    if left_lines.len() < 3 || right_lines.len() < 3 {
+    if left.line_count < 3 || right.line_count < 3 {
         return None;
     }
 
     // Require vertical overlap between left and right columns.
-    let l_ymin = left_ys.iter().copied().fold(f64::INFINITY, f64::min);
-    let l_ymax = left_ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let r_ymin = right_ys.iter().copied().fold(f64::INFINITY, f64::min);
-    let r_ymax = right_ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let overlap = (l_ymax.min(r_ymax) - l_ymin.max(r_ymin)).max(0.0);
-    let union = (l_ymax.max(r_ymax) - l_ymin.min(r_ymin)).max(1.0);
+    let overlap = (left.ymax.min(right.ymax) - left.ymin.max(right.ymin)).max(0.0);
+    let union = (left.ymax.max(right.ymax) - left.ymin.min(right.ymin)).max(1.0);
     if overlap / union < 0.35 {
         return None;
     }
 
     // Reject multi-column tables (e.g. 4-6 column invoices where each half holds 2-3 sub-columns).
-    let side_line_count = left_lines.len().max(right_lines.len());
+    let side_line_count = left.line_count.max(right.line_count);
     if multi_seg_lines_inside_side * 2 >= side_line_count {
         // Unless it is a 3-column academic layout where each segment is long prose.
         let long_prose_segs = lines
@@ -637,10 +794,10 @@ fn evaluate_prose_gutter(lines: &[VisualLine], gutter_x: f64) -> Option<f64> {
         }
     }
 
-    let left_avg_chars = avg_line_chars(&left_lines);
-    let right_avg_chars = avg_line_chars(&right_lines);
-    let left_avg_words = avg_line_words(&left_lines);
-    let right_avg_words = avg_line_words(&right_lines);
+    let left_avg_chars = left.avg_chars();
+    let right_avg_chars = right.avg_chars();
+    let left_avg_words = left.avg_words();
+    let right_avg_words = right.avg_words();
 
     if left_avg_chars < 20.0
         || right_avg_chars < 20.0
@@ -659,8 +816,7 @@ fn evaluate_prose_gutter(lines: &[VisualLine], gutter_x: f64) -> Option<f64> {
         return None;
     }
 
-    let cont_ratio =
-        wrapped_continuation_ratio(&left_lines).max(wrapped_continuation_ratio(&right_lines));
+    let cont_ratio = left.continuation_ratio().max(right.continuation_ratio());
     if cont_ratio < 0.20 && (left_avg_chars < 28.0 || right_avg_chars < 28.0) {
         return None;
     }
@@ -669,64 +825,8 @@ fn evaluate_prose_gutter(lines: &[VisualLine], gutter_x: f64) -> Option<f64> {
         clippy::cast_precision_loss,
         reason = "gutter score only needs approximate precision"
     )]
-    let balanced_lines = left_lines.len().min(right_lines.len()) as f64;
+    let balanced_lines = left.line_count.min(right.line_count) as f64;
     Some(balanced_lines * (1.0 + cont_ratio) * (overlap / union))
-}
-
-fn avg_line_chars(lines: &[String]) -> f64 {
-    if lines.is_empty() {
-        return 0.0;
-    }
-    let total: usize = lines.iter().map(|s| s.chars().count()).sum();
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "average length only needs approximate precision"
-    )]
-    let avg = (total as f64) / (lines.len() as f64);
-    avg
-}
-
-fn avg_line_words(lines: &[String]) -> f64 {
-    if lines.is_empty() {
-        return 0.0;
-    }
-    let total: usize = lines.iter().map(|s| s.split_whitespace().count()).sum();
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "average word count only needs approximate precision"
-    )]
-    let avg = (total as f64) / (lines.len() as f64);
-    avg
-}
-
-fn wrapped_continuation_ratio(lines: &[String]) -> f64 {
-    if lines.len() < 2 {
-        return 0.0;
-    }
-    let mut continuations = 0usize;
-    for pair in lines.windows(2) {
-        let Some(prev) = pair.first() else {
-            continue;
-        };
-        let Some(next) = pair.get(1) else {
-            continue;
-        };
-        let next_starts_lower = next
-            .trim_start()
-            .chars()
-            .next()
-            .is_some_and(char::is_lowercase);
-        let prev_ends_hyphen = prev.trim_end().ends_with('-');
-        if next_starts_lower || prev_ends_hyphen {
-            continuations += 1;
-        }
-    }
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "continuation ratio only needs approximate precision"
-    )]
-    let ratio = (continuations as f64) / ((lines.len() - 1) as f64);
-    ratio
 }
 
 /// Returns `true` if a text segment looks like a number, currency, percentage, date, or SKU code.

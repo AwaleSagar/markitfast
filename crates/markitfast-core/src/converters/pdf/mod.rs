@@ -32,7 +32,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId};
 use self::content::{
     ExtractionBudget, PageGeometry, decompress_stream_bounded, extract_page_elements,
 };
-use self::fonts::{PdfFont, decode_pdf_text_string, obj_as_f64, resolve_dict, resolve_obj};
+use self::fonts::{PdfFont, obj_as_f64, resolve_dict, resolve_obj};
 use self::layout::{RenderOptions, merge_partial_numbering_lines, render_blocks};
 #[cfg(feature = "ocr")]
 pub use self::ocr::{
@@ -292,17 +292,14 @@ impl PdfConverter {
             }
         }
 
-        let joined = page_outputs.join("\n\n");
-        if joined.chars().count() > pdf_limits.max_output_chars {
+        let sep_chars = page_outputs.len().saturating_sub(1).saturating_mul(2);
+        if output_chars.saturating_add(sep_chars) > pdf_limits.max_output_chars {
             return Err(Error::PdfLimitExceeded(format!(
                 "output size exceeds {}-char limit",
                 pdf_limits.max_output_chars
             )));
         }
-
-        // Extract `/Info /Title` cleanly if needed by future metadata callers (kept unused for
-        // DocumentConverterResult::title to stay compatible with MarkItDown v0.1.10's title=None).
-        let _info_title = extract_info_title(&doc);
+        let joined = page_outputs.join("\n\n");
 
         Ok(PdfOutput {
             markdown: joined,
@@ -362,27 +359,6 @@ fn has_zip_magic(bytes: &[u8]) -> bool {
     bytes.starts_with(b"PK\x03\x04")
         || bytes.starts_with(b"PK\x05\x06")
         || bytes.starts_with(b"PK\x07\x08")
-}
-
-/// Extract `/Info /Title` from the PDF trailer, if present and non-empty.
-pub(crate) fn extract_info_title(doc: &Document) -> Option<String> {
-    let info_dict = doc
-        .trailer
-        .get(b"Info")
-        .ok()
-        .and_then(|o| resolve_dict(doc, o))?;
-    let title_bytes = info_dict
-        .get(b"Title")
-        .ok()
-        .and_then(|o| resolve_obj(doc, o))
-        .and_then(|o| o.as_str().ok())?;
-    let decoded = decode_pdf_text_string(title_bytes);
-    let trimmed = decoded.trim();
-    if trimmed.is_empty() || trimmed == "(anonymous)" || trimmed == "(unspecified)" {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
 }
 
 /// Traverse the PDF `/Pages` tree in page order with cycle detection and depth guard.

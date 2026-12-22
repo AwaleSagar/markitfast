@@ -587,13 +587,11 @@ fn sniff_text_format(
     }
 
     // JSON / Jupyter Notebook sniffing.
-    if trimmed.starts_with('{') || trimmed.starts_with('[') {
-        if is_ipynb_sample(bytes, trimmed) {
-            return Some((".ipynb", "application/x-ipynb+json", charset));
-        }
-        if looks_like_json(bytes, trimmed) {
-            return Some((".json", "application/json", charset));
-        }
+    if is_ipynb_sample(bytes, &sample) {
+        return Some((".ipynb", "application/x-ipynb+json", charset));
+    }
+    if (trimmed.starts_with('{') || trimmed.starts_with('[')) && looks_like_json(bytes, trimmed) {
+        return Some((".json", "application/json", charset));
     }
 
     // Be conservative with unhinted CSV. Avoid interpreting prose with a
@@ -684,17 +682,21 @@ fn sniff_xml_root(trimmed: &str) -> Option<(&'static str, &'static str)> {
 
 fn is_ipynb_json(bytes: &[u8]) -> bool {
     if let Some((sample, _)) = decode_text_sample(bytes, None) {
-        return is_ipynb_sample(bytes, sample.trim_start());
+        return is_ipynb_sample(bytes, &sample);
     }
     false
 }
 
-fn is_ipynb_sample(bytes: &[u8], trimmed: &str) -> bool {
+fn is_ipynb_sample(bytes: &[u8], sample: &str) -> bool {
+    let trimmed = sample.trim_start_matches('\u{feff}').trim_start();
     if !trimmed.starts_with('{') {
         return false;
     }
     if bytes.len() <= MAX_JSON_PARSE_BYTES {
-        let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+        let mut body = bytes;
+        while let Some(rest) = body.strip_prefix(b"\xef\xbb\xbf") {
+            body = rest;
+        }
         if let Ok(serde_json::Value::Object(map)) =
             serde_json::from_slice::<serde_json::Value>(body)
         {

@@ -1,6 +1,7 @@
 //! CSV-to-Markdown table converter matching MarkItDown's `CsvConverter`.
 
-use super::{decode_text, escape_cell};
+use super::decode_text;
+use crate::markdown::write_escaped_table_cell;
 use crate::{ConversionOptions, Converter, DocumentConverterResult, Result, StreamInfo};
 
 // A wide header followed by short records can produce quadratic output.
@@ -32,53 +33,21 @@ impl Converter for CsvConverter {
         }
 
         let text = decode_text(bytes, info.charset.as_deref())?;
+        let text = text.trim_start_matches('\u{feff}');
         if text.is_empty() {
             return Ok(DocumentConverterResult::new(""));
         }
 
-        if let Some(markdown) = render_simple_table(&text) {
+        if let Some(markdown) = render_simple_table(text) {
             return Ok(DocumentConverterResult::new(without_final_newline(
                 markdown,
             )));
         }
 
-        let mut rows = parse_csv_rows(&text)?;
-        trim_outer_blank_rows(&mut rows);
-
-        if rows.is_empty() {
-            return Ok(DocumentConverterResult::new(""));
-        }
-
-        let width = rows.iter().map(Vec::len).max().unwrap_or(0);
-        if width == 0 {
-            return Ok(DocumentConverterResult::new(""));
-        }
-
-        if width.saturating_mul(rows.len()) > MAX_CELLS {
-            return Err(cell_limit());
-        }
-
-        let mut out = String::with_capacity(text.len().saturating_add(rows.len() * 8));
-        for (row_idx, row) in rows.iter().enumerate() {
-            out.push('|');
-            for col in 0..width {
-                out.push(' ');
-                if let Some(cell) = row.get(col) {
-                    out.push_str(&escape_cell(cell));
-                }
-                out.push_str(" |");
-            }
-            out.push('\n');
-            if row_idx == 0 {
-                out.push('|');
-                for _ in 0..width {
-                    out.push_str(" --- |");
-                }
-                out.push('\n');
-            }
-        }
-
-        Ok(DocumentConverterResult::new(without_final_newline(out)))
+        let markdown = render_general_csv(text)?;
+        Ok(DocumentConverterResult::new(without_final_newline(
+            markdown,
+        )))
     }
 }
 
@@ -142,121 +111,355 @@ fn render_simple_table(text: &str) -> Option<String> {
     Some(out)
 }
 
-/// Parse RFC 4180 CSV supporting `\n`, `\r\n`, and standalone `\r` record separators,
-/// quoted multi-line cells, and explicit empty rows (`Vec::new()`) for blank lines
-/// (matching Python's `csv.reader` with `newline=""`).
-fn parse_csv_rows(input: &str) -> Result<Vec<Vec<String>>> {
+/// Metadata computed in a zero-allocation first pass over general RFC 4180 CSV.
+struct CsvScanMeta {
+    header_row: usize,
+    first_body_row: Option<usize>,
+    last_non_empty_row: usize,
+    width: usize,
+    effective_rows: usize,
+}
+
+/// First pass: scan RFC 4180 CSV bytes to enforce `MAX_CELLS`, determine table
+/// width, and locate outer blank rows to trim — with zero heap allocations.
+fn scan_csv_meta(input: &str) -> Result<Option<CsvScanMeta>> {
+    let bytes = input.as_bytes();
     let mut remaining = MAX_CELLS;
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    let mut row: Vec<String> = Vec::new();
-    let mut field = String::new();
     let mut in_quotes = false;
     let mut field_started = false;
+    let mut cols: usize = 0;
+    let mut row_idx: usize = 0;
 
-    let mut chars = input.chars().peekable();
-    while let Some(ch) = chars.next() {
+    let mut header_row: Option<usize> = None;
+    let mut first_body_row: Option<usize> = None;
+    let mut last_non_empty_row: usize = 0;
+    let mut max_width: usize = 0;
+
+    let mut record_row = |row_cols: usize, idx: usize| {
+        if row_cols > 0 {
+            max_width = max_width.max(row_cols);
+            if header_row.is_none() {
+                header_row = Some(idx);
+            } else if first_body_row.is_none() {
+                first_body_row = Some(idx);
+            }
+            last_non_empty_row = idx;
+        }
+    };
+
+    let mut i = 0usize;
+    while let Some(&b) = bytes.get(i) {
+        i += 1;
         if in_quotes {
-            if ch == '"' {
-                if chars.peek() == Some(&'"') {
-                    let _ = chars.next();
-                    field.push('"');
+            if b == b'"' {
+                if bytes.get(i) == Some(&b'"') {
+                    i += 1;
                 } else {
                     in_quotes = false;
                 }
-            } else {
-                field.push(ch);
             }
             continue;
         }
 
-        // Charge blank rows too. Delimiters inside quoted data never reach here.
-        if matches!(ch, ',' | '\r' | '\n') {
+        if matches!(b, b',' | b'\r' | b'\n') {
             remaining = remaining.checked_sub(1).ok_or_else(cell_limit)?;
         }
-        match ch {
-            '"' if !field_started => {
+        match b {
+            b'"' if !field_started => {
                 in_quotes = true;
                 field_started = true;
             }
-            ',' => {
-                row.push(std::mem::take(&mut field));
+            b',' => {
+                cols += 1;
                 field_started = false;
             }
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    let _ = chars.next();
+            b'\r' => {
+                if bytes.get(i) == Some(&b'\n') {
+                    i += 1;
                 }
-                finish_row(&mut rows, &mut row, &mut field, field_started);
+                let row_cols = if !field_started && cols == 0 {
+                    0
+                } else {
+                    cols + 1
+                };
+                record_row(row_cols, row_idx);
+                row_idx += 1;
+                cols = 0;
                 field_started = false;
             }
-            '\n' => {
-                finish_row(&mut rows, &mut row, &mut field, field_started);
+            b'\n' => {
+                let row_cols = if !field_started && cols == 0 {
+                    0
+                } else {
+                    cols + 1
+                };
+                record_row(row_cols, row_idx);
+                row_idx += 1;
+                cols = 0;
                 field_started = false;
             }
-            other => {
-                field.push(other);
+            _ => {
                 field_started = true;
             }
         }
     }
 
-    // Flush any trailing record without a final newline.
-    if field_started || !row.is_empty() {
+    if field_started || cols > 0 {
         if remaining == 0 {
             return Err(cell_limit());
         }
-        row.push(field);
-        rows.push(row);
+        record_row(cols + 1, row_idx);
     }
 
-    Ok(rows)
+    let Some(header) = header_row else {
+        return Ok(None);
+    };
+    if max_width == 0 {
+        return Ok(None);
+    }
+    let effective_rows = match first_body_row {
+        Some(body_start) => {
+            1usize.saturating_add(last_non_empty_row.saturating_sub(body_start) + 1)
+        }
+        None => 1,
+    };
+    if max_width.saturating_mul(effective_rows) > MAX_CELLS {
+        return Err(cell_limit());
+    }
+
+    Ok(Some(CsvScanMeta {
+        header_row: header,
+        first_body_row,
+        last_non_empty_row,
+        width: max_width,
+        effective_rows,
+    }))
 }
 
-fn finish_row(
-    rows: &mut Vec<Vec<String>>,
-    row: &mut Vec<String>,
-    field: &mut String,
-    field_started: bool,
-) {
-    if !field_started && row.is_empty() {
-        // Blank line produces an empty row `[]` matching Python's `csv.reader`.
-        rows.push(Vec::new());
-    } else {
-        row.push(std::mem::take(field));
-        rows.push(std::mem::take(row));
-    }
-}
+/// Two-pass streaming RFC 4180 CSV renderer supporting `\n`, `\r\n`, and standalone `\r`
+/// record separators, quoted multi-line cells, escaped quotes, and blank-row trimming
+/// without allocating intermediate `Vec<Vec<String>>` or per-cell `String`s.
+fn render_general_csv(input: &str) -> Result<String> {
+    let Some(meta) = scan_csv_meta(input)? else {
+        return Ok(String::new());
+    };
 
-/// Trim empty rows at the start, immediately after the header row, and at the end
-/// in O(n) time while preserving empty rows in the middle of the body.
-fn trim_outer_blank_rows(rows: &mut Vec<Vec<String>>) {
-    let mut start = 0;
-    while rows.get(start).is_some_and(Vec::is_empty) {
-        start += 1;
-    }
-    if start == rows.len() {
-        rows.clear();
-        return;
+    let mut out = String::with_capacity(
+        input
+            .len()
+            .saturating_add(meta.effective_rows.saturating_mul(8)),
+    );
+    let mut field_buf = String::new();
+    let bytes = input.as_bytes();
+
+    let mut row_idx: usize = 0;
+    let mut cols: usize = 0;
+    let mut in_quotes = false;
+    let mut field_started = false;
+    let mut use_buf = false;
+    let mut field_start: usize = 0;
+    let mut field_end: usize = 0;
+    let mut row_open = false;
+
+    let keep_row = |idx: usize| -> bool {
+        if idx == meta.header_row {
+            return true;
+        }
+        meta.first_body_row
+            .is_some_and(|body_start| idx >= body_start && idx <= meta.last_non_empty_row)
+    };
+
+    let flush_field = |out: &mut String,
+                       field_buf: &mut String,
+                       use_buf: bool,
+                       start: usize,
+                       end: usize,
+                       row_open: &mut bool| {
+        if !*row_open {
+            out.push('|');
+            *row_open = true;
+        }
+        out.push(' ');
+        if use_buf {
+            write_escaped_table_cell(out, field_buf);
+            field_buf.clear();
+        } else if let Some(slice) = input.get(start..end) {
+            write_escaped_table_cell(out, slice);
+        }
+        out.push_str(" |");
+    };
+
+    let finish_rendered_row =
+        |out: &mut String, rendered_cols: usize, idx: usize, row_open: &mut bool| {
+            if !*row_open {
+                out.push('|');
+            }
+            for _ in rendered_cols..meta.width {
+                out.push_str("  |");
+            }
+            out.push('\n');
+            *row_open = false;
+            if idx == meta.header_row {
+                out.push('|');
+                for _ in 0..meta.width {
+                    out.push_str(" --- |");
+                }
+                out.push('\n');
+            }
+        };
+
+    let mut i = 0usize;
+    while let Some(&b) = bytes.get(i) {
+        let keep = keep_row(row_idx);
+        if in_quotes {
+            if b == b'"' {
+                if bytes.get(i + 1) == Some(&b'"') {
+                    if keep {
+                        if !use_buf {
+                            field_buf.clear();
+                            if let Some(prefix) = input.get(field_start..i) {
+                                field_buf.push_str(prefix);
+                            }
+                            use_buf = true;
+                        }
+                        field_buf.push('"');
+                    }
+                    i += 2;
+                    continue;
+                }
+                in_quotes = false;
+                if keep && !use_buf {
+                    field_end = i;
+                }
+                i += 1;
+                continue;
+            }
+            if keep && use_buf {
+                // Copy a whole run of non-quote bytes at once (valid UTF-8 boundaries).
+                let run_start = i;
+                while bytes.get(i).is_some_and(|&c| c != b'"') {
+                    i += 1;
+                }
+                if let Some(span) = input.get(run_start..i) {
+                    field_buf.push_str(span);
+                }
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+
+        match b {
+            b'"' if !field_started => {
+                in_quotes = true;
+                field_started = true;
+                use_buf = false;
+                field_start = i + 1;
+                field_end = i + 1;
+                i += 1;
+            }
+            b',' => {
+                if keep {
+                    flush_field(
+                        &mut out,
+                        &mut field_buf,
+                        use_buf,
+                        field_start,
+                        field_end,
+                        &mut row_open,
+                    );
+                }
+                cols += 1;
+                field_started = false;
+                use_buf = false;
+                field_start = i + 1;
+                field_end = i + 1;
+                i += 1;
+            }
+            b'\r' | b'\n' => {
+                let next_i = if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+                    i + 2
+                } else {
+                    i + 1
+                };
+                if keep {
+                    let rendered_cols = if !field_started && cols == 0 {
+                        0
+                    } else {
+                        flush_field(
+                            &mut out,
+                            &mut field_buf,
+                            use_buf,
+                            field_start,
+                            field_end,
+                            &mut row_open,
+                        );
+                        cols + 1
+                    };
+                    finish_rendered_row(&mut out, rendered_cols, row_idx, &mut row_open);
+                }
+                row_idx += 1;
+                if row_idx > meta.last_non_empty_row {
+                    return Ok(out);
+                }
+                cols = 0;
+                field_started = false;
+                use_buf = false;
+                field_start = next_i;
+                field_end = next_i;
+                i = next_i;
+            }
+            _ => {
+                if keep {
+                    if !field_started {
+                        field_start = i;
+                        use_buf = false;
+                    } else if field_end != i && !use_buf {
+                        // Trailing characters after a closing quote (e.g. `"a"b`): switch to `field_buf`.
+                        field_buf.clear();
+                        if let Some(prefix) = input.get(field_start..field_end) {
+                            field_buf.push_str(prefix);
+                        }
+                        use_buf = true;
+                    }
+                    let run_start = i;
+                    while bytes
+                        .get(i)
+                        .is_some_and(|&c| !matches!(c, b',' | b'\r' | b'\n'))
+                    {
+                        i += 1;
+                    }
+                    if use_buf {
+                        if let Some(span) = input.get(run_start..i) {
+                            field_buf.push_str(span);
+                        }
+                    } else {
+                        field_end = i;
+                    }
+                } else {
+                    i += 1;
+                }
+                field_started = true;
+            }
+        }
     }
 
-    let header_idx = start;
-    let mut body_start = header_idx + 1;
-    while rows.get(body_start).is_some_and(Vec::is_empty) {
-        body_start += 1;
+    if (field_started || cols > 0) && keep_row(row_idx) {
+        if in_quotes && !use_buf {
+            field_end = bytes.len();
+        }
+        flush_field(
+            &mut out,
+            &mut field_buf,
+            use_buf,
+            field_start,
+            field_end,
+            &mut row_open,
+        );
+        finish_rendered_row(&mut out, cols + 1, row_idx, &mut row_open);
     }
 
-    let mut end = rows.len();
-    while end > body_start && rows.get(end - 1).is_some_and(Vec::is_empty) {
-        end -= 1;
-    }
-
-    rows.truncate(end);
-    if body_start > header_idx + 1 {
-        rows.drain(header_idx + 1..body_start);
-    }
-    if header_idx > 0 {
-        rows.drain(..header_idx);
-    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -362,6 +565,19 @@ mod tests {
             CsvConverter
                 .convert(b"a,b\n1,2\n", &bad_charset, &opts)
                 .is_err()
+        );
+
+        let complex = "h1,h2\n\"a\"\"b\",\"c|d\"\n\"東京\"tail,\"unclosed";
+        let out = CsvConverter
+            .convert(
+                complex.as_bytes(),
+                &StreamInfo::with_extension("csv"),
+                &opts,
+            )
+            .unwrap();
+        assert_eq!(
+            out.markdown,
+            "| h1 | h2 |\n| --- | --- |\n| a\"b | c\\|d |\n| 東京tail | unclosed |"
         );
     }
 }

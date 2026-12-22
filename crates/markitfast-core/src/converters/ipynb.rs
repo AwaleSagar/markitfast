@@ -3,9 +3,10 @@
 //! Parses notebook JSON with `serde_json` and renders Markdown, code, and raw
 //! cells into Markdown matching Microsoft MarkItDown `v0.1.10`.
 
+use std::fmt;
+
 use serde::Deserialize;
-use serde::de::IgnoredAny;
-use serde_json::Value;
+use serde::de::{self, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use super::decode_text;
 use crate::markdown::heading;
@@ -19,6 +20,776 @@ struct NotebookProbe {
     _nbformat: IgnoredAny,
     #[serde(rename = "nbformat_minor")]
     _nbformat_minor: IgnoredAny,
+}
+
+/// Typed notebook root that skips heavy fields such as cell `outputs` in-place
+/// without allocating a `serde_json::Value` DOM.
+struct ParsedNotebook {
+    metadata: NotebookMetadata,
+    cells: Option<CellsField>,
+    worksheets: Vec<Worksheet>,
+}
+
+#[derive(Default)]
+struct NotebookMetadata {
+    language_info_name: Option<String>,
+    kernelspec_language: Option<String>,
+    title: Option<String>,
+}
+
+enum CellsField {
+    Null,
+    Array(Vec<NotebookCell>),
+    Invalid,
+}
+
+#[derive(Default)]
+struct Worksheet {
+    cells: Vec<NotebookCell>,
+}
+
+#[derive(Default)]
+struct NotebookCell {
+    cell_type: String,
+    source: Option<String>,
+    input: Option<String>,
+    level: Option<u64>,
+}
+
+impl NotebookCell {
+    fn into_source(self) -> String {
+        self.source.or(self.input).unwrap_or_default()
+    }
+}
+
+/// Deserializes a JSON string or returns `None` for any non-string JSON value.
+struct LenientString(Option<String>);
+
+impl<'de> Deserialize<'de> for LenientString {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct StrVisitor;
+        impl<'de> Visitor<'de> for StrVisitor {
+            type Value = LenientString;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any json value")
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<Self::Value, E> {
+                Ok(LenientString(Some(v.to_owned())))
+            }
+
+            fn visit_string<E: de::Error>(self, v: String) -> std::result::Result<Self::Value, E> {
+                Ok(LenientString(Some(v)))
+            }
+
+            fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> {
+                Ok(LenientString(None))
+            }
+
+            fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+                Ok(LenientString(None))
+            }
+
+            fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+                Ok(LenientString(None))
+            }
+
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Ok(LenientString(None))
+            }
+
+            fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(LenientString(None))
+            }
+
+            fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(LenientString(None))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(LenientString(None))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(LenientString(None))
+            }
+        }
+        deserializer.deserialize_any(StrVisitor)
+    }
+}
+
+/// Deserializes a JSON unsigned integer or returns `None` for any non-u64 value.
+struct LenientU64(Option<u64>);
+
+impl<'de> Deserialize<'de> for LenientU64 {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct U64Visitor;
+        impl<'de> Visitor<'de> for U64Visitor {
+            type Value = LenientU64;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any json value")
+            }
+
+            fn visit_u64<E: de::Error>(self, v: u64) -> std::result::Result<Self::Value, E> {
+                Ok(LenientU64(Some(v)))
+            }
+
+            fn visit_i64<E: de::Error>(self, v: i64) -> std::result::Result<Self::Value, E> {
+                Ok(LenientU64(u64::try_from(v).ok()))
+            }
+
+            fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> {
+                Ok(LenientU64(None))
+            }
+
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Ok(LenientU64(None))
+            }
+
+            fn visit_str<E: de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> {
+                Ok(LenientU64(None))
+            }
+
+            fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(LenientU64(None))
+            }
+
+            fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(LenientU64(None))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(LenientU64(None))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(LenientU64(None))
+            }
+        }
+        deserializer.deserialize_any(U64Visitor)
+    }
+}
+
+/// Deserializes a cell `source` / `input` field (either a string or array of strings)
+/// directly into a single concatenated `String`.
+struct CellSource(String);
+
+impl<'de> Deserialize<'de> for CellSource {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct SourceVisitor;
+        impl<'de> Visitor<'de> for SourceVisitor {
+            type Value = CellSource;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("string or array of strings")
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<Self::Value, E> {
+                Ok(CellSource(v.to_owned()))
+            }
+
+            fn visit_string<E: de::Error>(self, v: String) -> std::result::Result<Self::Value, E> {
+                Ok(CellSource(v))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut out = String::new();
+                while let Some(item) = seq.next_element::<LenientString>()? {
+                    if let Some(s) = item.0 {
+                        out.push_str(&s);
+                    }
+                }
+                Ok(CellSource(out))
+            }
+
+            fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> {
+                Ok(CellSource(String::new()))
+            }
+
+            fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+                Ok(CellSource(String::new()))
+            }
+
+            fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+                Ok(CellSource(String::new()))
+            }
+
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Ok(CellSource(String::new()))
+            }
+
+            fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(CellSource(String::new()))
+            }
+
+            fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(CellSource(String::new()))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(CellSource(String::new()))
+            }
+        }
+        deserializer.deserialize_any(SourceVisitor)
+    }
+}
+
+/// Deserializes a cell object (skipping `outputs` and other unused fields in-place)
+/// or returns `None` if the array element is not a JSON object.
+struct CellEntry(Option<NotebookCell>);
+
+impl<'de> Deserialize<'de> for CellEntry {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct CellVisitor;
+        impl<'de> Visitor<'de> for CellVisitor {
+            type Value = CellEntry;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("notebook cell object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut cell = NotebookCell::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "cell_type" => {
+                            if let Some(s) = map.next_value::<LenientString>()?.0 {
+                                cell.cell_type = s;
+                            }
+                        }
+                        "source" => {
+                            cell.source = Some(map.next_value::<CellSource>()?.0);
+                        }
+                        "input" => {
+                            cell.input = Some(map.next_value::<CellSource>()?.0);
+                        }
+                        "level" => {
+                            cell.level = map.next_value::<LenientU64>()?.0;
+                        }
+                        _ => {
+                            let _ = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(CellEntry(Some(cell)))
+            }
+
+            fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> {
+                Ok(CellEntry(None))
+            }
+
+            fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+                Ok(CellEntry(None))
+            }
+
+            fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+                Ok(CellEntry(None))
+            }
+
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Ok(CellEntry(None))
+            }
+
+            fn visit_str<E: de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> {
+                Ok(CellEntry(None))
+            }
+
+            fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(CellEntry(None))
+            }
+
+            fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(CellEntry(None))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(CellEntry(None))
+            }
+        }
+        deserializer.deserialize_any(CellVisitor)
+    }
+}
+
+impl<'de> Deserialize<'de> for CellsField {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct CellsVisitor;
+        impl<'de> Visitor<'de> for CellsVisitor {
+            type Value = CellsField;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("cells array or null")
+            }
+
+            fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(CellsField::Null)
+            }
+
+            fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(CellsField::Null)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut cells = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+                while let Some(entry) = seq.next_element::<CellEntry>()? {
+                    if let Some(cell) = entry.0 {
+                        cells.push(cell);
+                    }
+                }
+                Ok(CellsField::Array(cells))
+            }
+
+            fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> {
+                Ok(CellsField::Invalid)
+            }
+
+            fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+                Ok(CellsField::Invalid)
+            }
+
+            fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+                Ok(CellsField::Invalid)
+            }
+
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Ok(CellsField::Invalid)
+            }
+
+            fn visit_str<E: de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> {
+                Ok(CellsField::Invalid)
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(CellsField::Invalid)
+            }
+        }
+        deserializer.deserialize_any(CellsVisitor)
+    }
+}
+
+struct LenientSubMapField {
+    key_target: &'static str,
+    value: Option<String>,
+}
+
+fn deserialize_submap_string_field<'de, D: de::Deserializer<'de>>(
+    deserializer: D,
+    target_key: &'static str,
+) -> std::result::Result<Option<String>, D::Error> {
+    struct SubMapVisitor(&'static str);
+    impl<'de> Visitor<'de> for SubMapVisitor {
+        type Value = LenientSubMapField;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("any json value")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut found = None;
+            while let Some(key) = map.next_key::<String>()? {
+                if key == self.0 {
+                    found = map.next_value::<LenientString>()?.0;
+                } else {
+                    let _ = map.next_value::<IgnoredAny>()?;
+                }
+            }
+            Ok(LenientSubMapField {
+                key_target: self.0,
+                value: found,
+            })
+        }
+
+        fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> {
+            Ok(LenientSubMapField {
+                key_target: self.0,
+                value: None,
+            })
+        }
+
+        fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+            Ok(LenientSubMapField {
+                key_target: self.0,
+                value: None,
+            })
+        }
+
+        fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+            Ok(LenientSubMapField {
+                key_target: self.0,
+                value: None,
+            })
+        }
+
+        fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+            Ok(LenientSubMapField {
+                key_target: self.0,
+                value: None,
+            })
+        }
+
+        fn visit_str<E: de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> {
+            Ok(LenientSubMapField {
+                key_target: self.0,
+                value: None,
+            })
+        }
+
+        fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+            Ok(LenientSubMapField {
+                key_target: self.0,
+                value: None,
+            })
+        }
+
+        fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+            Ok(LenientSubMapField {
+                key_target: self.0,
+                value: None,
+            })
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            while seq.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(LenientSubMapField {
+                key_target: self.0,
+                value: None,
+            })
+        }
+    }
+    let res = deserializer.deserialize_any(SubMapVisitor(target_key))?;
+    let _ = res.key_target;
+    Ok(res.value)
+}
+
+struct LanguageInfoName(Option<String>);
+impl<'de> Deserialize<'de> for LanguageInfoName {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        Ok(Self(deserialize_submap_string_field(deserializer, "name")?))
+    }
+}
+
+struct KernelspecLanguage(Option<String>);
+impl<'de> Deserialize<'de> for KernelspecLanguage {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        Ok(Self(deserialize_submap_string_field(
+            deserializer,
+            "language",
+        )?))
+    }
+}
+
+impl<'de> Deserialize<'de> for NotebookMetadata {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct MetaVisitor;
+        impl<'de> Visitor<'de> for MetaVisitor {
+            type Value = NotebookMetadata;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("notebook metadata")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut meta = NotebookMetadata::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "language_info" => {
+                            meta.language_info_name = map.next_value::<LanguageInfoName>()?.0;
+                        }
+                        "kernelspec" => {
+                            meta.kernelspec_language = map.next_value::<KernelspecLanguage>()?.0;
+                        }
+                        "title" => {
+                            meta.title = map.next_value::<LenientString>()?.0;
+                        }
+                        _ => {
+                            let _ = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(meta)
+            }
+
+            fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> {
+                Ok(NotebookMetadata::default())
+            }
+
+            fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+                Ok(NotebookMetadata::default())
+            }
+
+            fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+                Ok(NotebookMetadata::default())
+            }
+
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Ok(NotebookMetadata::default())
+            }
+
+            fn visit_str<E: de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> {
+                Ok(NotebookMetadata::default())
+            }
+
+            fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(NotebookMetadata::default())
+            }
+
+            fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(NotebookMetadata::default())
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(NotebookMetadata::default())
+            }
+        }
+        deserializer.deserialize_any(MetaVisitor)
+    }
+}
+
+impl<'de> Deserialize<'de> for Worksheet {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct WsVisitor;
+        impl<'de> Visitor<'de> for WsVisitor {
+            type Value = Worksheet;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("legacy worksheet")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut ws = Worksheet::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "cells" {
+                        if let CellsField::Array(cells) = map.next_value::<CellsField>()? {
+                            ws.cells = cells;
+                        }
+                    } else {
+                        let _ = map.next_value::<IgnoredAny>()?;
+                    }
+                }
+                Ok(ws)
+            }
+
+            fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> {
+                Ok(Worksheet::default())
+            }
+
+            fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+                Ok(Worksheet::default())
+            }
+
+            fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+                Ok(Worksheet::default())
+            }
+
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Ok(Worksheet::default())
+            }
+
+            fn visit_str<E: de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> {
+                Ok(Worksheet::default())
+            }
+
+            fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(Worksheet::default())
+            }
+
+            fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(Worksheet::default())
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Worksheet::default())
+            }
+        }
+        deserializer.deserialize_any(WsVisitor)
+    }
+}
+
+struct LenientWorksheets(Vec<Worksheet>);
+
+impl<'de> Deserialize<'de> for LenientWorksheets {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct WsListVisitor;
+        impl<'de> Visitor<'de> for WsListVisitor {
+            type Value = LenientWorksheets;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("worksheets array")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut out = Vec::new();
+                while let Some(ws) = seq.next_element::<Worksheet>()? {
+                    out.push(ws);
+                }
+                Ok(LenientWorksheets(out))
+            }
+
+            fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> {
+                Ok(LenientWorksheets(Vec::new()))
+            }
+
+            fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+                Ok(LenientWorksheets(Vec::new()))
+            }
+
+            fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+                Ok(LenientWorksheets(Vec::new()))
+            }
+
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Ok(LenientWorksheets(Vec::new()))
+            }
+
+            fn visit_str<E: de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> {
+                Ok(LenientWorksheets(Vec::new()))
+            }
+
+            fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(LenientWorksheets(Vec::new()))
+            }
+
+            fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+                Ok(LenientWorksheets(Vec::new()))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(LenientWorksheets(Vec::new()))
+            }
+        }
+        deserializer.deserialize_any(WsListVisitor)
+    }
+}
+
+impl<'de> Deserialize<'de> for ParsedNotebook {
+    fn deserialize<D: de::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        struct NotebookVisitor;
+        impl<'de> Visitor<'de> for NotebookVisitor {
+            type Value = ParsedNotebook;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a json object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                let mut metadata = NotebookMetadata::default();
+                let mut cells = None;
+                let mut worksheets = Vec::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "metadata" => {
+                            metadata = map.next_value::<NotebookMetadata>()?;
+                        }
+                        "cells" => {
+                            cells = Some(map.next_value::<CellsField>()?);
+                        }
+                        "worksheets" => {
+                            worksheets = map.next_value::<LenientWorksheets>()?.0;
+                        }
+                        _ => {
+                            let _ = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(ParsedNotebook {
+                    metadata,
+                    cells,
+                    worksheets,
+                })
+            }
+        }
+        deserializer.deserialize_map(NotebookVisitor)
+    }
 }
 
 /// Converts Jupyter Notebook (`.ipynb`) files to Markdown, matching MarkItDown's
@@ -42,8 +813,7 @@ impl IpynbConverter {
                 return is_notebook_json_str(text);
             }
             if is_utf8_label(cs) {
-                let utf8_body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
-                let Ok(text) = std::str::from_utf8(utf8_body) else {
+                let Ok(text) = std::str::from_utf8(bytes) else {
                     return false;
                 };
                 return is_notebook_json_str(text);
@@ -51,12 +821,11 @@ impl IpynbConverter {
         }
 
         // Fast path for UTF-8 (with optional BOM) without allocating.
-        let utf8_body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
         if charset.is_none()
             && !bytes.starts_with(&[0xFF, 0xFE])
             && !bytes.starts_with(&[0xFE, 0xFF])
         {
-            let Ok(text) = std::str::from_utf8(utf8_body) else {
+            let Ok(text) = std::str::from_utf8(bytes) else {
                 return false;
             };
             return is_notebook_json_str(text);
@@ -102,44 +871,39 @@ impl Converter for IpynbConverter {
         }
 
         let text = decode_text(bytes, normalize_ipynb_charset(info.charset.as_deref()))?;
+        let text = text.trim_start_matches('\u{feff}');
         if text.trim().is_empty() {
             return Ok(DocumentConverterResult::new(""));
         }
 
-        let root: Value = serde_json::from_str(&text)
+        let notebook: ParsedNotebook = serde_json::from_str(text)
             .map_err(|e| Error::Conversion(format!("invalid ipynb json: {e}")))?;
 
-        let Some(obj) = root.as_object() else {
-            return Err(Error::Conversion("ipynb root must be a json object".into()));
-        };
+        let language = extract_notebook_language(&notebook.metadata);
+        let cells = extract_notebook_cells(notebook.cells, notebook.worksheets)?;
 
-        let language = extract_notebook_language(obj);
-        let cells = extract_notebook_cells(obj)?;
-
-        let mut parts: Vec<String> = Vec::with_capacity(cells.len());
+        let mut out = String::with_capacity(text.len() / 4);
+        let mut wrote_any = false;
         let mut title: Option<String> = None;
 
         for cell in cells {
-            let Some(cell_obj) = cell.as_object() else {
-                continue;
-            };
-            let cell_type = cell_obj
-                .get("cell_type")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let source = extract_cell_source(cell_obj);
+            let cell_type = cell.cell_type.clone();
+            let level = cell.level;
+            let source = cell.into_source();
 
-            match cell_type {
+            match cell_type.as_str() {
                 "markdown" => {
                     if title.is_none() {
                         title = first_h1_title(&source);
                     }
-                    parts.push(source);
+                    if wrote_any {
+                        out.push_str("\n\n");
+                    }
+                    out.push_str(&source);
+                    wrote_any = true;
                 }
                 "heading" => {
-                    let level = cell_obj
-                        .get("level")
-                        .and_then(Value::as_u64)
+                    let level = level
                         .and_then(|n| u8::try_from(n).ok())
                         .unwrap_or(1)
                         .clamp(1, 6);
@@ -151,34 +915,42 @@ impl Converter for IpynbConverter {
                     }
                     let rendered = heading(level, &source);
                     if !rendered.is_empty() {
-                        parts.push(rendered);
+                        if wrote_any {
+                            out.push_str("\n\n");
+                        }
+                        out.push_str(&rendered);
+                        wrote_any = true;
                     }
                 }
                 "code" => {
-                    parts.push(format_ipynb_fence(&source, Some(&language)));
+                    if wrote_any {
+                        out.push_str("\n\n");
+                    }
+                    push_ipynb_fence(&mut out, &source, Some(&language));
+                    wrote_any = true;
                 }
                 "raw" => {
-                    parts.push(format_ipynb_fence(&source, None));
+                    if wrote_any {
+                        out.push_str("\n\n");
+                    }
+                    push_ipynb_fence(&mut out, &source, None);
+                    wrote_any = true;
                 }
                 _ => {}
             }
         }
 
-        if let Some(meta_title) = obj
-            .get("metadata")
-            .and_then(Value::as_object)
-            .and_then(|meta| meta.get("title"))
-            .and_then(Value::as_str)
+        if let Some(meta_title) = notebook
+            .metadata
+            .title
+            .as_deref()
             .map(str::trim)
             .filter(|t| !t.is_empty())
         {
             title = Some(meta_title.to_string());
         }
 
-        Ok(DocumentConverterResult::with_title(
-            parts.join("\n\n"),
-            title,
-        ))
+        Ok(DocumentConverterResult::with_title(out, title))
     }
 }
 
@@ -204,10 +976,10 @@ fn is_ascii_label(label: &str) -> bool {
     label.eq_ignore_ascii_case("ascii") || label.eq_ignore_ascii_case("us-ascii")
 }
 
-/// Format a notebook code or raw cell fence matching MarkItDown's exact newline
+/// Append a notebook code or raw cell fence matching MarkItDown's exact newline
 /// convention (` ```{lang}\n{source}\n``` `) while expanding the fence length
 /// if `source` itself contains backtick runs of length >= 3.
-fn format_ipynb_fence(source: &str, language: Option<&str>) -> String {
+fn push_ipynb_fence(out: &mut String, source: &str, language: Option<&str>) {
     let mut max_run = 0usize;
     let mut current = 0usize;
     for b in source.bytes() {
@@ -218,12 +990,23 @@ fn format_ipynb_fence(source: &str, language: Option<&str>) -> String {
             current = 0;
         }
     }
-    let fence = "`".repeat((max_run + 1).max(3));
+    let fence_len = (max_run + 1).max(3);
     let lang = language.unwrap_or("");
-    format!("{fence}{lang}\n{source}\n{fence}")
+    out.reserve(fence_len * 2 + lang.len() + source.len() + 2);
+    for _ in 0..fence_len {
+        out.push('`');
+    }
+    out.push_str(lang);
+    out.push('\n');
+    out.push_str(source);
+    out.push('\n');
+    for _ in 0..fence_len {
+        out.push('`');
+    }
 }
 
 fn is_notebook_json_str(text: &str) -> bool {
+    let text = text.trim_start_matches('\u{feff}');
     let trimmed = text.trim_start();
     if !trimmed.starts_with('{') {
         return false;
@@ -234,23 +1017,15 @@ fn is_notebook_json_str(text: &str) -> bool {
     serde_json::from_str::<NotebookProbe>(trimmed).is_ok()
 }
 
-fn extract_notebook_language(root: &serde_json::Map<String, Value>) -> String {
-    let raw = root
-        .get("metadata")
-        .and_then(Value::as_object)
-        .and_then(|meta| {
-            meta.get("language_info")
-                .and_then(Value::as_object)
-                .and_then(|li| li.get("name"))
-                .and_then(Value::as_str)
+fn extract_notebook_language(meta: &NotebookMetadata) -> String {
+    let raw = meta
+        .language_info_name
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            meta.kernelspec_language
+                .as_deref()
                 .filter(|s| !s.trim().is_empty())
-                .or_else(|| {
-                    meta.get("kernelspec")
-                        .and_then(Value::as_object)
-                        .and_then(|ks| ks.get("language"))
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.trim().is_empty())
-                })
         });
 
     let Some(lang) = raw else {
@@ -269,48 +1044,26 @@ fn extract_notebook_language(root: &serde_json::Map<String, Value>) -> String {
     }
 }
 
-fn extract_notebook_cells(root: &serde_json::Map<String, Value>) -> Result<Vec<&Value>> {
-    if let Some(cells_val) = root.get("cells") {
-        if cells_val.is_null() {
-            return Ok(Vec::new());
-        }
-        let Some(arr) = cells_val.as_array() else {
-            return Err(Error::Conversion(
+fn extract_notebook_cells(
+    cells: Option<CellsField>,
+    worksheets: Vec<Worksheet>,
+) -> Result<Vec<NotebookCell>> {
+    if let Some(cells_field) = cells {
+        return match cells_field {
+            CellsField::Null => Ok(Vec::new()),
+            CellsField::Array(arr) => Ok(arr),
+            CellsField::Invalid => Err(Error::Conversion(
                 "ipynb 'cells' field must be an array".into(),
-            ));
+            )),
         };
-        return Ok(arr.iter().collect());
     }
 
     // Legacy nbformat v3 notebooks store cells inside `worksheets[*].cells`.
-    if let Some(worksheets) = root.get("worksheets").and_then(Value::as_array) {
-        let mut collected = Vec::new();
-        for ws in worksheets {
-            if let Some(arr) = ws.get("cells").and_then(Value::as_array) {
-                collected.extend(arr.iter());
-            }
-        }
-        return Ok(collected);
+    let mut collected = Vec::new();
+    for ws in worksheets {
+        collected.extend(ws.cells);
     }
-
-    Ok(Vec::new())
-}
-
-fn extract_cell_source(cell: &serde_json::Map<String, Value>) -> String {
-    let source_val = cell.get("source").or_else(|| cell.get("input"));
-    match source_val {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Array(lines)) => {
-            let mut out = String::new();
-            for item in lines {
-                if let Some(s) = item.as_str() {
-                    out.push_str(s);
-                }
-            }
-            out
-        }
-        _ => String::new(),
-    }
+    Ok(collected)
 }
 
 fn first_h1_title(markdown: &str) -> Option<String> {

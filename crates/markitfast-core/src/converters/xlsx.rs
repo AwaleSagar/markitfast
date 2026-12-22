@@ -61,14 +61,12 @@ impl Converter for XlsxConverter {
         {
             return true;
         }
-        if let Some(mime) = info.mimetype_essence() {
-            let lower = mime.to_ascii_lowercase();
-            if XLSX_MIMETYPES
+        if let Some(mime) = info.mimetype_essence()
+            && XLSX_MIMETYPES
                 .iter()
-                .any(|prefix| lower.starts_with(prefix))
-            {
-                return true;
-            }
+                .any(|prefix| starts_with_ignore_ascii_case(mime, prefix))
+        {
+            return true;
         }
         false
     }
@@ -145,11 +143,12 @@ impl Converter for XlsConverter {
         {
             return true;
         }
-        if let Some(mime) = info.mimetype_essence() {
-            let lower = mime.to_ascii_lowercase();
-            if XLS_MIMETYPES.iter().any(|prefix| lower.starts_with(prefix)) {
-                return true;
-            }
+        if let Some(mime) = info.mimetype_essence()
+            && XLS_MIMETYPES
+                .iter()
+                .any(|prefix| starts_with_ignore_ascii_case(mime, prefix))
+        {
+            return true;
         }
         false
     }
@@ -183,11 +182,19 @@ impl Converter for XlsConverter {
     }
 }
 
-/// Validate all entries in a ZIP-based spreadsheet against cumulative archive safety limits.
+fn starts_with_ignore_ascii_case(haystack: &str, prefix: &str) -> bool {
+    haystack
+        .as_bytes()
+        .get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix.as_bytes()))
+}
+
+/// Validate all entries in a ZIP-based spreadsheet against cumulative archive safety limits
+/// without retaining decompressed entry bytes in memory.
 fn validate_zip_spreadsheet(bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<()> {
     let (mut archive, child_ctx) = open_zip_archive(bytes, ctx)?;
     for idx in 0..archive.len() {
-        let _ = archive.read_entry_by_index(idx, &child_ctx)?;
+        archive.validate_entry_by_index(idx, &child_ctx)?;
     }
     Ok(())
 }
@@ -235,7 +242,9 @@ where
         render_sheet_range(&range, &mut out, ctx)?;
     }
 
-    Ok(out.trim_end().to_string())
+    let trimmed_len = out.trim_end().len();
+    out.truncate(trimmed_len);
+    Ok(out)
 }
 
 fn render_sheet_range(
@@ -248,37 +257,26 @@ fn render_sheet_range(
         return Ok(());
     }
 
-    // Collect non-empty row indices, trimming completely blank leading/trailing rows.
+    // Single pass: find first/last non-empty row and effective column width simultaneously.
     let mut first_non_empty: Option<usize> = None;
     let mut last_non_empty: usize = 0;
+    let mut effective_width = 0usize;
     for (r_idx, row) in range.rows().enumerate() {
         if r_idx % TIMEOUT_CHECK_ROW_INTERVAL == 0 {
             ctx.check_timeout()?;
         }
-        if row.iter().any(|cell| !matches!(cell, Data::Empty)) {
+        if let Some(last_col) = row.iter().rposition(|cell| !matches!(cell, Data::Empty)) {
             if first_non_empty.is_none() {
                 first_non_empty = Some(r_idx);
             }
             last_non_empty = r_idx;
+            effective_width = effective_width.max(last_col + 1);
         }
     }
 
     let Some(start_row) = first_non_empty else {
         return Ok(());
     };
-
-    // Determine effective column bounds across the active rows so trailing empty columns are omitted.
-    let mut effective_width = 0usize;
-    for (r_idx, row) in range.rows().enumerate() {
-        if r_idx < start_row || r_idx > last_non_empty {
-            continue;
-        }
-        for (c_idx, cell) in row.iter().enumerate() {
-            if !matches!(cell, Data::Empty) {
-                effective_width = effective_width.max(c_idx + 1);
-            }
-        }
-    }
     if effective_width == 0 {
         return Ok(());
     }
@@ -287,32 +285,40 @@ fn render_sheet_range(
     // in integer columns render without `.0` while fractional columns stay cleanly aligned.
     let col_formats = analyze_columns(range, start_row, last_non_empty, effective_width);
 
-    let mut formatted_rows: Vec<Vec<String>> =
-        Vec::with_capacity(last_non_empty.saturating_sub(start_row) + 1);
+    let row_count = last_non_empty.saturating_sub(start_row) + 1;
+    out.reserve(
+        row_count
+            .saturating_add(1)
+            .saturating_mul(effective_width.saturating_mul(8).saturating_add(2)),
+    );
 
-    for (r_idx, row) in range.rows().enumerate() {
-        if r_idx < start_row || r_idx > last_non_empty {
-            continue;
-        }
+    for (r_idx, row) in range.rows().enumerate().skip(start_row).take(row_count) {
         if r_idx % TIMEOUT_CHECK_ROW_INTERVAL == 0 {
             ctx.check_timeout()?;
         }
         let is_header = r_idx == start_row;
-        let mut cells = Vec::with_capacity(effective_width);
+        out.push('|');
         for c_idx in 0..effective_width {
+            out.push(' ');
             let cell = row.get(c_idx).unwrap_or(&Data::Empty);
             let col_fmt = if is_header {
                 ColumnFormat::default()
             } else {
                 col_formats.get(c_idx).copied().unwrap_or_default()
             };
-            cells.push(format_cell(cell, col_fmt));
+            write_cell(out, cell, col_fmt);
+            out.push_str(" |");
         }
-        formatted_rows.push(cells);
+        out.push('\n');
+        if is_header {
+            out.push('|');
+            for _ in 0..effective_width {
+                out.push_str(" --- |");
+            }
+            out.push('\n');
+        }
     }
 
-    let table = markdown::format_table_rows(&formatted_rows);
-    out.push_str(&table);
     Ok(())
 }
 
@@ -332,11 +338,12 @@ fn analyze_columns(
     ];
     let mut saw_any_value = vec![false; width];
 
-    for (r_idx, row) in range.rows().enumerate() {
-        if r_idx <= start_row || r_idx > last_non_empty {
-            continue;
-        }
+    let body_count = last_non_empty.saturating_sub(start_row);
+    for row in range.rows().skip(start_row + 1).take(body_count) {
         for (c_idx, stat) in stats.iter_mut().enumerate() {
+            if !stat.all_numeric {
+                continue;
+            }
             let cell = row.get(c_idx).unwrap_or(&Data::Empty);
             match cell {
                 Data::Empty => {}
@@ -351,9 +358,11 @@ fn analyze_columns(
                     }
                     if v.fract() != 0.0 {
                         stat.has_fraction = true;
-                        let dec = count_decimal_places(*v);
-                        if dec <= MAX_INFERRED_DECIMALS {
-                            stat.max_decimals = stat.max_decimals.max(dec);
+                        if stat.max_decimals < MAX_INFERRED_DECIMALS {
+                            let dec = count_decimal_places(*v);
+                            if dec <= MAX_INFERRED_DECIMALS {
+                                stat.max_decimals = stat.max_decimals.max(dec);
+                            }
                         }
                     }
                 }
@@ -372,8 +381,46 @@ fn analyze_columns(
     stats
 }
 
+struct StackBuf {
+    buf: [u8; 64],
+    len: usize,
+}
+
+impl StackBuf {
+    fn new() -> Self {
+        Self {
+            buf: [0u8; 64],
+            len: 0,
+        }
+    }
+
+    fn as_str(&self) -> &str {
+        self.buf
+            .get(..self.len)
+            .and_then(|s| std::str::from_utf8(s).ok())
+            .unwrap_or("")
+    }
+}
+
+impl std::fmt::Write for StackBuf {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let bytes = s.as_bytes();
+        let end = self.len.saturating_add(bytes.len());
+        let Some(dst) = self.buf.get_mut(self.len..end) else {
+            return Err(std::fmt::Error);
+        };
+        dst.copy_from_slice(bytes);
+        self.len = end;
+        Ok(())
+    }
+}
+
 fn count_decimal_places(v: f64) -> usize {
-    let s = v.to_string();
+    let mut sb = StackBuf::new();
+    if write!(sb, "{v}").is_err() {
+        return MAX_INFERRED_DECIMALS + 1;
+    }
+    let s = sb.as_str();
     if let Some((_, frac)) = s.split_once('.') {
         if frac.contains(['e', 'E']) {
             return MAX_INFERRED_DECIMALS + 1;
@@ -384,60 +431,66 @@ fn count_decimal_places(v: f64) -> usize {
     }
 }
 
-fn format_cell(cell: &Data, col_fmt: ColumnFormat) -> String {
+fn write_cell(out: &mut String, cell: &Data, col_fmt: ColumnFormat) {
     match cell {
-        Data::Empty => String::new(),
-        Data::String(s) => s.clone(),
-        Data::Int(i) => i.to_string(),
-        Data::Float(v) => format_float(*v, col_fmt),
-        Data::Bool(b) => {
-            if *b {
-                "True".into()
-            } else {
-                "False".into()
-            }
+        Data::Empty => {}
+        Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => {
+            markdown::write_escaped_table_cell(out, s);
         }
-        Data::DateTime(dt) => format_excel_serial(dt.as_f64()),
-        Data::DateTimeIso(s) | Data::DurationIso(s) => s.clone(),
-        Data::Error(e) => e.to_string(),
+        Data::Int(i) => {
+            let _ = write!(out, "{i}");
+        }
+        Data::Float(v) => write_float(out, *v, col_fmt),
+        Data::Bool(b) => out.push_str(if *b { "True" } else { "False" }),
+        Data::DateTime(dt) => write_excel_serial(out, dt.as_f64()),
+        Data::Error(e) => {
+            let s = e.to_string();
+            markdown::write_escaped_table_cell(out, &s);
+        }
     }
 }
 
-fn format_float(v: f64, col_fmt: ColumnFormat) -> String {
+fn write_float(out: &mut String, v: f64, col_fmt: ColumnFormat) {
     if v.is_nan() {
-        return "NaN".into();
+        out.push_str("NaN");
+        return;
     }
     if v.is_infinite() {
-        return if v.is_sign_positive() {
-            "inf".into()
+        if v.is_sign_positive() {
+            out.push_str("inf");
         } else {
-            "-inf".into()
-        };
+            out.push_str("-inf");
+        }
+        return;
     }
     let clean = if v == 0.0 { 0.0 } else { v };
 
     if col_fmt.all_numeric && col_fmt.has_fraction && col_fmt.max_decimals > 0 {
         let decimals = col_fmt.max_decimals;
-        return format!("{clean:.decimals$}");
+        let _ = write!(out, "{clean:.decimals$}");
+        return;
     }
 
     if clean.fract() == 0.0 && clean.abs() < MAX_EXACT_F64_INT {
-        format!("{clean:.0}")
+        let _ = write!(out, "{clean:.0}");
     } else {
-        clean.to_string()
+        let _ = write!(out, "{clean}");
     }
 }
 
-/// Convert an Excel serial date/time float (1900 epoch) to `YYYY-MM-DD HH:MM:SS` or `HH:MM:SS`.
-fn format_excel_serial(serial: f64) -> String {
+/// Append an Excel serial date/time float (1900 epoch) formatted as `YYYY-MM-DD HH:MM:SS`
+/// or `HH:MM:SS` directly into `out`.
+fn write_excel_serial(out: &mut String, serial: f64) {
     if !serial.is_finite() || serial < 0.0 {
-        return serial.to_string();
+        let _ = write!(out, "{serial}");
+        return;
     }
 
     // Time-only values (0 <= serial < 1) have no calendar date component.
     let total_secs_f = (serial * 86_400.0).round();
     if total_secs_f < 0.0 || total_secs_f > (i64::MAX as f64) {
-        return serial.to_string();
+        let _ = write!(out, "{serial}");
+        return;
     }
     #[expect(
         clippy::cast_possible_truncation,
@@ -451,7 +504,8 @@ fn format_excel_serial(serial: f64) -> String {
     let second = secs_of_day % 60;
 
     if serial < 1.0 && whole_days == 0 {
-        return format!("{hour:02}:{minute:02}:{second:02}");
+        let _ = write!(out, "{hour:02}:{minute:02}:{second:02}");
+        return;
     }
 
     // Excel's 1900 date system erroneously treats 1900-02-29 (serial 60) as valid.
@@ -465,11 +519,16 @@ fn format_excel_serial(serial: f64) -> String {
     let unix_days = adjusted_days - 25_569;
     let (year, month, day) = civil_from_unix_days(unix_days);
 
-    let mut out = String::with_capacity(19);
     let _ = write!(
         out,
         "{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}"
     );
+}
+
+#[cfg(test)]
+fn format_excel_serial(serial: f64) -> String {
+    let mut out = String::with_capacity(19);
+    write_excel_serial(&mut out, serial);
     out
 }
 

@@ -8,7 +8,8 @@
 //!    for consistent multi-column X-alignment, supporting sparse tables while rejecting
 //!    single-column prose, multi-column academic text, and large titles.
 
-use std::collections::VecDeque;
+use std::cmp::{Ordering, Reverse};
+use std::collections::{BinaryHeap, VecDeque};
 
 use super::content::{PageElements, PageGeometry, RulingLine, TextSpan};
 use super::layout::{
@@ -46,10 +47,14 @@ pub(crate) fn detect_bordered_tables(page: &PageElements) -> (Vec<BorderedTable>
     }
 
     let h_segs = merge_collinear_lines(&page.h_lines, true);
-    let v_segs = merge_collinear_lines(&page.v_lines, false);
+    let mut v_segs = merge_collinear_lines(&page.v_lines, false);
     if h_segs.len() < 2 || v_segs.len() < 2 {
         return (Vec::new(), consumed);
     }
+
+    // Sort vertical segments by x0 so each horizontal segment only inspects intersecting
+    // verticals in O(log V + I) via binary search instead of O(H * V).
+    v_segs.sort_by(|a, b| a.x0.total_cmp(&b.x0).then_with(|| a.y0.total_cmp(&b.y0)));
 
     // Build bipartite adjacency between horizontal and vertical segments that intersect.
     let nh = h_segs.len();
@@ -58,10 +63,14 @@ pub(crate) fn detect_bordered_tables(page: &PageElements) -> (Vec<BorderedTable>
     let mut v_adj: Vec<Vec<usize>> = vec![Vec::new(); nv];
 
     for (hi, h) in h_segs.iter().enumerate() {
-        for (vi, v) in v_segs.iter().enumerate() {
-            let x_hits = v.x0 >= h.x0 - INTERSECT_TOL && v.x0 <= h.x1 + INTERSECT_TOL;
-            let y_hits = h.y0 >= v.y0 - INTERSECT_TOL && h.y0 <= v.y1 + INTERSECT_TOL;
-            if x_hits && y_hits {
+        let x_lo = h.x0 - INTERSECT_TOL;
+        let x_hi = h.x1 + INTERSECT_TOL;
+        let v_start = v_segs.partition_point(|v| v.x0 < x_lo);
+        for (vi, v) in v_segs.iter().enumerate().skip(v_start) {
+            if v.x0 > x_hi {
+                break;
+            }
+            if h.y0 >= v.y0 - INTERSECT_TOL && h.y0 <= v.y1 + INTERSECT_TOL {
                 if let Some(list) = h_adj.get_mut(hi) {
                     list.push(vi);
                 }
@@ -71,6 +80,16 @@ pub(crate) fn detect_bordered_tables(page: &PageElements) -> (Vec<BorderedTable>
             }
         }
     }
+
+    // Pre-index horizontal spans by y_mid so each component only scans spans in its Y-band.
+    let mut spans_by_y: Vec<(f64, usize)> = page
+        .spans
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.angle_deg.abs() <= 20.0)
+        .map(|(idx, s)| (s.y_mid(), idx))
+        .collect();
+    spans_by_y.sort_by(|a, b| a.0.total_cmp(&b.0));
 
     // Find connected components of intersecting H and V segments.
     let mut h_visited = vec![false; nh];
@@ -127,6 +146,7 @@ pub(crate) fn detect_bordered_tables(page: &PageElements) -> (Vec<BorderedTable>
             &h_segs,
             &v_segs,
             page,
+            &spans_by_y,
             &mut consumed,
         ) {
             tables.push(table);
@@ -227,6 +247,7 @@ fn build_bordered_table_from_component(
     h_segs: &[RulingLine],
     v_segs: &[RulingLine],
     page: &PageElements,
+    spans_by_y: &[(f64, usize)],
     consumed: &mut [bool],
 ) -> Option<BorderedTable> {
     let raw_ys: Vec<f64> = comp_h
@@ -255,21 +276,25 @@ fn build_bordered_table_from_component(
     let y0 = ys.first().copied()?;
     let y1 = ys.last().copied()?;
 
-    // Collect spans whose center falls inside the table box.
+    // Collect spans whose center falls inside the table box using the Y-sorted index.
     let mut cell_spans: Vec<Vec<Vec<&TextSpan>>> = vec![vec![Vec::new(); n_cols]; n_rows];
     let mut candidate_span_indices = Vec::new();
 
-    for (idx, span) in page.spans.iter().enumerate() {
-        if consumed.get(idx).copied().unwrap_or(false) || span.angle_deg.abs() > 20.0 {
+    let y_lo = y0 - CELL_BOX_PAD;
+    let y_hi = y1 + CELL_BOX_PAD;
+    let start_pos = spans_by_y.partition_point(|&(cy, _)| cy < y_lo);
+    for &(cy, idx) in spans_by_y.iter().skip(start_pos) {
+        if cy > y_hi {
+            break;
+        }
+        if consumed.get(idx).copied().unwrap_or(false) {
             continue;
         }
+        let Some(span) = page.spans.get(idx) else {
+            continue;
+        };
         let cx = span.x_mid();
-        let cy = span.y_mid();
-        if cx < x0 - CELL_BOX_PAD
-            || cx > x1 + CELL_BOX_PAD
-            || cy < y0 - CELL_BOX_PAD
-            || cy > y1 + CELL_BOX_PAD
-        {
+        if cx < x0 - CELL_BOX_PAD || cx > x1 + CELL_BOX_PAD {
             continue;
         }
         let Some(row_idx) = find_interval(&ys, cy) else {
@@ -356,17 +381,14 @@ fn find_interval(bounds: &[f64], val: f64) -> Option<usize> {
     if bounds.len() < 2 {
         return None;
     }
-    let last_cell = bounds.len() - 2;
-    for i in 0..=last_cell {
-        let lo = bounds.get(i).copied()?;
-        let hi = bounds.get(i + 1).copied()?;
-        let pad_lo = if i == 0 { CELL_BOX_PAD } else { 0.0 };
-        let pad_hi = if i == last_cell { CELL_BOX_PAD } else { 0.0 };
-        if val >= lo - pad_lo && val <= hi + pad_hi {
-            return Some(i);
-        }
+    let first = bounds.first().copied()?;
+    let last = bounds.last().copied()?;
+    if val < first - CELL_BOX_PAD || val > last + CELL_BOX_PAD {
+        return None;
     }
-    None
+    let last_cell = bounds.len() - 2;
+    let pos = bounds.partition_point(|&b| b < val);
+    Some(pos.saturating_sub(1).min(last_cell))
 }
 
 fn trim_empty_rows_and_cols(rows: Vec<Vec<String>>) -> Vec<Vec<String>> {
@@ -458,45 +480,47 @@ pub(crate) fn build_page_blocks(page: &PageElements) -> Vec<LayoutBlock> {
     let mut line_idx = 0usize;
 
     for table in &bordered_tables {
-        let mut before_lines = Vec::new();
+        let before_start = line_idx;
         while line_idx < remaining_lines.len() {
             let Some(line) = remaining_lines.get(line_idx) else {
                 break;
             };
             if line.y_mid() < table.y0 {
-                before_lines.push(line.clone());
                 line_idx += 1;
             } else {
                 break;
             }
         }
-        if !before_lines.is_empty() {
-            blocks.extend(process_unbordered_band(&before_lines, page.geom, body_fs));
+        if let Some(before_slice) = remaining_lines.get(before_start..line_idx)
+            && !before_slice.is_empty()
+        {
+            blocks.extend(process_unbordered_band(before_slice, page.geom, body_fs));
         }
 
         // Also capture any side-by-side lines vertically overlapping the table (rare, e.g. 2-col
         // page with a narrow bordered table in one column) without dropping them.
-        let mut side_lines = Vec::new();
+        let side_start = line_idx;
         while line_idx < remaining_lines.len() {
             let Some(line) = remaining_lines.get(line_idx) else {
                 break;
             };
             if line.y_mid() <= table.y1 + 1.0 {
-                side_lines.push(line.clone());
                 line_idx += 1;
             } else {
                 break;
             }
         }
-        if !side_lines.is_empty() {
+        if let Some(side_slice) = remaining_lines.get(side_start..line_idx)
+            && !side_slice.is_empty()
+        {
             // If side text sits to the left of the table, emit it before; otherwise after.
-            let left_of_table = side_lines.iter().all(|l| l.x1 <= table.x0 + 4.0);
+            let left_of_table = side_slice.iter().all(|l| l.x1 <= table.x0 + 4.0);
             if left_of_table {
-                blocks.extend(process_unbordered_band(&side_lines, page.geom, body_fs));
+                blocks.extend(process_unbordered_band(side_slice, page.geom, body_fs));
                 blocks.push(LayoutBlock::Table(table.rows.clone()));
             } else {
                 blocks.push(LayoutBlock::Table(table.rows.clone()));
-                blocks.extend(process_unbordered_band(&side_lines, page.geom, body_fs));
+                blocks.extend(process_unbordered_band(side_slice, page.geom, body_fs));
             }
         } else {
             blocks.push(LayoutBlock::Table(table.rows.clone()));
@@ -561,28 +585,29 @@ fn extract_borderless_tables_and_prose(
     }
 
     let mut out: Vec<LayoutBlock> = Vec::new();
-    let mut prose_buf: Vec<VisualLine> = Vec::new();
+    let mut prose_start = 0usize;
     let mut i = 0usize;
 
     while i < lines.len() {
         if let Some((end_idx, table_rows)) = try_match_borderless_table_at(lines, i, geom, body_fs)
         {
-            if !prose_buf.is_empty() {
-                out.extend(reconstruct_prose_blocks(&prose_buf, body_fs));
-                prose_buf.clear();
+            if let Some(prose_slice) = lines.get(prose_start..i)
+                && !prose_slice.is_empty()
+            {
+                out.extend(reconstruct_prose_blocks(prose_slice, body_fs));
             }
             out.push(LayoutBlock::Table(table_rows));
             i = end_idx;
+            prose_start = end_idx;
         } else {
-            if let Some(line) = lines.get(i) {
-                prose_buf.push(line.clone());
-            }
             i += 1;
         }
     }
 
-    if !prose_buf.is_empty() {
-        out.extend(reconstruct_prose_blocks(&prose_buf, body_fs));
+    if let Some(prose_slice) = lines.get(prose_start..)
+        && !prose_slice.is_empty()
+    {
+        out.extend(reconstruct_prose_blocks(prose_slice, body_fs));
     }
     out
 }
@@ -607,9 +632,9 @@ fn try_match_borderless_table_at(
         return None;
     }
 
-    // Grow a candidate contiguous band of tabular lines.
+    // Grow a candidate contiguous band of tabular lines using an O(log k) running median.
     let mut end = start + 1;
-    let mut row_dys: Vec<f64> = Vec::new();
+    let mut row_dys = RunningMedian::default();
     let mut prev_multi_idx = start;
 
     while end < lines.len() {
@@ -626,7 +651,7 @@ fn try_match_borderless_table_at(
         }
 
         let dy = cur.y0 - prev.y0;
-        if let Some(typ_dy) = median_f64(&row_dys) {
+        if let Some(typ_dy) = row_dys.median() {
             if dy > (typ_dy * 1.60).max(body_fs * 2.4) {
                 break;
             }
@@ -887,13 +912,62 @@ fn starts_with_partial_numbering(line: &VisualLine) -> bool {
     !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn median_f64(vals: &[f64]) -> Option<f64> {
-    if vals.is_empty() {
-        return None;
+/// `f64` wrapper ordered by `f64::total_cmp` for two-heap running median.
+#[derive(Debug, Clone, Copy)]
+struct OrdF64(f64);
+
+impl PartialEq for OrdF64 {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.total_cmp(&other.0).is_eq()
     }
-    let mut sorted = vals.to_vec();
-    sorted.sort_by(f64::total_cmp);
-    sorted.get(sorted.len() / 2).copied()
+}
+
+impl Eq for OrdF64 {}
+
+impl PartialOrd for OrdF64 {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for OrdF64 {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+/// Maintains the upper median (`sorted[len / 2]`) in O(log n) per push and O(1) per query.
+#[derive(Default)]
+struct RunningMedian {
+    /// Max-heap holding the smaller `len / 2` elements.
+    lower: BinaryHeap<OrdF64>,
+    /// Min-heap holding the larger `len - len / 2` elements; its top is `sorted[len / 2]`.
+    upper: BinaryHeap<Reverse<OrdF64>>,
+}
+
+impl RunningMedian {
+    fn push(&mut self, val: f64) {
+        let v = OrdF64(val);
+        if self.upper.peek().is_none_or(|&Reverse(top)| v >= top) {
+            self.upper.push(Reverse(v));
+        } else {
+            self.lower.push(v);
+        }
+        // Maintain invariant: `upper.len() == lower.len()` or `upper.len() == lower.len() + 1`.
+        if self.upper.len() > self.lower.len() + 1 {
+            if let Some(Reverse(moved)) = self.upper.pop() {
+                self.lower.push(moved);
+            }
+        } else if self.lower.len() > self.upper.len()
+            && let Some(moved) = self.lower.pop()
+        {
+            self.upper.push(Reverse(moved));
+        }
+    }
+
+    fn median(&self) -> Option<f64> {
+        self.upper.peek().map(|&Reverse(v)| v.0)
+    }
 }
 
 #[cfg(test)]
@@ -1005,5 +1079,34 @@ mod tests {
             ],
         ];
         assert!(!validate_borderless_table(&staggered, &[]));
+    }
+
+    #[test]
+    fn running_median_matches_sorted_upper_median() {
+        let mut rm = RunningMedian::default();
+        assert_eq!(rm.median(), None);
+        let inputs = [14.0, 12.0, 18.0, 12.0, 11.5, 25.0, 12.5, 13.0];
+        let mut sorted = Vec::new();
+        for v in inputs {
+            rm.push(v);
+            sorted.push(v);
+            sorted.sort_by(f64::total_cmp);
+            assert_eq!(rm.median(), Some(sorted[sorted.len() / 2]));
+        }
+    }
+
+    #[test]
+    fn find_interval_binary_search_handles_edges_and_padding() {
+        let bounds = [10.0, 20.0, 35.0, 50.0];
+        assert_eq!(find_interval(&bounds, 7.9), None);
+        assert_eq!(find_interval(&bounds, 8.0), Some(0));
+        assert_eq!(find_interval(&bounds, 10.0), Some(0));
+        assert_eq!(find_interval(&bounds, 15.0), Some(0));
+        assert_eq!(find_interval(&bounds, 20.0), Some(0));
+        assert_eq!(find_interval(&bounds, 20.1), Some(1));
+        assert_eq!(find_interval(&bounds, 35.0), Some(1));
+        assert_eq!(find_interval(&bounds, 50.0), Some(2));
+        assert_eq!(find_interval(&bounds, 52.0), Some(2));
+        assert_eq!(find_interval(&bounds, 52.1), None);
     }
 }

@@ -43,7 +43,9 @@ impl Converter for PptxConverter {
             return true;
         }
         if let Some(mime) = info.mimetype_essence()
-            && mime.to_ascii_lowercase().starts_with(PPTX_MIME_PREFIX)
+            && mime
+                .get(..PPTX_MIME_PREFIX.len())
+                .is_some_and(|p| p.eq_ignore_ascii_case(PPTX_MIME_PREFIX))
         {
             return true;
         }
@@ -160,7 +162,8 @@ impl Converter for PptxConverter {
             }
         }
 
-        Ok(DocumentConverterResult::new(out.trim()))
+        trim_string_in_place(&mut out);
+        Ok(DocumentConverterResult::new(out))
     }
 }
 
@@ -496,11 +499,9 @@ fn resolve_ooxml_target(base_part: &str, target: &str) -> Option<String> {
 fn parse_content_types(bytes: &[u8]) -> ContentTypes {
     let mut ct = ContentTypes::default();
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 if local.as_ref() == b"Default" {
@@ -527,11 +528,9 @@ fn parse_content_types(bytes: &[u8]) -> ContentTypes {
 fn parse_relationships(bytes: &[u8]) -> HashMap<String, Relationship> {
     let mut map = HashMap::new();
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 if e.local_name().as_ref() == b"Relationship" {
                     let id = attr_str(e, b"Id");
@@ -561,12 +560,10 @@ fn parse_relationships(bytes: &[u8]) -> HashMap<String, Relationship> {
 fn parse_presentation_slide_rids(bytes: &[u8]) -> Result<Vec<String>> {
     let mut rids = Vec::new();
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
     let mut in_sld_id_lst = false;
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 if local.as_ref() == b"sldIdLst" {
@@ -605,11 +602,9 @@ fn parse_presentation_slide_rids(bytes: &[u8]) -> Result<Vec<String>> {
 
 fn parse_slide_shapes(bytes: &[u8]) -> Result<Vec<SlideShape>> {
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"spTree" {
                     return read_shape_container(&mut reader, b"spTree", 0);
@@ -628,12 +623,10 @@ fn read_shape_container(
     group_depth: u32,
 ) -> Result<Vec<SlideShape>> {
     let mut shapes = Vec::new();
-    let mut buf = Vec::new();
     let mut skip_fallback = false;
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -693,14 +686,12 @@ fn read_group_element(
     let mut top: Option<i64> = None;
     let mut left: Option<i64> = None;
     let mut children = Vec::new();
-    let mut buf = Vec::new();
     let mut in_grp_sp_pr = false;
     let mut in_xfrm = false;
     let mut skip_fallback = false;
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -787,11 +778,9 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
     let mut in_sp_pr = false;
     let mut in_xfrm = false;
     let mut in_blip_fill = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -912,11 +901,9 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
     let mut in_sp_pr = false;
     let mut in_xfrm = false;
     let mut in_blip_fill = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1002,11 +989,9 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
     let mut chart_rid: Option<String> = None;
 
     let mut in_xfrm = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1074,11 +1059,9 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
 
 fn read_drawingml_table(reader: &mut XmlReader<&[u8]>) -> Result<Vec<Vec<String>>> {
     let mut rows: Vec<Vec<String>> = Vec::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"tr" {
                     rows.push(read_drawingml_row(reader)?);
@@ -1099,11 +1082,9 @@ fn read_drawingml_table(reader: &mut XmlReader<&[u8]>) -> Result<Vec<Vec<String>
 
 fn read_drawingml_row(reader: &mut XmlReader<&[u8]>) -> Result<Vec<String>> {
     let mut cells: Vec<String> = Vec::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"tc" {
                     let h_merge = attr_bool(e, b"hMerge");
@@ -1143,11 +1124,9 @@ fn read_drawingml_row(reader: &mut XmlReader<&[u8]>) -> Result<Vec<String>> {
 
 fn read_drawingml_cell(reader: &mut XmlReader<&[u8]>) -> Result<String> {
     let mut text = String::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"txBody" {
                     let body = read_tx_body_text(reader)?;
@@ -1171,30 +1150,31 @@ fn read_drawingml_cell(reader: &mut XmlReader<&[u8]>) -> Result<String> {
 }
 
 fn read_tx_body_text(reader: &mut XmlReader<&[u8]>) -> Result<String> {
-    let mut paragraphs: Vec<String> = Vec::new();
-    let mut current_p = String::new();
+    let mut out = String::new();
+    let mut para_count = 0usize;
     let mut in_p = false;
     let mut in_t = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
                     b"p" => {
+                        if para_count > 0 {
+                            out.push('\n');
+                        }
+                        para_count += 1;
                         in_p = true;
-                        current_p.clear();
                     }
                     b"t" if in_p => {
                         in_t = true;
                     }
                     b"br" if in_p => {
-                        current_p.push('\n');
+                        out.push('\n');
                     }
                     b"tab" if in_p => {
-                        current_p.push('\t');
+                        out.push('\t');
                     }
                     _ => {}
                 }
@@ -1202,25 +1182,24 @@ fn read_tx_body_text(reader: &mut XmlReader<&[u8]>) -> Result<String> {
             Ok(Event::Empty(ref e)) => {
                 if in_p {
                     match e.local_name().as_ref() {
-                        b"br" => current_p.push('\n'),
-                        b"tab" => current_p.push('\t'),
+                        b"br" => out.push('\n'),
+                        b"tab" => out.push('\t'),
                         _ => {}
                     }
                 }
             }
             Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) if in_t => {
                 let decoded = super::xml_text(event);
-                current_p.push_str(&decoded);
+                out.push_str(&decoded);
             }
             Ok(Event::CData(ref e)) if in_t => {
-                current_p.push_str(&String::from_utf8_lossy(e.as_ref()));
+                out.push_str(&String::from_utf8_lossy(e.as_ref()));
             }
             Ok(Event::End(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
                     b"t" => in_t = false,
                     b"p" => {
-                        paragraphs.push(std::mem::take(&mut current_p));
                         in_p = false;
                     }
                     b"txBody" => break,
@@ -1233,18 +1212,16 @@ fn read_tx_body_text(reader: &mut XmlReader<&[u8]>) -> Result<String> {
         }
     }
 
-    Ok(paragraphs.join("\n"))
+    Ok(out)
 }
 
 /// Extract speaker notes text strictly from body placeholder shapes (`<p:ph type="body"/>`).
 fn parse_notes_slide_text(bytes: &[u8]) -> Result<String> {
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
     let mut out = String::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"sp"
                     && let Some(body) = read_notes_sp_body(&mut reader)?
@@ -1269,11 +1246,9 @@ fn read_notes_sp_body(reader: &mut XmlReader<&[u8]>) -> Result<Option<String>> {
     let mut is_body_placeholder = false;
     let mut body_text: Option<String> = None;
     let mut in_nv_sp_pr = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1333,7 +1308,6 @@ struct ChartSeries {
 
 fn parse_chart_xml(bytes: &[u8]) -> Result<Option<ParsedChart>> {
     let mut reader = XmlReader::from_reader(bytes);
-    let mut buf = Vec::new();
 
     let mut title = String::new();
     let mut categories: Vec<String> = Vec::new();
@@ -1343,8 +1317,7 @@ fn parse_chart_xml(bytes: &[u8]) -> Result<Option<ParsedChart>> {
     let mut in_plot_area = false;
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1394,11 +1367,9 @@ fn parse_chart_xml(bytes: &[u8]) -> Result<Option<ParsedChart>> {
 fn read_chart_title(reader: &mut XmlReader<&[u8]>) -> Result<String> {
     let mut out = String::new();
     let mut in_text = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 if local.as_ref() == b"t" || local.as_ref() == b"v" {
@@ -1432,11 +1403,9 @@ fn read_chart_series(
     let mut name = String::new();
     let mut cats: Vec<String> = Vec::new();
     let mut vals: Vec<String> = Vec::new();
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1498,11 +1467,9 @@ fn read_chart_points(
     let mut current_pt_idx: Option<usize> = None;
     let mut current_v = String::new();
     let mut in_v = false;
-    let mut buf = Vec::new();
 
     loop {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 if local.as_ref() == b"pt" {
@@ -1587,10 +1554,8 @@ fn format_chart_number(raw: &str) -> String {
 
 fn skip_element(reader: &mut XmlReader<&[u8]>, target_local: &[u8]) -> Result<()> {
     let mut depth: usize = 1;
-    let mut buf = Vec::new();
     while depth > 0 {
-        buf.clear();
-        match reader.read_event_into(&mut buf) {
+        match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == target_local {
                     depth += 1;
@@ -1649,11 +1614,38 @@ fn attr_by_local(e: &BytesStart<'_>, local: &[u8]) -> Option<String> {
 }
 
 fn attr_i64(e: &BytesStart<'_>, key: &[u8]) -> Option<i64> {
-    attr_str(e, key)?.trim().parse::<i64>().ok()
+    for attr in e.attributes().flatten() {
+        if attr.key.as_ref() == key {
+            return std::str::from_utf8(attr.value.as_ref())
+                .ok()?
+                .trim()
+                .parse::<i64>()
+                .ok();
+        }
+    }
+    None
 }
 
 fn attr_usize(e: &BytesStart<'_>, key: &[u8]) -> Option<usize> {
-    attr_str(e, key)?.trim().parse::<usize>().ok()
+    for attr in e.attributes().flatten() {
+        if attr.key.as_ref() == key {
+            return std::str::from_utf8(attr.value.as_ref())
+                .ok()?
+                .trim()
+                .parse::<usize>()
+                .ok();
+        }
+    }
+    None
+}
+
+fn trim_string_in_place(s: &mut String) {
+    let trimmed_end_len = s.trim_end().len();
+    s.truncate(trimmed_end_len);
+    let leading = s.len().saturating_sub(s.trim_start().len());
+    if leading > 0 {
+        s.drain(..leading);
+    }
 }
 
 fn attr_bool(e: &BytesStart<'_>, key: &[u8]) -> bool {

@@ -60,11 +60,6 @@ pub use self::zip_archive::ZipConverter;
 
 use crate::{Error, Result};
 
-/// Escape characters that would break a Markdown table cell.
-pub(crate) fn escape_cell(s: &str) -> String {
-    crate::markdown::escape_table_cell(s)
-}
-
 /// Decode `bytes` to UTF-8 text using an optional `charset_hint`, BOM detection,
 /// or UTF-8 fallback.
 ///

@@ -40,6 +40,8 @@ struct LazyLoader<'a> {
     objstm_cache: HashMap<u32, HashMap<u32, Object>>,
     doc: Document,
     loaded: HashSet<ObjectId>,
+    traversed_resources: HashSet<ObjectId>,
+    traversed_fonts: HashSet<ObjectId>,
     keep_image_bytes: bool,
 }
 
@@ -75,6 +77,8 @@ pub(crate) fn try_load_reachable(
         objstm_cache: HashMap::new(),
         doc,
         loaded: HashSet::new(),
+        traversed_resources: HashSet::new(),
+        traversed_fonts: HashSet::new(),
         keep_image_bytes,
     };
 
@@ -112,13 +116,13 @@ impl LazyLoader<'_> {
         let loc = *self.xref.get(&id.0)?;
         let obj = match loc {
             XrefLoc::Normal(off) => self.parse_indirect_at(off, keep_stream_bytes)?,
-            XrefLoc::Compressed { stm_num } => self.load_from_objstm(stm_num, id.0)?,
+            XrefLoc::Compressed { stm_num } => self.load_from_objstm(stm_num, id.0, true)?,
         };
         self.doc.objects.insert(id, obj);
         Some(())
     }
 
-    fn load_from_objstm(&mut self, stm_num: u32, target_num: u32) -> Option<Object> {
+    fn load_from_objstm(&mut self, stm_num: u32, target_num: u32, take: bool) -> Option<Object> {
         if !self.objstm_cache.contains_key(&stm_num) {
             let Some(&XrefLoc::Normal(off)) = self.xref.get(&stm_num) else {
                 return None;
@@ -164,10 +168,16 @@ impl LazyLoader<'_> {
             }
             self.objstm_cache.insert(stm_num, map);
         }
-        self.objstm_cache
-            .get(&stm_num)
-            .and_then(|m| m.get(&target_num))
-            .cloned()
+        if take {
+            self.objstm_cache
+                .get_mut(&stm_num)
+                .and_then(|m| m.remove(&target_num))
+        } else {
+            self.objstm_cache
+                .get(&stm_num)
+                .and_then(|m| m.get(&target_num))
+                .cloned()
+        }
     }
 
     fn parse_indirect_at(&mut self, offset: usize, keep_stream_bytes: bool) -> Option<Object> {
@@ -218,7 +228,9 @@ impl LazyLoader<'_> {
                 let loc = *self.xref.get(&id.0)?;
                 let obj = match loc {
                     XrefLoc::Normal(off) => self.parse_indirect_at(off, false)?,
-                    XrefLoc::Compressed { stm_num } => self.load_from_objstm(stm_num, id.0)?,
+                    XrefLoc::Compressed { stm_num } => {
+                        self.load_from_objstm(stm_num, id.0, false)?
+                    }
                 };
                 obj.as_i64().ok().and_then(|v| usize::try_from(v).ok())
             }
@@ -320,6 +332,9 @@ impl LazyLoader<'_> {
         let res_dict = match obj {
             Object::Dictionary(d) => Some(d.clone()),
             Object::Reference(id) => {
+                if !self.traversed_resources.insert(*id) {
+                    return;
+                }
                 if self.load_object(*id, false).is_none() {
                     return;
                 }
@@ -385,6 +400,9 @@ impl LazyLoader<'_> {
         let fdict = match obj {
             Object::Dictionary(d) => Some(d.clone()),
             Object::Reference(id) => {
+                if !self.traversed_fonts.insert(*id) {
+                    return;
+                }
                 let _ = self.load_object(*id, false);
                 self.doc
                     .objects

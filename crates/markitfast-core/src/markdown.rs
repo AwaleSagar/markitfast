@@ -202,6 +202,71 @@ pub fn heading(level: u8, text: &str) -> String {
     out
 }
 
+/// Escape characters that would break a GitHub-Flavored Markdown table cell
+/// and append the result directly to `out` without intermediate allocation.
+///
+/// - Replaces `\r\n`, `\n`, and `\r` with a single space `" "`.
+/// - Escapes `|` as `\|` and doubles any immediately preceding backslashes so
+///   literal backslashes before a pipe do not escape the pipe's escape.
+pub fn write_escaped_table_cell(out: &mut String, text: &str) {
+    let bytes = text.as_bytes();
+    let mut run_start = 0usize;
+    let mut i = 0usize;
+
+    while let Some(&b) = bytes.get(i) {
+        if !matches!(b, b'\\' | b'|' | b'\r' | b'\n') {
+            i += 1;
+            continue;
+        }
+        if run_start < i
+            && let Some(span) = text.get(run_start..i)
+        {
+            out.push_str(span);
+        }
+        match b {
+            b'\\' => {
+                let bs_start = i;
+                while bytes.get(i) == Some(&b'\\') {
+                    i += 1;
+                }
+                if let Some(bs_span) = text.get(bs_start..i) {
+                    if bytes.get(i) == Some(&b'|') {
+                        out.push_str(bs_span);
+                        out.push_str(bs_span);
+                        out.push_str("\\|");
+                        i += 1;
+                    } else {
+                        out.push_str(bs_span);
+                    }
+                }
+            }
+            b'|' => {
+                out.push_str("\\|");
+                i += 1;
+            }
+            b'\r' => {
+                i += 1;
+                if bytes.get(i) == Some(&b'\n') {
+                    i += 1;
+                }
+                out.push(' ');
+            }
+            _ => {
+                // `b'\n'`
+                i += 1;
+                out.push(' ');
+            }
+        }
+        run_start = i;
+    }
+
+    if run_start < bytes.len()
+        && let Some(tail) = text.get(run_start..)
+    {
+        out.push_str(tail);
+    }
+}
+
 /// Escape characters that would break a GitHub-Flavored Markdown table cell.
 ///
 /// - Replaces `\r\n`, `\n`, and `\r` with a single space `" "`.
@@ -209,47 +274,8 @@ pub fn heading(level: u8, text: &str) -> String {
 ///   literal backslashes before a pipe do not escape the pipe's escape.
 pub fn escape_table_cell(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    let mut pending_backslashes = 0usize;
-
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\\' => {
-                pending_backslashes += 1;
-            }
-            '|' => {
-                for _ in 0..(pending_backslashes * 2) {
-                    out.push('\\');
-                }
-                pending_backslashes = 0;
-                out.push_str("\\|");
-            }
-            '\r' => {
-                flush_backslashes(&mut out, &mut pending_backslashes);
-                if chars.peek() == Some(&'\n') {
-                    let _ = chars.next();
-                }
-                out.push(' ');
-            }
-            '\n' => {
-                flush_backslashes(&mut out, &mut pending_backslashes);
-                out.push(' ');
-            }
-            other => {
-                flush_backslashes(&mut out, &mut pending_backslashes);
-                out.push(other);
-            }
-        }
-    }
-    flush_backslashes(&mut out, &mut pending_backslashes);
+    write_escaped_table_cell(&mut out, text);
     out
-}
-
-fn flush_backslashes(out: &mut String, count: &mut usize) {
-    for _ in 0..*count {
-        out.push('\\');
-    }
-    *count = 0;
 }
 
 /// Format a GFM table given a header slice and body rows.
@@ -270,7 +296,9 @@ where
         return String::new();
     }
 
-    let mut out = String::new();
+    let estimated =
+        (rows.len().saturating_add(2)).saturating_mul(width.saturating_mul(8).saturating_add(2));
+    let mut out = String::with_capacity(estimated);
     write_table_row(&mut out, headers, width);
     write_separator_row(&mut out, width);
     for row in rows {
@@ -298,7 +326,7 @@ fn write_table_row<C: AsRef<str>>(out: &mut String, cells: &[C], width: usize) {
     for col in 0..width {
         out.push(' ');
         if let Some(cell) = cells.get(col) {
-            out.push_str(&escape_table_cell(cell.as_ref()));
+            write_escaped_table_cell(out, cell.as_ref());
         }
         out.push_str(" |");
     }
@@ -568,6 +596,40 @@ pub fn list_item(depth: usize, marker: ListMarker, text: &str) -> String {
     out
 }
 
+/// Normalize Markdown output in place, matching [`normalize_output`].
+///
+/// Performs a fast read-only scan first and returns immediately with zero
+/// allocation or copying when `text` is already normalized.
+pub fn normalize_output_in_place(text: &mut String) {
+    if is_already_normalized(text) {
+        return;
+    }
+    *text = normalize_output(text);
+}
+
+fn is_already_normalized(input: &str) -> bool {
+    let mut consecutive_newlines = 0usize;
+    for (idx, raw_line) in input.split('\n').enumerate() {
+        if idx > 0 {
+            consecutive_newlines += 1;
+            if consecutive_newlines > 2 {
+                return false;
+            }
+        }
+        if raw_line.ends_with('\r') {
+            return false;
+        }
+        let trimmed = raw_line.trim_end();
+        if trimmed.len() != raw_line.len() {
+            return false;
+        }
+        if !trimmed.is_empty() {
+            consecutive_newlines = 0;
+        }
+    }
+    true
+}
+
 /// Normalize Markdown output matching Microsoft MarkItDown `v0.1.10`'s global post-processing:
 ///
 /// 1. Converts `\r\n` line endings to `\n`.
@@ -733,6 +795,15 @@ mod tests {
             normalize_output("| Name | Age |\n| --- | --- |\n| Alice | 30 |\n"),
             "| Name | Age |\n| --- | --- |\n| Alice | 30 |\n"
         );
+
+        let mut already_clean = "| Name | Age |\n| --- | --- |\n| Alice | 30 |\n".to_string();
+        let ptr_before = already_clean.as_ptr();
+        normalize_output_in_place(&mut already_clean);
+        assert_eq!(already_clean.as_ptr(), ptr_before);
+
+        let mut dirty = "Hello   \r\n\r\n\r\nWorld\t\r\n".to_string();
+        normalize_output_in_place(&mut dirty);
+        assert_eq!(dirty, "Hello\n\nWorld\n");
     }
 
     #[test]

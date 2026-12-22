@@ -64,18 +64,6 @@ const TIMES_BOLD_WIDTHS: [u16; 95] = [
     278, 833, 556, 500, 556, 556, 444, 389, 333, 556, 500, 722, 500, 500, 444, 394, 220, 394, 520,
 ];
 
-/// A decoded glyph run produced from a PDF string operand.
-#[derive(Debug, Clone)]
-pub(crate) struct DecodedGlyph {
-    /// Decoded UTF-8 text (already ligature-expanded).
-    pub(crate) text: String,
-    /// Glyph advance width in 1/1000 text-space units.
-    pub(crate) width_1000: f64,
-    /// `true` when the raw character code was a single-byte ASCII space (`0x20`),
-    /// which triggers PDF word-spacing (`Tw`) per ISO 32000-1 §9.3.3.
-    pub(crate) is_word_space_code: bool,
-}
-
 /// Parsed representation of a single PDF font dictionary, cached per font `ObjectId`.
 #[derive(Debug, Clone)]
 pub(crate) struct PdfFont {
@@ -85,10 +73,10 @@ pub(crate) struct PdfFont {
     pub(crate) is_composite: bool,
     /// Whether this composite font uses `Identity-H` or `Identity-V` encoding.
     pub(crate) is_identity_cid: bool,
-    /// Parsed `/ToUnicode` CMap, if present.
+    /// Parsed `/ToUnicode` CMap, if present (ligatures and control chars pre-expanded).
     to_unicode: Option<ToUnicodeMap>,
-    /// Single-byte encoding lookup table (for simple fonts or fallback).
-    single_byte_map: Vec<Option<String>>,
+    /// Pre-expanded 256-entry single-byte encoding lookup table (includes ASCII/WinAnsi fallback).
+    single_byte_map: Vec<Box<str>>,
     /// Per-code glyph widths for simple fonts (0..=255) in 1/1000 text-space units.
     simple_widths: Vec<Option<f64>>,
     /// Per-CID glyph widths for composite fonts.
@@ -125,7 +113,9 @@ impl PdfFont {
             is_composite: false,
             is_identity_cid: false,
             to_unicode: None,
-            single_byte_map: build_named_encoding_table(BaseEncodingKind::WinAnsi),
+            single_byte_map: finalize_single_byte_table(build_named_encoding_table(
+                BaseEncodingKind::WinAnsi,
+            )),
             simple_widths: vec![None; 256],
             cid_widths: HashMap::new(),
             default_width: 500.0,
@@ -324,124 +314,110 @@ impl PdfFont {
         }
     }
 
-    /// Decode a PDF string byte slice into positioned glyph runs with advance widths.
-    pub(crate) fn decode_string(&self, bytes: &[u8]) -> Vec<DecodedGlyph> {
+    /// Stream decoded glyph runs from a PDF string byte slice directly to `f` without
+    /// per-glyph heap allocations.
+    ///
+    /// Arguments passed to `f`: `(decoded_text, width_1000, is_word_space_code)`.
+    pub(crate) fn decode_each<E>(
+        &self,
+        bytes: &[u8],
+        mut f: impl FnMut(&str, f64, bool) -> Result<(), E>,
+    ) -> Result<(), E> {
         if bytes.is_empty() {
-            return Vec::new();
+            return Ok(());
         }
-        let mut out = Vec::with_capacity(bytes.len());
 
         if let Some(ref cmap) = self.to_unicode {
-            self.decode_with_cmap(bytes, cmap, &mut out);
-            return out;
+            return self.decode_with_cmap(bytes, cmap, &mut f);
         }
 
         if self.is_composite {
-            self.decode_composite_fallback(bytes, &mut out);
-            return out;
+            return self.decode_composite_fallback(bytes, &mut f);
         }
 
         for &b in bytes {
-            let text = self.decode_single_byte(b);
-            let width_1000 = self.width_for_single_byte(b, &text);
-            out.push(DecodedGlyph {
-                text,
-                width_1000,
-                is_word_space_code: b == 0x20,
-            });
+            let text = self.single_byte_str(b);
+            let width_1000 = self.width_for_single_byte(b, text);
+            f(text, width_1000, b == 0x20)?;
         }
-        out
+        Ok(())
     }
 
-    fn decode_with_cmap(&self, bytes: &[u8], cmap: &ToUnicodeMap, out: &mut Vec<DecodedGlyph>) {
+    fn decode_with_cmap<E>(
+        &self,
+        bytes: &[u8],
+        cmap: &ToUnicodeMap,
+        f: &mut impl FnMut(&str, f64, bool) -> Result<(), E>,
+    ) -> Result<(), E> {
         let mut i = 0usize;
+        let mut utf8_buf = [0u8; 4];
         while i < bytes.len() {
             if let Some((code, consumed, mapped)) = cmap.match_at(bytes, i, self.is_composite) {
-                let text = expand_ligatures(mapped);
                 let width_1000 = if consumed == 1 && !self.is_composite {
                     #[expect(
                         clippy::cast_possible_truncation,
                         reason = "consumed == 1 guarantees code fits in u8"
                     )]
                     let b = code as u8;
-                    self.width_for_single_byte(b, &text)
+                    self.width_for_single_byte(b, mapped)
                 } else {
-                    self.width_for_cid(code, &text)
+                    self.width_for_cid(code, mapped)
                 };
-                out.push(DecodedGlyph {
-                    text,
-                    width_1000,
-                    is_word_space_code: consumed == 1 && code == 0x20,
-                });
+                f(mapped, width_1000, consumed == 1 && code == 0x20)?;
                 i += consumed;
             } else if self.is_composite && i + 1 < bytes.len() {
                 let hi = bytes.get(i).copied().unwrap_or(0);
                 let lo = bytes.get(i + 1).copied().unwrap_or(0);
                 let cid = u16::from_be_bytes([hi, lo]);
                 let text = if self.is_identity_cid {
-                    decode_identity_cid(cid)
+                    decode_identity_cid_buf(cid, &mut utf8_buf)
                 } else {
-                    String::new()
+                    ""
                 };
-                let width_1000 = self.width_for_cid(u32::from(cid), &text);
-                out.push(DecodedGlyph {
-                    text,
-                    width_1000,
-                    is_word_space_code: false,
-                });
+                let width_1000 = self.width_for_cid(u32::from(cid), text);
+                f(text, width_1000, false)?;
                 i += 2;
             } else {
                 let b = bytes.get(i).copied().unwrap_or(0);
-                let text = self.decode_single_byte(b);
-                let width_1000 = self.width_for_single_byte(b, &text);
-                out.push(DecodedGlyph {
-                    text,
-                    width_1000,
-                    is_word_space_code: b == 0x20,
-                });
+                let text = self.single_byte_str(b);
+                let width_1000 = self.width_for_single_byte(b, text);
+                f(text, width_1000, b == 0x20)?;
                 i += 1;
             }
         }
+        Ok(())
     }
 
-    fn decode_composite_fallback(&self, bytes: &[u8], out: &mut Vec<DecodedGlyph>) {
+    fn decode_composite_fallback<E>(
+        &self,
+        bytes: &[u8],
+        f: &mut impl FnMut(&str, f64, bool) -> Result<(), E>,
+    ) -> Result<(), E> {
         let mut i = 0usize;
+        let mut utf8_buf = [0u8; 4];
         while i + 1 < bytes.len() {
             let hi = bytes.get(i).copied().unwrap_or(0);
             let lo = bytes.get(i + 1).copied().unwrap_or(0);
             let cid = u16::from_be_bytes([hi, lo]);
-            let text = decode_identity_cid(cid);
-            let width_1000 = self.width_for_cid(u32::from(cid), &text);
-            out.push(DecodedGlyph {
-                text,
-                width_1000,
-                is_word_space_code: false,
-            });
+            let text = decode_identity_cid_buf(cid, &mut utf8_buf);
+            let width_1000 = self.width_for_cid(u32::from(cid), text);
+            f(text, width_1000, false)?;
             i += 2;
         }
         if i < bytes.len() {
             let b = bytes.get(i).copied().unwrap_or(0);
-            let text = self.decode_single_byte(b);
-            let width_1000 = self.width_for_single_byte(b, &text);
-            out.push(DecodedGlyph {
-                text,
-                width_1000,
-                is_word_space_code: b == 0x20,
-            });
+            let text = self.single_byte_str(b);
+            let width_1000 = self.width_for_single_byte(b, text);
+            f(text, width_1000, b == 0x20)?;
         }
+        Ok(())
     }
 
-    fn decode_single_byte(&self, byte: u8) -> String {
-        if let Some(Some(mapped)) = self.single_byte_map.get(usize::from(byte)) {
-            return expand_ligatures(mapped);
-        }
-        if (0x20..=0x7E).contains(&byte) {
-            return char::from(byte).to_string();
-        }
-        if let Some(ch) = decode_win_ansi_byte(byte) {
-            return expand_ligatures(&ch.to_string());
-        }
-        String::new()
+    #[inline]
+    fn single_byte_str(&self, byte: u8) -> &str {
+        self.single_byte_map
+            .get(usize::from(byte))
+            .map_or("", Box::as_ref)
     }
 
     fn width_for_single_byte(&self, byte: u8, decoded: &str) -> f64 {
@@ -466,6 +442,7 @@ impl PdfFont {
 
 /// Decode a PDF text string (from `/Info /Title`, bookmarks, etc.) using UTF-16BE BOM,
 /// UTF-8 BOM, or `PDFDocEncoding`.
+#[cfg(test)]
 pub(crate) fn decode_pdf_text_string(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFE, 0xFF]) {
         let rest = bytes.get(2..).unwrap_or(&[]);
@@ -518,11 +495,15 @@ struct CodeSpaceRange {
 }
 
 /// Parsed `/ToUnicode` CMap supporting 1..=4-byte source codes and UTF-16BE targets.
+///
+/// All stored strings have ligatures and control characters pre-expanded at parse time.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ToUnicodeMap {
     codespaces: Vec<CodeSpaceRange>,
-    /// Lookup tables indexed by `byte_len - 1` (0..4).
-    maps: [HashMap<u32, String>; 4],
+    /// Direct O(1) lookup table for 1-byte source codes (0..=255), allocated lazily.
+    one_byte: Option<Box<[Option<Box<str>>; 256]>>,
+    /// Lookup tables for 2-, 3-, and 4-byte codes indexed by `byte_len - 2` (0..3).
+    multi_byte: [HashMap<u32, Box<str>>; 3],
     /// Byte lengths that have at least one mapping, in lookup preference order.
     active_lengths: Vec<usize>,
 }
@@ -530,7 +511,41 @@ pub(crate) struct ToUnicodeMap {
 impl ToUnicodeMap {
     /// Returns `true` if the CMap contains no character mappings.
     pub(crate) fn is_empty(&self) -> bool {
-        self.maps.iter().all(HashMap::is_empty)
+        self.one_byte.is_none() && self.multi_byte.iter().all(HashMap::is_empty)
+    }
+
+    fn insert_decoded(&mut self, byte_len: usize, code: u32, raw_decoded: &str) {
+        if raw_decoded.is_empty() {
+            return;
+        }
+        let expanded: Box<str> = expand_ligatures(raw_decoded).into_boxed_str();
+        if byte_len == 1 {
+            if let Ok(b) = u8::try_from(code) {
+                let table = self
+                    .one_byte
+                    .get_or_insert_with(|| Box::new(std::array::from_fn(|_| None)));
+                if let Some(slot) = table.get_mut(usize::from(b)) {
+                    *slot = Some(expanded);
+                }
+            }
+        } else if (2..=4).contains(&byte_len)
+            && let Some(map) = self.multi_byte.get_mut(byte_len - 2)
+        {
+            map.insert(code, expanded);
+        }
+    }
+
+    #[inline]
+    fn get_code(&self, byte_len: usize, code: u32) -> Option<&str> {
+        if byte_len == 1 {
+            let b = u8::try_from(code).ok()?;
+            self.one_byte.as_deref()?.get(usize::from(b))?.as_deref()
+        } else {
+            self.multi_byte
+                .get(byte_len.checked_sub(2)?)?
+                .get(&code)
+                .map(Box::as_ref)
+        }
     }
 
     /// Parse raw `/ToUnicode` CMap stream bytes.
@@ -613,11 +628,7 @@ impl ToUnicodeMap {
                                     let mut cur_dst = dst_start.clone();
                                     for code in lo..=hi {
                                         let decoded = decode_utf16be(&cur_dst);
-                                        if !decoded.is_empty()
-                                            && let Some(map) = cmap.maps.get_mut(byte_len - 1)
-                                        {
-                                            map.insert(code, decoded);
-                                        }
+                                        cmap.insert_decoded(byte_len, code, &decoded);
                                         increment_be_bytes(&mut cur_dst);
                                     }
                                 }
@@ -639,12 +650,7 @@ impl ToUnicodeMap {
                                                 && code <= hi
                                             {
                                                 let decoded = decode_utf16be(dst);
-                                                if !decoded.is_empty()
-                                                    && let Some(map) =
-                                                        cmap.maps.get_mut(byte_len - 1)
-                                                {
-                                                    map.insert(code, decoded);
-                                                }
+                                                cmap.insert_decoded(byte_len, code, &decoded);
                                             }
                                             offset = offset.saturating_add(1);
                                             j += 1;
@@ -669,8 +675,11 @@ impl ToUnicodeMap {
         }
 
         // Determine active byte lengths in order.
-        for len in 1..=4 {
-            if cmap.maps.get(len - 1).is_some_and(|m| !m.is_empty()) {
+        if cmap.one_byte.is_some() {
+            cmap.active_lengths.push(1);
+        }
+        for len in 2..=4 {
+            if cmap.multi_byte.get(len - 2).is_some_and(|m| !m.is_empty()) {
                 cmap.active_lengths.push(len);
             }
         }
@@ -684,11 +693,7 @@ impl ToUnicodeMap {
         }
         let code = bytes_to_u32(src);
         let decoded = decode_utf16be(dst);
-        if !decoded.is_empty()
-            && let Some(map) = self.maps.get_mut(byte_len - 1)
-        {
-            map.insert(code, decoded);
-        }
+        self.insert_decoded(byte_len, code, &decoded);
     }
 
     /// Match the next code at `bytes[pos..]` against codespace ranges and mappings.
@@ -707,10 +712,9 @@ impl ToUnicodeMap {
                     let code = bytes_to_u32(slice);
                     if code >= cs.lo
                         && code <= cs.hi
-                        && let Some(mapped) =
-                            self.maps.get(cs.byte_len - 1).and_then(|m| m.get(&code))
+                        && let Some(mapped) = self.get_code(cs.byte_len, code)
                     {
-                        return Some((code, cs.byte_len, mapped.as_str()));
+                        return Some((code, cs.byte_len, mapped));
                     }
                 }
             }
@@ -723,8 +727,8 @@ impl ToUnicodeMap {
                     && let Some(slice) = bytes.get(pos..pos + len)
                 {
                     let code = bytes_to_u32(slice);
-                    if let Some(mapped) = self.maps.get(len - 1).and_then(|m| m.get(&code)) {
-                        return Some((code, len, mapped.as_str()));
+                    if let Some(mapped) = self.get_code(len, code) {
+                        return Some((code, len, mapped));
                     }
                 }
             }
@@ -734,8 +738,8 @@ impl ToUnicodeMap {
                     && let Some(slice) = bytes.get(pos..pos + len)
                 {
                     let code = bytes_to_u32(slice);
-                    if let Some(mapped) = self.maps.get(len - 1).and_then(|m| m.get(&code)) {
-                        return Some((code, len, mapped.as_str()));
+                    if let Some(mapped) = self.get_code(len, code) {
+                        return Some((code, len, mapped));
                     }
                 }
             }
@@ -901,13 +905,25 @@ pub(crate) fn decode_utf16be(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn decode_identity_cid(cid: u16) -> String {
+fn decode_identity_cid_buf(cid: u16, buf: &mut [u8; 4]) -> &str {
     if cid == 0 {
-        return String::new();
+        return "";
     }
-    char::from_u32(u32::from(cid))
-        .map(|c| expand_ligatures(&c.to_string()))
-        .unwrap_or_default()
+    let Some(ch) = char::from_u32(u32::from(cid)) else {
+        return "";
+    };
+    match ch {
+        '\u{FB00}' => "ff",
+        '\u{FB01}' => "fi",
+        '\u{FB02}' => "fl",
+        '\u{FB03}' => "ffi",
+        '\u{FB04}' => "ffl",
+        '\u{FB05}' | '\u{FB06}' => "st",
+        '\u{00A0}' => " ",
+        '\0' | '\u{FEFF}' => "",
+        c if c.is_control() && !matches!(c, '\t' | '\n' | '\r') => "",
+        other => other.encode_utf8(buf),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -929,7 +945,7 @@ fn build_single_byte_encoding(
     descriptor: Option<&Dictionary>,
     base_lower: &str,
     allow_type1_probe: bool,
-) -> Vec<Option<String>> {
+) -> Vec<Box<str>> {
     let default_kind = if base_lower.contains("symbol") {
         BaseEncodingKind::Symbol
     } else if base_lower.contains("mac") {
@@ -990,7 +1006,24 @@ fn build_single_byte_encoding(
         *slot = Some(" ".to_string());
     }
 
-    table
+    finalize_single_byte_table(table)
+}
+
+/// Pre-expand ligatures, strip control characters, and bake ASCII/WinAnsi fallbacks
+/// into a flat 256-entry lookup table so glyph decoding performs zero allocations.
+fn finalize_single_byte_table(table: Vec<Option<String>>) -> Vec<Box<str>> {
+    let mut out = Vec::with_capacity(256);
+    for b in 0u8..=255u8 {
+        let entry = match table.get(usize::from(b)).and_then(Option::as_deref) {
+            Some(mapped) => expand_ligatures(mapped),
+            None if (0x20..=0x7E).contains(&b) => char::from(b).to_string(),
+            None => decode_win_ansi_byte(b)
+                .map(|ch| expand_ligatures(&ch.to_string()))
+                .unwrap_or_default(),
+        };
+        out.push(entry.into_boxed_str());
+    }
+    out
 }
 
 fn named_encoding_kind(name: &[u8], fallback: BaseEncodingKind) -> BaseEncodingKind {

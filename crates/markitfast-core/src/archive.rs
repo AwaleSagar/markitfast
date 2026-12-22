@@ -5,7 +5,9 @@
 //! unpacked-byte, entry-count, compression-ratio, nesting-depth, and timeout budgets
 //! are enforced consistently without trusting untrusted archive headers.
 
+use std::collections::HashMap;
 use std::io::{Cursor, Read, Seek};
+use std::sync::OnceLock;
 
 use flate2::read::DeflateDecoder;
 use zip::read::ZipFile;
@@ -43,6 +45,7 @@ pub struct ZipEntryData {
 /// [`ConversionContext`] budgets on every read.
 pub struct BoundedZipArchive<R: Read + Seek> {
     inner: ZipArchive<R>,
+    case_insensitive_index: OnceLock<HashMap<String, usize>>,
 }
 
 impl<R: Read + Seek> BoundedZipArchive<R> {
@@ -69,13 +72,50 @@ impl<R: Read + Seek> BoundedZipArchive<R> {
     ///
     /// Useful for repairing OOXML archives whose local/central headers differ in casing.
     pub fn find_entry_index_case_insensitive(&self, target: &str) -> Option<usize> {
-        let normalized_target = normalize_lookup_path(target);
-        for (idx, name) in self.inner.file_names().enumerate() {
-            if name.is_ok_and(|path| normalize_lookup_path(&path) == normalized_target) {
-                return Some(idx);
+        let index = self.case_insensitive_index.get_or_init(|| {
+            let mut map = HashMap::with_capacity(self.inner.len());
+            for (idx, name) in self.inner.file_names().enumerate() {
+                if let Ok(path) = name {
+                    map.entry(normalize_lookup_path(&path)).or_insert(idx);
+                }
             }
+            map
+        });
+        let normalized_target = normalize_lookup_path(target);
+        index.get(&normalized_target).copied()
+    }
+
+    /// Validate an entry by central-directory `index` against all limits in `ctx`
+    /// without retaining the decompressed bytes in memory.
+    ///
+    /// Streams decompression through a fixed-size stack buffer, enforcing codec,
+    /// per-member size, cumulative unpacked bytes, compression ratio, entry count,
+    /// and timeout budgets identically to [`Self::read_entry_by_index`].
+    ///
+    /// # Errors
+    ///
+    /// Returns a terminal resource-limit error ([`Error::MemberSizeLimitExceeded`],
+    /// [`Error::UnpackedLimitExceeded`], [`Error::ArchiveEntryLimitExceeded`],
+    /// [`Error::CompressionRatioExceeded`], [`Error::UnsupportedArchiveCodec`],
+    /// [`Error::Timeout`]) or [`Error::Conversion`] if the entry is corrupt.
+    pub fn validate_entry_by_index(
+        &mut self,
+        index: usize,
+        ctx: &ConversionContext<'_>,
+    ) -> Result<()> {
+        ctx.check_timeout()?;
+        let mut entry = self
+            .inner
+            .by_index(index)
+            .map_err(|e| map_entry_open_error(e, &format!("failed to open zip entry #{index}")))?;
+        let _ = entry
+            .name()
+            .map_err(|e| map_entry_open_error(e, "invalid zip entry name"))?;
+        if entry.is_dir() {
+            ctx.tracker().record_archive_entry()?;
+            return Ok(());
         }
-        None
+        validate_zip_entry_bounded(&mut entry, ctx)
     }
 
     /// Read an entry by central-directory `index`, enforcing all limits in `ctx`.
@@ -188,13 +228,18 @@ pub fn open_zip_archive<'a, 'c>(
         .map_err(|e| Error::Conversion(format!("invalid zip archive: {e}")))?;
 
     let max_entries = child_ctx.tracker().max_entries();
-    let cd_count = scan_central_directory(bytes, max_entries.saturating_add(1))
-        .map(|entries| entries.len())
-        .unwrap_or(0);
+    let cd_count =
+        count_central_directory_entries(bytes, max_entries.saturating_add(1)).unwrap_or(0);
     let entry_count = inner.len().max(cd_count);
     check_entry_count(entry_count, &child_ctx)?;
 
-    Ok((BoundedZipArchive { inner }, child_ctx))
+    Ok((
+        BoundedZipArchive {
+            inner,
+            case_insensitive_index: OnceLock::new(),
+        },
+        child_ctx,
+    ))
 }
 
 /// A ZIP archive reader that preserves central-directory order even when an archive
@@ -282,7 +327,10 @@ pub fn open_zip_ordered<'a, 'c>(
         Some(entries) if entries.len() > inner.len() => {
             OrderedZipMode::DuplicateAware { bytes, entries }
         }
-        _ => OrderedZipMode::Standard(BoundedZipArchive { inner }),
+        _ => OrderedZipMode::Standard(BoundedZipArchive {
+            inner,
+            case_insensitive_index: OnceLock::new(),
+        }),
     };
 
     Ok((OrderedZipArchive { mode }, child_ctx))
@@ -330,6 +378,74 @@ pub fn read_zip_entry_bounded<R: Read>(
     let declared_size = entry.size();
     let compressed_size = entry.compressed_size();
     read_stream_bounded(entry, declared_size, compressed_size, ctx)
+}
+
+fn validate_zip_entry_bounded<R: Read>(
+    entry: &mut ZipFile<'_, R>,
+    ctx: &ConversionContext<'_>,
+) -> Result<()> {
+    let tracker = ctx.tracker();
+    ctx.check_timeout()?;
+    tracker.record_archive_entry()?;
+
+    match entry.compression() {
+        CompressionMethod::Stored | CompressionMethod::Deflated => {}
+        other => {
+            return Err(Error::UnsupportedArchiveCodec {
+                method: format!("{other:?}"),
+            });
+        }
+    }
+
+    let declared_size = entry.size();
+    let compressed_size = entry.compressed_size();
+    let max_member = tracker.max_member_bytes();
+    let remaining_total = tracker.remaining_unpacked_bytes();
+
+    if declared_size > u64::try_from(max_member).unwrap_or(u64::MAX) {
+        return Err(Error::MemberSizeLimitExceeded { limit: max_member });
+    }
+    if declared_size > u64::try_from(remaining_total).unwrap_or(u64::MAX) {
+        return Err(Error::UnpackedLimitExceeded {
+            limit: tracker.max_unpacked_bytes(),
+        });
+    }
+    tracker.check_compression_ratio(compressed_size, declared_size)?;
+
+    let hard_cap = max_member.min(remaining_total);
+    let take_limit = u64::try_from(hard_cap)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    let mut limited = entry.take(take_limit);
+    let mut chunk = [0u8; ENTRY_CHUNK_BYTES];
+    let mut total_read: usize = 0;
+
+    loop {
+        ctx.check_timeout()?;
+        let n = limited
+            .read(&mut chunk)
+            .map_err(|e| Error::Conversion(format!("failed to decompress zip entry: {e}")))?;
+        if n == 0 {
+            break;
+        }
+        total_read = total_read.saturating_add(n);
+        if total_read > max_member {
+            return Err(Error::MemberSizeLimitExceeded { limit: max_member });
+        }
+        tracker.record_unpacked_bytes(n)?;
+        tracker.check_compression_ratio(
+            compressed_size,
+            u64::try_from(total_read).unwrap_or(u64::MAX),
+        )?;
+    }
+
+    if u64::try_from(total_read).unwrap_or(u64::MAX) != declared_size {
+        return Err(Error::UnpackedLimitExceeded {
+            limit: tracker.max_unpacked_bytes(),
+        });
+    }
+
+    Ok(())
 }
 
 fn read_stream_bounded<R: Read>(
@@ -465,6 +581,77 @@ fn read_raw_cd_entry_bounded(
         is_dir: false,
         bytes: unpacked,
     })
+}
+
+/// Count standard (non-ZIP64) ZIP Central Directory entries without allocating.
+fn count_central_directory_entries(bytes: &[u8], max_scan: usize) -> Option<usize> {
+    if bytes.len() < 22 {
+        return None;
+    }
+    let min_pos = bytes.len().saturating_sub(MAX_EOCD_TAIL_BYTES);
+    let mut eocd_pos = None;
+    let mut pos = bytes.len() - 22;
+    loop {
+        if bytes.get(pos..pos + 4) == Some(EOCD_SIGNATURE.as_slice()) {
+            let comment_len = usize::from(read_u16_le(bytes, pos + 20).ok()?);
+            if pos + 22 + comment_len == bytes.len() {
+                eocd_pos = Some(pos);
+                break;
+            }
+        }
+        if pos == min_pos {
+            break;
+        }
+        pos -= 1;
+    }
+    let eocd_pos = eocd_pos?;
+
+    let total_entries = read_u16_le(bytes, eocd_pos + 10).ok()?;
+    let cd_size = read_u32_le(bytes, eocd_pos + 12).ok()?;
+    let cd_offset = read_u32_le(bytes, eocd_pos + 16).ok()?;
+    if total_entries == u16::MAX || cd_size == u32::MAX || cd_offset == u32::MAX {
+        return None;
+    }
+
+    let expected = usize::from(total_entries);
+    if expected > max_scan {
+        return Some(max_scan);
+    }
+
+    let cd_start = usize::try_from(cd_offset).ok()?;
+    let cd_len = usize::try_from(cd_size).ok()?;
+    let cd_end = cd_start.checked_add(cd_len)?;
+    if cd_end > bytes.len() {
+        return None;
+    }
+
+    let mut cursor = cd_start;
+    for _ in 0..expected {
+        let header = bytes.get(cursor..cursor.checked_add(46)?)?;
+        if header.get(0..4) != Some(CDFH_SIGNATURE.as_slice()) {
+            return None;
+        }
+        let compressed_size = read_u32_le(header, 20).ok()?;
+        let uncompressed_size = read_u32_le(header, 24).ok()?;
+        let name_len = usize::from(read_u16_le(header, 28).ok()?);
+        let extra_len = usize::from(read_u16_le(header, 30).ok()?);
+        let comment_len = usize::from(read_u16_le(header, 32).ok()?);
+        let local_offset = read_u32_le(header, 42).ok()?;
+        if compressed_size == u32::MAX || uncompressed_size == u32::MAX || local_offset == u32::MAX
+        {
+            return None;
+        }
+        cursor = cursor
+            .checked_add(46)?
+            .checked_add(name_len)?
+            .checked_add(extra_len)?
+            .checked_add(comment_len)?;
+        if cursor > cd_end {
+            return None;
+        }
+    }
+
+    Some(expected)
 }
 
 /// Scan standard (non-ZIP64) ZIP Central Directory headers in exact archive order.
@@ -714,6 +901,14 @@ mod tests {
         let (mut archive, child_ctx) = open_zip_archive(&zip_bytes, &ctx).unwrap();
         let err = archive.read_entry_by_index(0, &child_ctx).unwrap_err();
         assert!(matches!(err, Error::CompressionRatioExceeded { .. }));
+
+        let tracker2 = ResourceTracker::from_options(&opts);
+        let ctx2 = ConversionContext::new(&opts, &tracker2, None);
+        let (mut archive2, child_ctx2) = open_zip_archive(&zip_bytes, &ctx2).unwrap();
+        let err2 = archive2
+            .validate_entry_by_index(0, &child_ctx2)
+            .unwrap_err();
+        assert!(matches!(err2, Error::CompressionRatioExceeded { .. }));
     }
 
     #[test]

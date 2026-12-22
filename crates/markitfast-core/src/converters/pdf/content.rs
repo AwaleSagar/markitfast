@@ -12,6 +12,7 @@
 //! - Bounded stream decompression (`FlateDecode`, `ASCIIHexDecode`, `ASCII85Decode`,
 //!   `RunLengthDecode`, `LZWDecode`, and PNG/TIFF predictors).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::sync::Arc;
@@ -210,7 +211,7 @@ impl Matrix {
 #[derive(Debug, Clone)]
 struct GraphicsState {
     ctm: Matrix,
-    font_name: Option<Vec<u8>>,
+    active_font: Option<Arc<PdfFont>>,
     font_size: f64,
     char_space: f64,
     word_space: f64,
@@ -225,7 +226,7 @@ impl Default for GraphicsState {
     fn default() -> Self {
         Self {
             ctm: Matrix::IDENTITY,
-            font_name: None,
+            active_font: None,
             font_size: 12.0,
             char_space: 0.0,
             word_space: 0.0,
@@ -246,15 +247,15 @@ enum PathSeg {
 
 /// Operand parsed from a PDF content stream.
 #[derive(Debug, Clone)]
-enum Operand {
+enum Operand<'a> {
     Number(f64),
-    Name(Vec<u8>),
-    Str(Vec<u8>),
-    Array(Vec<Operand>),
+    Name(Cow<'a, [u8]>),
+    Str(Cow<'a, [u8]>),
+    ArrayRange { start: usize, len: usize },
     Other,
 }
 
-impl Operand {
+impl Operand<'_> {
     fn as_f64(&self) -> Option<f64> {
         match self {
             Self::Number(v) => Some(*v),
@@ -383,7 +384,9 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         font_scope: &HashMap<Vec<u8>, Arc<PdfFont>>,
         xobj_depth: u32,
     ) -> Result<()> {
-        let mut operands: Vec<Operand> = Vec::with_capacity(16);
+        let mut operands: Vec<Operand<'_>> = Vec::with_capacity(16);
+        let mut array_scratch: Vec<Operand<'_>> = Vec::with_capacity(64);
+        let mut run_text = String::with_capacity(128);
         let mut pos = 0usize;
         let default_font = PdfFont::shared_fallback_helvetica();
 
@@ -404,12 +407,14 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                         operands.push(Operand::Other);
                     } else {
                         let s = read_hex_string(data, &mut pos);
-                        operands.push(Operand::Str(s));
+                        operands.push(Operand::Str(Cow::Owned(s)));
                     }
                 }
                 b'[' => {
-                    let arr = read_array(data, &mut pos);
-                    operands.push(Operand::Array(arr));
+                    let start = array_scratch.len();
+                    read_array_into(data, &mut pos, &mut array_scratch);
+                    let len = array_scratch.len().saturating_sub(start);
+                    operands.push(Operand::ArrayRange { start, len });
                 }
                 b'/' => {
                     let name = read_name(data, &mut pos);
@@ -424,12 +429,15 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                             self.execute_operator(
                                 tok,
                                 &operands,
+                                &array_scratch,
+                                &mut run_text,
                                 resources_chain,
                                 font_scope,
                                 default_font,
                                 xobj_depth,
                             )?;
                             operands.clear();
+                            array_scratch.clear();
                         }
                     }
                 }
@@ -449,6 +457,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                         self.record_image_bbox();
                         skip_inline_image(data, &mut pos);
                         operands.clear();
+                        array_scratch.clear();
                     } else {
                         self.op_count += 1;
                         if self.op_count.is_multiple_of(TIMEOUT_CHECK_INTERVAL) {
@@ -457,12 +466,15 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                         self.execute_operator(
                             tok,
                             &operands,
+                            &array_scratch,
+                            &mut run_text,
                             resources_chain,
                             font_scope,
                             default_font,
                             xobj_depth,
                         )?;
                         operands.clear();
+                        array_scratch.clear();
                     }
                 }
             }
@@ -470,10 +482,16 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         Ok(())
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "interpreter passes reusable scratch buffers to avoid per-operator allocations"
+    )]
     fn execute_operator(
         &mut self,
         op: &[u8],
-        operands: &[Operand],
+        operands: &[Operand<'_>],
+        array_scratch: &[Operand<'_>],
+        run_text: &mut String,
         resources_chain: &[&'doc Dictionary],
         font_scope: &HashMap<Vec<u8>, Arc<PdfFont>>,
         default_font: &PdfFont,
@@ -562,7 +580,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                         operands.last().and_then(Operand::as_f64),
                     )
                 {
-                    self.gstate.font_name = Some(name.clone());
+                    self.gstate.active_font = font_scope.get(name.as_ref()).cloned();
                     self.gstate.font_size = size;
                 }
             }
@@ -618,22 +636,27 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
             // Text showing operators
             b"Tj" => {
                 if let Some(Operand::Str(bytes)) = operands.last() {
-                    let font = self.active_font(font_scope, default_font);
-                    self.emit_text_bytes(bytes, font)?;
+                    let font = self.gstate.active_font.clone();
+                    let font_ref = font.as_deref().unwrap_or(default_font);
+                    self.emit_text_bytes(bytes.as_ref(), font_ref, run_text)?;
                 }
             }
             b"TJ" => {
-                if let Some(Operand::Array(items)) = operands.last() {
-                    let font = self.active_font(font_scope, default_font);
-                    self.emit_tj_array(items, font)?;
+                if let Some(Operand::ArrayRange { start, len }) = operands.last()
+                    && let Some(items) = array_scratch.get(*start..start.saturating_add(*len))
+                {
+                    let font = self.gstate.active_font.clone();
+                    let font_ref = font.as_deref().unwrap_or(default_font);
+                    self.emit_tj_array(items, font_ref, run_text)?;
                 }
             }
             b"'" => {
                 self.tlm = Matrix::translate(0.0, -self.gstate.leading).mul(self.tlm);
                 self.tm = self.tlm;
                 if let Some(Operand::Str(bytes)) = operands.last() {
-                    let font = self.active_font(font_scope, default_font);
-                    self.emit_text_bytes(bytes, font)?;
+                    let font = self.gstate.active_font.clone();
+                    let font_ref = font.as_deref().unwrap_or(default_font);
+                    self.emit_text_bytes(bytes.as_ref(), font_ref, run_text)?;
                 }
             }
             b"\"" => {
@@ -648,15 +671,16 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                     self.gstate.char_space = ac;
                     self.tlm = Matrix::translate(0.0, -self.gstate.leading).mul(self.tlm);
                     self.tm = self.tlm;
-                    let font = self.active_font(font_scope, default_font);
-                    self.emit_text_bytes(bytes, font)?;
+                    let font = self.gstate.active_font.clone();
+                    let font_ref = font.as_deref().unwrap_or(default_font);
+                    self.emit_text_bytes(bytes.as_ref(), font_ref, run_text)?;
                 }
             }
 
             // XObject invocation (/Do): Form XObjects & Image XObjects
             b"Do" => {
                 if let Some(Operand::Name(name)) = operands.last() {
-                    self.invoke_xobject(name, resources_chain, font_scope, xobj_depth)?;
+                    self.invoke_xobject(name.as_ref(), resources_chain, font_scope, xobj_depth)?;
                 }
             }
 
@@ -720,21 +744,13 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         Ok(())
     }
 
-    fn active_font<'f>(
-        &self,
-        font_scope: &'f HashMap<Vec<u8>, Arc<PdfFont>>,
-        default_font: &'f PdfFont,
-    ) -> &'f PdfFont {
-        self.gstate
-            .font_name
-            .as_ref()
-            .and_then(|name| font_scope.get(name))
-            .map(Arc::as_ref)
-            .unwrap_or(default_font)
-    }
-
-    fn emit_tj_array(&mut self, items: &[Operand], font: &PdfFont) -> Result<()> {
-        let mut run_text = String::new();
+    fn emit_tj_array(
+        &mut self,
+        items: &[Operand<'_>],
+        font: &PdfFont,
+        run_text: &mut String,
+    ) -> Result<()> {
+        run_text.clear();
         let mut run_start_tm = self.tm;
         let mut has_run = false;
 
@@ -744,9 +760,9 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
             match item {
                 Operand::Str(bytes) => {
                     self.process_decoded_into_run(
-                        bytes,
+                        bytes.as_ref(),
                         font,
-                        &mut run_text,
+                        run_text,
                         &mut run_start_tm,
                         &mut has_run,
                     )?;
@@ -755,11 +771,11 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                     // Positive adjustment shifts left (tighter kerning); negative shifts right.
                     let shift_right_1000 = -*adj;
                     if shift_right_1000 >= space_jump_threshold && has_run {
-                        self.flush_text_run(&mut run_text, run_start_tm, self.tm, font)?;
+                        self.flush_text_run(run_text, run_start_tm, self.tm, font)?;
                         has_run = false;
                     } else if shift_right_1000 <= -300.0 && has_run {
                         // Large backward jump: flush so coordinates stay monotonic.
-                        self.flush_text_run(&mut run_text, run_start_tm, self.tm, font)?;
+                        self.flush_text_run(run_text, run_start_tm, self.tm, font)?;
                         has_run = false;
                     }
                     let tx = (-*adj / 1000.0) * self.gstate.font_size * self.gstate.horiz_scale;
@@ -770,18 +786,23 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         }
 
         if has_run {
-            self.flush_text_run(&mut run_text, run_start_tm, self.tm, font)?;
+            self.flush_text_run(run_text, run_start_tm, self.tm, font)?;
         }
         Ok(())
     }
 
-    fn emit_text_bytes(&mut self, bytes: &[u8], font: &PdfFont) -> Result<()> {
-        let mut run_text = String::new();
+    fn emit_text_bytes(
+        &mut self,
+        bytes: &[u8],
+        font: &PdfFont,
+        run_text: &mut String,
+    ) -> Result<()> {
+        run_text.clear();
         let mut run_start_tm = self.tm;
         let mut has_run = false;
-        self.process_decoded_into_run(bytes, font, &mut run_text, &mut run_start_tm, &mut has_run)?;
+        self.process_decoded_into_run(bytes, font, run_text, &mut run_start_tm, &mut has_run)?;
         if has_run {
-            self.flush_text_run(&mut run_text, run_start_tm, self.tm, font)?;
+            self.flush_text_run(run_text, run_start_tm, self.tm, font)?;
         }
         Ok(())
     }
@@ -794,14 +815,13 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         run_start_tm: &mut Matrix,
         has_run: &mut bool,
     ) -> Result<()> {
-        let glyphs = font.decode_string(bytes);
         let mut consecutive_spaces = 0usize;
 
-        for glyph in glyphs {
-            let is_space = glyph.text.trim().is_empty() && !glyph.text.is_empty();
-            let advance = ((glyph.width_1000 / 1000.0) * self.gstate.font_size
+        font.decode_each(bytes, |text, width_1000, is_word_space_code| {
+            let is_space = !text.is_empty() && text.trim().is_empty();
+            let advance = ((width_1000 / 1000.0) * self.gstate.font_size
                 + self.gstate.char_space
-                + if glyph.is_word_space_code {
+                + if is_word_space_code {
                     self.gstate.word_space
                 } else {
                     0.0
@@ -817,20 +837,20 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                         *has_run = false;
                     }
                     self.tm = Matrix::translate(advance, 0.0).mul(self.tm);
-                    continue;
+                    return Ok(());
                 }
                 if !*has_run {
                     self.tm = Matrix::translate(advance, 0.0).mul(self.tm);
-                    continue;
+                    return Ok(());
                 }
                 run_text.push(' ');
                 self.tm = Matrix::translate(advance, 0.0).mul(self.tm);
-                continue;
+                return Ok(());
             }
 
             consecutive_spaces = 0;
-            if !glyph.text.is_empty() {
-                let n_chars = glyph.text.chars().count();
+            if !text.is_empty() {
+                let n_chars = text.chars().count();
                 self.page_chars = self.page_chars.saturating_add(n_chars);
                 if self.page_chars > self.budget.pdf_limits.max_chars_per_page {
                     return Err(Error::PdfLimitExceeded(format!(
@@ -849,12 +869,11 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                     *run_start_tm = self.tm;
                     *has_run = true;
                 }
-                run_text.push_str(&glyph.text);
+                run_text.push_str(text);
             }
             self.tm = Matrix::translate(advance, 0.0).mul(self.tm);
-        }
-
-        Ok(())
+            Ok(())
+        })
     }
 
     fn flush_text_run(
@@ -1022,7 +1041,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         }
 
         let mut child_chain: Vec<&'doc Dictionary> = Vec::with_capacity(resources_chain.len() + 1);
-        let mut child_fonts = parent_fonts.clone();
+        let mut owned_fonts: Option<HashMap<Vec<u8>, Arc<PdfFont>>> = None;
         if let Some(form_res) = stream
             .dict
             .get(b"Resources")
@@ -1030,16 +1049,22 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
             .and_then(|o| resolve_dict(self.doc, o))
         {
             child_chain.push(form_res);
-            // Form's own fonts shadow parent fonts of the same name.
-            let mut local_fonts = HashMap::new();
-            resolve_resources_fonts(self.doc, form_res, self.font_cache, &mut local_fonts);
-            for (k, v) in local_fonts {
-                child_fonts.insert(k, v);
+            // Form's own fonts shadow parent fonts of the same name; avoid cloning
+            // `parent_fonts` when the Form declares no local `/Font` entries.
+            if form_res.has(b"Font") {
+                let mut local_fonts = HashMap::new();
+                resolve_resources_fonts(self.doc, form_res, self.font_cache, &mut local_fonts);
+                if !local_fonts.is_empty() {
+                    let mut merged = parent_fonts.clone();
+                    merged.extend(local_fonts);
+                    owned_fonts = Some(merged);
+                }
             }
         }
         child_chain.extend_from_slice(resources_chain);
+        let effective_fonts = owned_fonts.as_ref().unwrap_or(parent_fonts);
 
-        let res = self.interpret_stream(&form_bytes, &child_chain, &child_fonts, xobj_depth + 1);
+        let res = self.interpret_stream(&form_bytes, &child_chain, effective_fonts, xobj_depth + 1);
 
         self.gstate = saved_gstate;
         self.in_text = saved_in_text;
@@ -1224,20 +1249,20 @@ pub(crate) fn decompress_stream_bounded(
         return Ok(stream.content.clone());
     }
 
-    let mut data = stream.content.clone();
+    let mut data: Cow<'_, [u8]> = Cow::Borrowed(stream.content.as_slice());
     for (idx, filter) in filters.iter().enumerate() {
         let remaining = budget
             .max_stream_bytes
             .saturating_sub(budget.unpacked_stream_bytes);
         let parms = parms_list.get(idx).copied().flatten();
-        data = match filter.as_slice() {
+        let next = match filter.as_slice() {
             b"FlateDecode" | b"Fl" => {
-                let raw = decompress_flate_bounded(&data, remaining)?;
+                let raw = decompress_flate_bounded(data.as_ref(), remaining)?;
                 apply_predictor(raw, parms, remaining)?
             }
-            b"ASCIIHexDecode" | b"AHx" => decode_ascii_hex(&data, remaining)?,
-            b"ASCII85Decode" | b"A85" => decode_ascii85(&data, remaining)?,
-            b"RunLengthDecode" | b"RL" => decode_run_length(&data, remaining)?,
+            b"ASCIIHexDecode" | b"AHx" => decode_ascii_hex(data.as_ref(), remaining)?,
+            b"ASCII85Decode" | b"A85" => decode_ascii85(data.as_ref(), remaining)?,
+            b"RunLengthDecode" | b"RL" => decode_run_length(data.as_ref(), remaining)?,
             b"LZWDecode" | b"LZW" => {
                 // Delegate LZW to lopdf only when the single-filter stream is bounded.
                 if filters.len() == 1 {
@@ -1250,7 +1275,7 @@ pub(crate) fn decompress_stream_bounded(
                     }
                     dec
                 } else {
-                    data
+                    data.into_owned()
                 }
             }
             _ => {
@@ -1258,10 +1283,12 @@ pub(crate) fn decompress_stream_bounded(
                 return Ok(Vec::new());
             }
         };
+        data = Cow::Owned(next);
     }
 
-    budget.charge_stream_bytes(data.len())?;
-    Ok(data)
+    let out = data.into_owned();
+    budget.charge_stream_bytes(out.len())?;
+    Ok(out)
 }
 
 fn extract_filters(doc: &Document, dict: &Dictionary) -> Vec<Vec<u8>> {
@@ -1611,10 +1638,33 @@ fn skip_ws_and_comments(data: &[u8], pos: &mut usize) {
     }
 }
 
-fn read_literal_string(data: &[u8], pos: &mut usize) -> Vec<u8> {
-    let mut out = Vec::new();
+fn read_literal_string<'a>(data: &'a [u8], pos: &mut usize) -> Cow<'a, [u8]> {
     // Skip opening '('
     *pos = pos.saturating_add(1);
+    let start = *pos;
+
+    // Fast path: borrow directly from `data` when the string has no escapes or nested parens.
+    let mut scan = start;
+    while let Some(&b) = data.get(scan) {
+        match b {
+            b')' => {
+                *pos = scan + 1;
+                return Cow::Borrowed(data.get(start..scan).unwrap_or(&[]));
+            }
+            b'(' | b'\\' => break,
+            _ => scan += 1,
+        }
+    }
+    if scan >= data.len() {
+        *pos = scan;
+        return Cow::Borrowed(data.get(start..scan).unwrap_or(&[]));
+    }
+
+    let mut out = Vec::with_capacity(scan.saturating_sub(start).saturating_add(16));
+    if let Some(prefix) = data.get(start..scan) {
+        out.extend_from_slice(prefix);
+    }
+    *pos = scan;
     let mut depth = 1usize;
 
     while let Some(&b) = data.get(*pos) {
@@ -1673,7 +1723,7 @@ fn read_literal_string(data: &[u8], pos: &mut usize) -> Vec<u8> {
             other => out.push(other),
         }
     }
-    out
+    Cow::Owned(out)
 }
 
 fn read_hex_string(data: &[u8], pos: &mut usize) -> Vec<u8> {
@@ -1705,10 +1755,33 @@ fn read_hex_string(data: &[u8], pos: &mut usize) -> Vec<u8> {
     out
 }
 
-fn read_name(data: &[u8], pos: &mut usize) -> Vec<u8> {
-    let mut out = Vec::new();
+fn read_name<'a>(data: &'a [u8], pos: &mut usize) -> Cow<'a, [u8]> {
     // Skip leading '/'
     *pos = pos.saturating_add(1);
+    let start = *pos;
+
+    // Fast path: borrow directly from `data` when the name has no `#xx` escapes.
+    let mut scan = start;
+    while let Some(&b) = data.get(scan) {
+        if is_pdf_ws(b) || is_pdf_delim(b) {
+            *pos = scan;
+            return Cow::Borrowed(data.get(start..scan).unwrap_or(&[]));
+        }
+        if b == b'#' {
+            break;
+        }
+        scan += 1;
+    }
+    if scan >= data.len() {
+        *pos = scan;
+        return Cow::Borrowed(data.get(start..scan).unwrap_or(&[]));
+    }
+
+    let mut out = Vec::with_capacity(scan.saturating_sub(start).saturating_add(8));
+    if let Some(prefix) = data.get(start..scan) {
+        out.extend_from_slice(prefix);
+    }
+    *pos = scan;
     while let Some(&b) = data.get(*pos) {
         if is_pdf_ws(b) || is_pdf_delim(b) {
             break;
@@ -1724,7 +1797,7 @@ fn read_name(data: &[u8], pos: &mut usize) -> Vec<u8> {
         out.push(b);
         *pos += 1;
     }
-    out
+    Cow::Owned(out)
 }
 
 fn hex_nibble(b: u8) -> Option<u8> {
@@ -1822,10 +1895,9 @@ fn read_bareword<'a>(data: &'a [u8], pos: &mut usize) -> &'a [u8] {
     data.get(start..*pos).unwrap_or(&[])
 }
 
-fn read_array(data: &[u8], pos: &mut usize) -> Vec<Operand> {
+fn read_array_into<'a>(data: &'a [u8], pos: &mut usize, items: &mut Vec<Operand<'a>>) {
     // Skip opening '['
     *pos = pos.saturating_add(1);
-    let mut items = Vec::new();
     let mut depth_guard = 0usize;
 
     while *pos < data.len() {
@@ -1847,7 +1919,7 @@ fn read_array(data: &[u8], pos: &mut usize) -> Vec<Operand> {
                 if data.get(*pos + 1) == Some(&b'<') {
                     skip_inline_dict(data, pos);
                 } else {
-                    items.push(Operand::Str(read_hex_string(data, pos)));
+                    items.push(Operand::Str(Cow::Owned(read_hex_string(data, pos))));
                 }
             }
             b'/' => items.push(Operand::Name(read_name(data, pos))),
@@ -1870,7 +1942,6 @@ fn read_array(data: &[u8], pos: &mut usize) -> Vec<Operand> {
             }
         }
     }
-    items
 }
 
 fn skip_nested_array(data: &[u8], pos: &mut usize) {
@@ -1966,12 +2037,12 @@ fn skip_inline_image(data: &[u8], pos: &mut usize) {
     *pos = data.len();
 }
 
-fn last_f64(operands: &[Operand], rev_idx: usize) -> Option<f64> {
+fn last_f64(operands: &[Operand<'_>], rev_idx: usize) -> Option<f64> {
     let idx = operands.len().checked_sub(rev_idx + 1)?;
     operands.get(idx)?.as_f64()
 }
 
-fn operands_to_matrix(operands: &[Operand]) -> Option<Matrix> {
+fn operands_to_matrix(operands: &[Operand<'_>]) -> Option<Matrix> {
     if operands.len() < 6 {
         return None;
     }
@@ -2098,7 +2169,7 @@ mod tests {
     fn literal_and_hex_string_lexer_handles_escapes_and_nested_parens() {
         let mut pos = 0;
         let lit = read_literal_string(br"(Hello (World)\n\101)", &mut pos);
-        assert_eq!(lit, b"Hello (World)\nA");
+        assert_eq!(lit.as_ref(), b"Hello (World)\nA");
 
         let mut hpos = 0;
         let hex = read_hex_string(b"<48656C6C6F>", &mut hpos);
