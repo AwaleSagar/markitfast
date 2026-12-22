@@ -39,9 +39,6 @@ const MAX_INFERRED_DECIMALS: usize = 6;
 /// Interval (in rows) between periodic timeout checks while rendering large sheets.
 const TIMEOUT_CHECK_ROW_INTERVAL: usize = 1024;
 
-/// Maximum integer magnitude that an `f64` represents exactly (2^53).
-const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0;
-
 /// Converter for modern spreadsheets (`.xlsx`, `.xlsm`, `.xlsb`, `.ods`).
 ///
 /// Matches MarkItDown's `XlsxConverter` output (`## <SheetName>` followed by a GFM table
@@ -465,16 +462,19 @@ fn write_float(out: &mut String, v: f64, col_fmt: ColumnFormat) {
     }
     let clean = if v == 0.0 { 0.0 } else { v };
 
+    // The inferred width is a minimum. Pad the shortest round-trip
+    // representation so a precise outlier can never round down to zero.
+    let start = out.len();
+    let _ = write!(out, "{clean}");
     if col_fmt.all_numeric && col_fmt.has_fraction && col_fmt.max_decimals > 0 {
-        let decimals = col_fmt.max_decimals;
-        let _ = write!(out, "{clean:.decimals$}");
-        return;
-    }
-
-    if clean.fract() == 0.0 && clean.abs() < MAX_EXACT_F64_INT {
-        let _ = write!(out, "{clean:.0}");
-    } else {
-        let _ = write!(out, "{clean}");
+        let decimals = out
+            .get(start..)
+            .and_then(|text| text.split_once('.'))
+            .map_or(0, |(_, fraction)| fraction.len());
+        if decimals == 0 {
+            out.push('.');
+        }
+        out.extend((decimals..col_fmt.max_decimals).map(|_| '0'));
     }
 }
 
@@ -557,6 +557,27 @@ mod tests {
     use zip::write::SimpleFileOptions;
 
     use super::*;
+
+    #[test]
+    fn mixed_precision_column_pads_without_rounding() {
+        let mut range = Range::new((0, 0), (5, 0));
+        range.set_value((0, 0), Data::String("value".into()));
+        range.set_value((1, 0), Data::Float(0.5));
+        range.set_value((2, 0), Data::Float("3.14159265358979".parse().unwrap()));
+        range.set_value((3, 0), Data::Float(1e-12));
+        range.set_value((4, 0), Data::Float(123456789.123));
+        range.set_value((5, 0), Data::Float(-0.0000001));
+
+        let options = ConversionOptions::default();
+        let tracker = crate::ResourceTracker::from_options(&options);
+        let ctx = ConversionContext::new(&options, &tracker, None);
+        let mut output = String::new();
+        render_sheet_range(&range, &mut output, &ctx).unwrap();
+        assert_eq!(
+            output.trim(),
+            "| value |\n| --- |\n| 0.500 |\n| 3.14159265358979 |\n| 0.000000000001 |\n| 123456789.123 |\n| -0.0000001 |"
+        );
+    }
 
     #[test]
     fn formats_excel_serial_dates_and_times() {

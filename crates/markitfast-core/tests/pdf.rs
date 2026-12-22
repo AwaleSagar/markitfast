@@ -285,6 +285,59 @@ mod pdf_enabled {
         assert!(!res.markdown.contains("| --- |"), "{}", res.markdown);
     }
 
+    fn rotated_pdf(rotation: i32, content: &str) -> Vec<u8> {
+        assemble_pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Rotate {rotation} /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>").into_bytes(),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()).into_bytes(),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        ])
+    }
+
+    #[test]
+    fn page_rotation_preserves_reading_order_and_filters_margin_stamps() {
+        let md = MarkItFast::new();
+        let info = StreamInfo::with_extension("pdf");
+        let content = "BT /F1 12 Tf 72 700 Td (Second line) Tj 0 18 Td (First line) Tj \
+                       0 1 -1 0 20 300 Tm (Stamp) Tj ET";
+        for rotation in [0, 90, 180, 270, -90] {
+            let result = md
+                .convert_bytes(&rotated_pdf(rotation, content), &info)
+                .unwrap();
+            assert_eq!(
+                result.markdown.split_whitespace().collect::<Vec<_>>(),
+                ["First", "line", "Second", "line"],
+                "rotation {rotation}"
+            );
+        }
+
+        // Some producers counter-rotate the text matrix for landscape pages.
+        let content = "BT /F1 12 Tf 0 1 -1 0 72 100 Tm (Landscape text) Tj ET";
+        let result = md.convert_bytes(&rotated_pdf(90, content), &info).unwrap();
+        assert_eq!(result.markdown, "Landscape text");
+    }
+
+    #[test]
+    fn page_rotation_keeps_table_rules_aligned_with_text() {
+        let content = "50 600 200 60 re S 150 600 m 150 660 l S 50 630 m 250 630 l S \
+                       BT /F1 12 Tf 60 640 Td (Item) Tj 100 0 Td (Qty) Tj \
+                       -100 -30 Td (Tea) Tj 100 0 Td (42) Tj ET";
+        let md = MarkItFast::new();
+        for rotation in [90, 180, 270] {
+            let result = md
+                .convert_bytes(
+                    &rotated_pdf(rotation, content),
+                    &StreamInfo::with_extension("pdf"),
+                )
+                .unwrap();
+            assert_eq!(
+                result.markdown,
+                "| Item | Qty |\n| --- | --- |\n| Tea | 42 |"
+            );
+        }
+    }
+
     #[test]
     fn pdf_prose_fixture_converts_with_masterformat_merge() {
         let md = MarkItFast::new();

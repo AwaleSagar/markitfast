@@ -52,6 +52,63 @@ fn plain_text_fixtures_match_golden_including_utf16() {
 }
 
 #[test]
+fn western_text_preserves_accents_and_punctuation_without_a_charset_hint() {
+    let md = MarkItFast::new();
+    for (bytes, expected) in [
+        (&b"Caf\xe9"[..], "Café"),
+        (b"Caf\xe9 cr\xe8me", "Café crème"),
+        (b"Bl\xe5b\xe6rgr\xf8d \x85 \xc5rhus", "Blåbærgrød … Århus"),
+    ] {
+        for info in [
+            StreamInfo::default(),
+            StreamInfo::with_extension("txt"),
+            StreamInfo::with_extension("md"),
+        ] {
+            let detected = markitfast_core::detect(bytes, &info);
+            assert_eq!(detected.charset.as_deref(), Some("windows-1252"));
+            assert_eq!(md.convert_bytes(bytes, &info).unwrap().markdown, expected);
+        }
+        assert_eq!(
+            markitfast_core::converters::decode_text(bytes, None).unwrap(),
+            expected
+        );
+    }
+    let csv = md
+        .convert_bytes(
+            b"name,city\nJos\xe9,M\xe1laga\n",
+            &StreamInfo::with_extension("csv"),
+        )
+        .unwrap();
+    assert!(csv.markdown.contains("| José | Málaga |"));
+}
+
+#[test]
+fn legacy_detection_handles_late_bytes_and_preserves_japanese_and_binary_detection() {
+    let info = StreamInfo::default();
+    let mut late = vec![b'a'; 70_000];
+    late.extend_from_slice(b" Caf\xe9");
+    assert!(
+        MarkItFast::new()
+            .convert_bytes(&late, &info)
+            .unwrap()
+            .markdown
+            .ends_with(" Café")
+    );
+
+    let (japanese, _, _) = encoding_rs::SHIFT_JIS.encode("名前,都市\n佐藤,東京\n");
+    let detected = markitfast_core::detect(&japanese, &info);
+    assert_eq!(detected.charset.as_deref(), Some("cp932"));
+    assert_eq!(
+        markitfast_core::converters::decode_text(&japanese, None).unwrap(),
+        "名前,都市\n佐藤,東京\n"
+    );
+    assert_eq!(
+        markitfast_core::detect(b"\x80\x01\xff", &info).charset,
+        None
+    );
+}
+
+#[test]
 fn plain_text_handles_charsets_late_unicode_and_undecodable_bytes() {
     let md = MarkItFast::new();
 
