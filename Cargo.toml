@@ -17,10 +17,6 @@ edition = "2024"
 rust-version = "1.89"
 license = "MIT"
 repository = "https://github.com/AwaleSagar/markitfast"
-homepage = "https://github.com/AwaleSagar/markitfast"
-description = "Fast Rust drop-in replacement for MarkItDown: convert documents to Markdown for LLMs"
-keywords = ["markdown", "pdf", "docx", "llm", "converter"]
-categories = ["text-processing", "command-line-utilities"]
 
 [workspace.dependencies]
 markitfast-core = { path = "crates/markitfast-core", version = "0.1.0" }

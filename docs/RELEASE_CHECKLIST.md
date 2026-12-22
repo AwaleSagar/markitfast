@@ -22,7 +22,7 @@ For compatibility and quality status, see the [completion plan](COMPLETION_PLAN.
 | Check | Status | Evidence |
 |---|---|---|
 | GitHub description and topics | ✅ | Description states formats, speed range and surfaces; 20 topics. |
-| crates.io metadata | 🔧 | `markitfast-core` (library) and `markitfast` (CLI) now have their own descriptions, keywords and categories, plus homepage and documentation links. `markitfast-py` is `publish = false`. |
+| crates.io metadata | 🔧 | `markitfast-core` (library) and `markitfast` (CLI) have their own descriptions, keywords and categories, plus repository and documentation links. `markitfast-py` is `publish = false`. |
 | PyPI metadata | 🔧 | Authors, keywords, classifiers (Alpha, Python 3.10–3.13) and URLs for docs, changelog and issues. `twine check` passes. |
 | PyPI README | 🔧 | [`scripts/pypi_readme.py`](../scripts/pypi_readme.py) generates `crates/markitfast-py/README.md` with absolute links, so images and links render on PyPI. |
 | Package names | ✅ | `markitfast` and `markitfast-core` on crates.io, and `markitfast` on PyPI, were unclaimed on 13 December 2026. Nothing reserves them until you publish. |
