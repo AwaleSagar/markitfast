@@ -82,7 +82,7 @@ python3 benchmarks/ocr/score.py --results /tmp/v_p2_eval.json
 | Gate / Check | Measured | Target | Status |
 |---|---|---|---|
 | OpenCV 4.14.0 raster reference (`raster_opencv`, 21 cases) | 17/17 non-linear cases bit-exact (`max_diff=0`, `mae=0.000000`); 4 `resize_linear` cases within `max_diff<=1`, `mae<=0.007` of f32 bilinear (see KleidiCV HAL note below) | Match OpenCV | **PASS** |
-| M2 detect line overlap (53 pages, ≥90% IoU vs Python) | **98.546%** (`3,253 / 3,301` lines; 52/53 pages = **99.808%**, 48/53 pages = 100.00%; `rs_boxes=3,299`) | ≥99.0% | **FAIL** (see root cause below) |
+| M2 detect line overlap (53 pages, ≥90% IoU vs Python) | **98.546%** (`3,253 / 3,301` lines; 52/53 pages = **99.808%**, 48/53 pages = 100.00%; `rs_boxes=3,299`) | ≥99.0% | **FAIL, accepted by owner** (2026-12-25; see root cause below) |
 | M2 recognize on saved Python boxes (53 pages) | **99.9785%** char match (`33` edits / `153,142` chars; `3,276 / 3,301` exact lines = `99.24%`, `max_conf_diff=0.1658`) | Match Python | **PASS** |
 | M2 end-to-end WER & NER (`detect` + `recognize` on 53 pages, 4 threads) | **Words wrong 3.3%** (+0.1 pt vs Python 3.2%), **Numbers wrong 7.6%** (−0.1 pt vs Python 7.7%), median **109 ms/page** | ≤+0.3 pt vs Python | **PASS** |
 | Blank pages (3 blank pages: `blank`, `blankfax`, `blankpoor`) | **0 lines / 0 chars** on all 3 blank pages | No invented text | **PASS** |
@@ -125,6 +125,9 @@ order is not yet applied until Phase 3.)*
    Python's own original `det.onnx` at `1600` vs `1632` overlaps only 137/180
    (76.11%). End-to-end Phase 2 WER still passes at +0.1 pt vs Python. The
    `>= 99.0%` assertion in `tests/detect_stage.rs` is left intact and unweakened.
+   **Owner decision (2026-12-25):** the 98.546% result is accepted for Phase 2.
+   The 99.0% target is unchanged, and the Phase 5 release gate still checks
+   accuracy on every page group.
 2. **OpenCV 4.14.0 ARM64 `resize_linear` HAL difference:**
    macOS ARM64 OpenCV 4.14.0 dispatches `uint8 INTER_LINEAR` to KleidiCV 26.03,
    which differs from OpenCV's own `INTER_LINEAR_EXACT` and `float32 INTER_LINEAR`
