@@ -19,3 +19,7 @@ dist/
 
 # Local environment overrides
 /.env.local
+
+# OCR benchmark generated reference dumps and scratch results
+/benchmarks/ocr/.stage_ref/
+/benchmarks/ocr/.results/
