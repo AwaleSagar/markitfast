@@ -45,4 +45,8 @@ pub enum Error {
     /// An unsupported option, format, or language was requested.
     #[error("unsupported: {0}")]
     Unsupported(String),
+
+    /// Processing was cancelled by the caller (for example via a timeout callback).
+    #[error("ocr cancelled")]
+    Cancelled,
 }
