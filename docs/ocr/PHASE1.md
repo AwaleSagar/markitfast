@@ -3,7 +3,7 @@
 Phase 1 ports the Phase 0 OCR benchmarking and scoring tooling into the repository,
 establishes reproducible baselines for Tesseract and Python Indra Tiny on the 53-page
 synthetic/dev corpus, records per-stage Python and OpenCV reference outputs for
-Phases 2–3, and proposes 50 openly licensed real scanned pages for owner approval.
+Phases 2–3, and proposes openly licensed real scanned pages for owner approval.
 
 ## What Was Built
 
@@ -30,13 +30,8 @@ Phases 2–3, and proposes 50 openly licensed real scanned pages for owner appro
     `dilate`, `otsu_threshold_inv`, `integral`) into git-ignored
     `benchmarks/ocr/.stage_ref/`.
   - `README.md` — usage documentation.
-- **Public scan proposal (`docs/ocr/SCANS.md`):**
-  - 50 openly licensed real scanned pages (`S01`–`S50`) split 30 `dev` / 20 `sealed`
-    (kept sealed until Phase 5), spanning all 9 required categories (letters 7, forms 7,
-    invoices 5, receipts 3 [reported separately], two-column 7, tables 7, faxes 5,
-    rotated/skewed 5, blank/near-blank 4) and 5 Latin-script languages (`en`, `fr`,
-    `de`, `es`, `it` + blank), with source URLs, licences, sizes, and rationale.
-    Zero scans were downloaded.
+- **Public scan proposal (`docs/ocr/SCANS.md`):** 42 catalogued files, replacing a first
+  list that did not link to real documents. Nothing was downloaded.
 - **Repository hygiene (`.gitignore`):**
   - Added `/benchmarks/ocr/.stage_ref/` and `/benchmarks/ocr/.results/`.
 
@@ -63,7 +58,7 @@ git check-ignore -v benchmarks/ocr/.stage_ref benchmarks/ocr/.results
 | Python Indra Tiny (4 threads, 50 scored + 3 blank pages) | **3.24%** words wrong / **7.68%** numbers wrong / 3.67% char err; median **133.0 ms/page**, total **7,349.8 ms**, load **141.3 ms**, max RSS **1,707 MB**; 0 chars on 3 blank pages | 3.2% / 7.7% (±0.2 pt) | **PASS** (+0.04 / −0.02 pt) |
 | Tesseract 5.5.5 (50 scored + 3 blank pages) | **10.99%** words wrong / **20.24%** numbers wrong / 8.94% char err; median **310.4 ms/page**, total **26,625.9 ms**, max RSS **85.9 MB**; 0 chars on 3 blank pages | 11.0% / 20.2% (±0.2 pt) | **PASS** (−0.01 / +0.04 pt) |
 | Stage references for Phases 2–3 | `benchmarks/ocr/.stage_ref/indra_stages/` (53 pages + `index.json`, `indra_ocr 1.3.1`), `raster/` (21 OpenCV 4.14.0 cases + `manifest.json`), git-ignored | Populated & git-ignored | **PASS** |
-| Public scan proposal (`docs/ocr/SCANS.md`) | 50 scans (`S01`–`S50`), 30 dev / 20 sealed, 9 categories, 5 Latin languages, unambiguous open licences, 0 downloads | ~50 scans, all categories, ≥5 langs, 30/20 split, 0 downloads | **PASS** (approval/download/truth **PENDING**) |
+| Public scan proposal (`docs/ocr/SCANS.md`) | First list rejected in review: 49 of 50 rows linked to home or search pages. Replaced by 42 catalogued files with confirmed licences; turned and blank pages still missing | ~50 scans, all categories, ≥5 langs, 30/20 split, 0 downloads | **PARTIAL** (approval, download and checked text pending) |
 | Owner approval, scan download, hand-checked ground truth | Not performed (owner-reserved per `BRIEF.md`) | Owner approves `docs/ocr/SCANS.md`, downloads scans, verifies truth | **PENDING** |
 
 ### Per-Category Baseline Breakdown (53-Page Synthetic/Dev Corpus)
@@ -80,7 +75,7 @@ Corpus totals: 53 pages (15 `clean`, 15 `poor`, 15 `fax`, 5 `scan`, 3 `blank*`),
 
 ## Unverified / Pending
 
-- **Real scanned corpus (`docs/ocr/SCANS.md`):** owner approval of the 50 proposed
+- **Real scanned corpus (`docs/ocr/SCANS.md`):** owner approval of the proposed
   public scans, downloading those scans, hand-checking their ground-truth text, and
   running baselines on the 30 `dev` real scans (with 20 `sealed` held until Phase 5).
 - **Windows and Raspberry Pi 5 timings:** reserved for the project owner in Phase 5.

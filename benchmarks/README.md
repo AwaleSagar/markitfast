@@ -1,5 +1,17 @@
 # Benchmarking markitfast
 
+## Baseline and comparisons
+
+| | Document conversion | OCR on scanned pages |
+|---|---|---|
+| Baseline | MarkItDown 0.1.10 | Tesseract 5 |
+| Compared | markitfast and, for some formats, Pandoc | markitfast's built-in engine and seven other engine setups |
+| Results | [REPORT.md](REPORT.md), [speed_summary.json](results/speed_summary.json) | [OCR benchmarks](../docs/ocr/BENCHMARKS.md), [ocr_comparison.json](results/ocr_comparison.json) |
+| Run it | This page | [ocr/README.md](ocr/README.md) |
+
+Compare speed only between tools run on the same machine and the same files. The
+rest of this page covers document conversion.
+
 Run the Python 3 benchmark runner from the repository root on Linux, macOS,
 or [Windows](#windows). The repository includes
 [MarkItDown v0.1.10 outputs](golden/fixtures) and a [timing baseline](baseline_markitdown.json).

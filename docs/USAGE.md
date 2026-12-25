@@ -48,7 +48,7 @@ macOS says it cannot verify the developer, remove the quarantine flag with
 `xattr -d com.apple.quarantine markitfast`. Downloads made with `gh` or
 `curl` are not flagged.
 
-The CLI archives use the default, pure Rust build, without the opt-in
+The CLI archives include both local OCR backends but not the opt-in
 [HTTP, plugin and Azure features](#optional-http-and-plugin-support). Build from
 source with Cargo features for those.
 
@@ -103,7 +103,7 @@ markitfast -x csv < tests/fixtures/people.csv
 | `-p`, `--use-plugins`, `--list-plugins` | The default binary has no Python plugins. For entry points, use the Python CLI or the opt-in bridge below. |
 | `--keep-data-uris` | Keep full `data:` URIs in the output. |
 | `--warn-scanned-pages`, `--fail-on-scanned-pages` | Report PDF pages that have no text layer on standard error; the second also exits `1` without writing output. See [scanned PDFs](#scanned-pdfs-and-ocr). |
-| `--ocr[=BACKEND]`, `--ocr-language` | Run OCR on scanned PDF pages with `tesseract` (the default) or `llm`. Needs the `ocr` Cargo feature. |
+| `--ocr[=BACKEND]`, `--ocr-language` | Run OCR on scanned PDF pages with `tesseract` (the default), `builtin` or `llm`. Release builds include the first two; from source, use the `ocr-builtin` Cargo feature. See [scanned PDFs](#scanned-pdfs-and-ocr). |
 | `-h`, `--help` | Show the `markitdown` help text. |
 | `-v`, `--version` | Print `markitfast <version>`. |
 
@@ -252,7 +252,56 @@ PDFs inside a ZIP name the member. A page counts as scanned when it draws an
 image and has no text, or fewer than 15 characters with an image over a
 quarter of the page.
 
-**OCR.** OCR recovers the text of scanned pages. Install
+**OCR.** OCR recovers the text of scanned pages. It never runs unless you ask.
+Choose a backend by name:
+
+| Backend | Needs | Reads |
+|---|---|---|
+| `builtin` | A release from 0.2.0, or a build with the `ocr-builtin` feature. No program, download or network access | Printed text in Latin-script languages, with headings, lists, columns and tables |
+| `tesseract` (what plain `--ocr` uses) | The Tesseract program and its language data | Any language Tesseract has data for; plain text |
+| `llm` | A vision model and its API key | Whatever the model reads |
+
+On our [53 simulated scans](ocr/BENCHMARKS.md), the baseline, Tesseract, got 11.0% of
+words wrong. The built-in engine got 3.2% wrong and read a 53-page PDF 2.3–4.1×
+faster. Real scans have not been tested yet, so try both on your own files.
+
+**Built-in engine.** The wheels and CLI archives include it from 0.2.0. When you
+build the CLI from source, add `--features ocr-builtin`; it adds about 5 MB.
+
+```sh
+markitfast --ocr=builtin tests/fixtures/pdf/sample_scanned_image.pdf
+# SCANNED PAGE NO TEXT LAYER
+```
+
+```python
+from markitfast import MarkItDown
+
+result = MarkItDown(ocr="builtin").convert("scan.pdf")
+```
+
+```rust
+use std::sync::Arc;
+use markitfast_core::converters::pdf::BuiltinOcr;
+use markitfast_core::{ConversionOptions, MarkItFast};
+
+let ocr = Arc::new(BuiltinOcr::new());
+let converter = MarkItFast::with_pdf_ocr_backend(ConversionOptions::default(), ocr);
+```
+
+- **Languages.** It reads Latin-script languages without being told which. A
+  language in another script, such as `ja` or `rus`, is an error that points to
+  Tesseract.
+- **Pages.** It straightens tilted pages and turns pages scanned sideways or
+  upside down. Tables become Markdown tables, or HTML when cells are merged.
+- **Images.** JPEG (gray, color and CMYK), Group 3 one-dimensional and Group 4
+  fax, and raw or Flate-compressed gray and RGB. JPEG 2000, JBIG2 and
+  two-dimensional Group 3 images are skipped; with warnings on, the warning
+  names the encoding. Tesseract reads JPEG 2000 and two-dimensional Group 3.
+- **Limits.** Not for handwriting, formulas or standalone image files. Small or
+  damaged receipts are its weakest case. The image limits below apply, and a
+  conversion timeout stops it between steps of a page.
+
+**Tesseract.** Install
 [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html) 4 or
 later (`brew install tesseract`, `apt install tesseract-ocr`) and add language
 data for languages other than English.
@@ -278,8 +327,8 @@ let options = ConversionOptions::default().with_language("en");
 let converter = MarkItFast::with_pdf_ocr_backend(options, Arc::new(TesseractOcr::new()));
 ```
 
-For the MCP server, start it with `markitfast-mcp --ocr tesseract`. The Python
-wheel includes the OCR code; Rust builds need `--features ocr`. Default builds
+For the MCP server, start it with `markitfast-mcp --ocr tesseract` (or `builtin`).
+The Python wheel includes the Tesseract code; Rust builds need `--features ocr`. Default builds
 never start a subprocess. Only pages classified as scanned are sent to OCR.
 
 - **Language.** `ConversionOptions::language` (`--ocr-language`,

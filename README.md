@@ -132,12 +132,29 @@ print(result.markdown)
 [MarkItDown parity](docs/PARITY.md) lists how many of MarkItDown's own tests pass for each format.
 
 **Scanned PDFs need OCR.** A PDF that contains only images produces empty
-Markdown by default, as in MarkItDown. Opt in to a warning for such pages or to
-Tesseract OCR; see [scanned PDFs and OCR](docs/USAGE.md#scanned-pdfs-and-ocr). See the
+Markdown by default, as in MarkItDown. You can opt in to a warning for such pages
+or to OCR. The built-in OCR engine is written in Rust and needs nothing else
+installed: use `--ocr=builtin`, or `MarkItDown(ocr="builtin")` in Python (0.2.0 or
+later). Tesseract works too. See
+[scanned PDFs and OCR](docs/USAGE.md#scanned-pdfs-and-ocr) and the
+[OCR comparison](#ocr-on-scanned-pages). See the
 [migration guide](docs/MIGRATION.md#choose-the-right-entry-point) for PDF
 backend selection and optional dependencies.
 
 ## Benchmarks
+
+### Baseline
+
+Each comparison runs both tools on the same files and the same machine.
+
+| | Document conversion | OCR on scanned pages |
+|---|---|---|
+| Baseline | MarkItDown 0.1.10 | Tesseract 5 |
+| Inputs | 12 formats, synthetic and public files | 53 simulated scans, English |
+| Speed on | Windows 11, Raspberry Pi 5 | Windows 11, Raspberry Pi 5 |
+| Details | [Method](#document-conversion) | [OCR benchmarks](docs/ocr/BENCHMARKS.md) |
+
+### Document conversion
 
 Across the 12 formats in the table below, with both Python converters loaded, markitfast is
 **15–87× faster** than MarkItDown on Windows 11 and **33–426×** faster on a
@@ -202,6 +219,25 @@ markitfast and **385 MiB** for MarkItDown.
 in progress. Review the [quality report](benchmarks/REPORT.md) or
 [compare your own documents](benchmarks/README.md#check-one-document)
 before switching a production pipeline.
+
+### OCR on scanned pages
+
+The built-in OCR engine made about 70% fewer word errors than Tesseract on our
+simulated scans and read a 53-page PDF 2.3–4.1× faster.
+
+| | markitfast built-in | Tesseract (baseline) |
+|---|---:|---:|
+| Words wrong | **3.2%** | 11.0% |
+| Numbers wrong | **7.6%** | 20.2% |
+| 53-page PDF, Windows 11 | **12.1 s** | 50.0 s |
+| 53-page PDF, Raspberry Pi 5 | **47.2 s** | 107.7 s |
+
+Of the nine OCR setups we compared, only Myna, a Python engine, made fewer errors
+(2.5% of words). The accuracy comes from the
+[Indra Tiny](https://huggingface.co/datalab-to/indra-tiny) models; writing the
+engine in Rust means it runs without Python, a separate OCR program or a download,
+and adds 4.9 MB. **Real scans have not been tested yet**, so plain `--ocr` still
+uses Tesseract. See the [full comparison](docs/ocr/BENCHMARKS.md).
 
 ## Use it with AI agents (MCP)
 

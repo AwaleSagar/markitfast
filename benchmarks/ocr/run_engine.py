@@ -6,9 +6,9 @@ Supports:
 - ``indra_tiny``: invokes Python ``indra_ocr`` (``variant='tiny'``,
   ``mode='ocr'``, ``furniture=True``, ``HF_HUB_OFFLINE=1``) using the
   reference venv (for Phase 1-3 baselines; never shipped).
-- ``markitfast_builtin``: plugin slot for Phases 4-5 to run
-  ``markitfast --ocr=builtin`` (or a standalone ``markitfast-ocr`` harness
-  binary) through the same output schema.
+- ``markitfast_builtin`` and ``markitfast_tesseract``: run
+  ``markitfast --ocr=builtin`` or ``--ocr=tesseract`` on a one-page PDF of each
+  page, so the times include process startup, PDF reading and image decoding.
 """
 
 from __future__ import annotations
@@ -17,11 +17,16 @@ import argparse
 import json
 import os
 from pathlib import Path
-import resource
+import struct
 import subprocess
 import sys
 import tempfile
 import time
+
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -172,64 +177,117 @@ def run_indra_tiny(
         tmp_path.unlink(missing_ok=True)
 
 
-def run_markitfast_builtin(
+def png_to_pdf(pngs: list[Path], out: Path) -> None:
+    """Write a scanned PDF with one full-page image per 8-bit gray or RGB PNG."""
+    objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>", b""]
+    kids = []
+    for png in pngs:
+        data = png.read_bytes()
+        width, height, depth, color, _, _, interlace = struct.unpack(">IIBBBBB", data[16:29])
+        if depth != 8 or color not in (0, 2) or interlace:
+            raise ValueError(f"{png}: only 8-bit gray or RGB PNGs without interlacing are supported")
+        idat, pos = b"", 8
+        while pos < len(data):
+            (length,) = struct.unpack(">I", data[pos : pos + 4])
+            if data[pos + 4 : pos + 8] == b"IDAT":
+                idat += data[pos + 8 : pos + 8 + length]
+            pos += 12 + length
+        colors, space = (1, "DeviceGray") if color == 0 else (3, "DeviceRGB")
+        number = len(objects) + 1
+        kids.append(f"{number} 0 R")
+        # PNG image data is a valid Flate stream with PNG predictors.
+        image = (
+            f"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} "
+            f"/ColorSpace /{space} /BitsPerComponent 8 /Filter /FlateDecode "
+            f"/DecodeParms << /Predictor 15 /Colors {colors} /BitsPerComponent 8 "
+            f"/Columns {width} >> /Length {len(idat)} >>\nstream\n"
+        ).encode() + idat + b"\nendstream"
+        draw = b"q 612 0 0 792 0 0 cm /Im Do Q"
+        objects += [
+            (
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {number + 1} 0 R "
+                f"/Resources << /XObject << /Im {number + 2} 0 R >> >> >>"
+            ).encode(),
+            f"<< /Length {len(draw)} >>\nstream\n".encode() + draw + b"\nendstream",
+            image,
+        ]
+    objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>".encode()
+    pdf, offsets = b"%PDF-1.7\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(pdf))
+        pdf += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(pdf)
+    pdf += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    pdf += b"".join(f"{offset:010} 00000 n \n".encode() for offset in offsets)
+    pdf += f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    out.write_bytes(pdf)
+
+
+def run_markitfast(
     images: list[Path],
     *,
-    threads: int,
+    backend: str,
     iters: int,
     markitfast_bin: Path,
+    multipage: bool,
 ) -> dict:
-    """Run markitfast built-in OCR (Phases 4-5) over ``images``.
+    """Run ``markitfast --ocr=<backend>`` on ``images``, one PDF per page.
 
-    Expects either the ``markitfast`` CLI (invoked with ``--ocr=builtin``) or a
-    Phase 2-5 benchmark binary accepting ``--ocr=builtin <image>``.
+    With ``multipage``, also time one PDF that holds every page.
     """
     if not markitfast_bin.exists():
         raise FileNotFoundError(
             f"markitfast binary not found at {markitfast_bin}. "
-            "Build it in Phases 4-5 with `cargo build --release --features ocr-builtin`."
+            "Build it with `cargo build --release --features ocr-builtin`."
         )
 
-    pages = []
-    for img_path in images:
+    def convert(pdf: Path) -> tuple[list[float], str, str | None]:
         ms: list[float] = []
-        markup = ""
-        err = None
-        cmd = [str(markitfast_bin), "--ocr=builtin", str(img_path)]
+        markup, err = "", None
         for _ in range(iters):
             t0 = time.perf_counter()
-            proc = subprocess.run(cmd, capture_output=True)
+            proc = subprocess.run([str(markitfast_bin), f"--ocr={backend}", str(pdf)], capture_output=True)
             elapsed_ms = (time.perf_counter() - t0) * 1e3
             if proc.returncode != 0:
                 err = proc.stderr.decode("utf-8", errors="replace").strip() or f"exit {proc.returncode}"
             else:
                 markup = proc.stdout.decode("utf-8", errors="replace")
                 ms.append(elapsed_ms)
-        pages.append(
-            {
-                "img": str(img_path),
-                "page_id": img_path.stem,
-                "ms": ms,
-                "markup": markup,
-                "err": err,
-            }
-        )
+        return ms, markup, err
 
-    return {
-        "engine": "markitfast_builtin",
-        "threads": threads,
+    pages = []
+    result = {
+        "engine": f"markitfast_{backend}",
+        # Neither backend takes a thread count from the command line.
+        "threads": None,
         "iters": iters,
         "load_ms": 0.0,
-        "max_rss_bytes": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
         "pages": pages,
     }
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf = Path(tmp) / "scan.pdf"
+        for img_path in images:
+            png_to_pdf([img_path], pdf)
+            ms, markup, err = convert(pdf)
+            pages.append(
+                {"img": str(img_path), "page_id": img_path.stem, "ms": ms, "markup": markup, "err": err}
+            )
+        if multipage:
+            png_to_pdf(images, pdf)
+            ms, _, err = convert(pdf)
+            result["multipage"] = {"pages": len(images), "ms": ms, "err": err}
+    if resource is not None:
+        usage = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+        # macOS reports bytes; Linux reports KiB.
+        result["max_rss_bytes"] = usage if sys.platform == "darwin" else usage * 1024
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run an OCR engine on benchmark pages.")
     parser.add_argument(
         "--engine",
-        choices=("tesseract", "indra_tiny", "markitfast_builtin"),
+        choices=("tesseract", "indra_tiny", "markitfast_builtin", "markitfast_tesseract"),
         required=True,
         help="OCR engine to run.",
     )
@@ -273,6 +331,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to markitfast binary built with --features ocr-builtin.",
     )
     parser.add_argument(
+        "--multipage",
+        action="store_true",
+        help="Also time one PDF holding every page (markitfast engines).",
+    )
+    parser.add_argument(
         "images",
         nargs="*",
         type=Path,
@@ -298,9 +361,10 @@ def main(argv: list[str] | None = None) -> int:
             model_dir=args.indra_model_dir,
         )
     else:
-        result = run_markitfast_builtin(
+        result = run_markitfast(
             images,
-            threads=args.threads,
+            backend=args.engine.removeprefix("markitfast_"),
+            multipage=args.multipage,
             iters=args.iters,
             markitfast_bin=args.markitfast_bin,
         )

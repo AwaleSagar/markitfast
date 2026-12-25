@@ -60,4 +60,5 @@ the commits reviewed at the time. The current minimum Rust version is 1.89.
 | P5-2 | Fuzz targets | Ready for independent review. [Detection and conversion](../fuzz/README.md) ran 50,000 iterations each. |
 | P5-3 | Dependency and batch checks | Ready for independent review. Rust 1.89, audit and deny passed. Three unmaintained dependency warnings remain. The batch reached 100,000 conversions. |
 | P6-1 | Quality and speed | In progress. [Measurements](../benchmarks/REPORT.md) cover MarkItDown and a smaller Pandoc comparison. Six quality targets remain open. |
+| P6-2 | Built-in OCR engine | In progress. Engine, CLI, Python and Rust interfaces are built. [Benchmarks](ocr/BENCHMARKS.md) cover simulated scans; real scans and the default for `--ocr` remain open. |
 | P7-1 | Migration, MCP and packages | In progress. [Migration guide](MIGRATION.md), three MCP transports and local package checks are in place. Platform coverage, independent sign-off and publication remain open. |

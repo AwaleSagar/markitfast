@@ -1,0 +1,227 @@
+{
+  "measured": "2026-12-25",
+  "baseline": "tesseract",
+  "pages": {
+    "text": 50,
+    "blank": 3,
+    "language": "en",
+    "source": "simulated scans; 5 scan-style MarkItDown test pages",
+    "words": 24284
+  },
+  "machine": "Apple M5, 16 GB",
+  "quality": {
+    "markitfast": {
+      "engine": "markitfast built-in",
+      "written_in": "Rust",
+      "word_error_pct": 3.2,
+      "number_error_pct": 7.59,
+      "word_error_pct_by_group": {
+        "clean": 1.04,
+        "poor": 2.85,
+        "fax": 5.84,
+        "scan": 1.42
+      }
+    },
+    "indra_py": {
+      "engine": "Indra Tiny, indra-ocr 1.3.1",
+      "written_in": "Python",
+      "word_error_pct": 3.24,
+      "number_error_pct": 7.68,
+      "word_error_pct_by_group": {
+        "clean": 1.04,
+        "poor": 2.91,
+        "fax": 5.88,
+        "scan": 1.6
+      }
+    },
+    "myna": {
+      "engine": "Myna, myna-ocr 1.1.0",
+      "written_in": "Python",
+      "word_error_pct": 2.48,
+      "number_error_pct": 5.62,
+      "word_error_pct_by_group": {
+        "clean": 1.0,
+        "poor": 2.67,
+        "fax": 3.77,
+        "scan": 2.66
+      }
+    },
+    "pleias": {
+      "engine": "Pleias-OCR, 62cdc1b",
+      "written_in": "Python",
+      "word_error_pct": 4.85,
+      "number_error_pct": 15.87,
+      "word_error_pct_by_group": {
+        "clean": 2.34,
+        "poor": 6.12,
+        "fax": 6.26,
+        "scan": 2.31
+      }
+    },
+    "qppocr_small": {
+      "engine": "qppocr 0.5.0, small",
+      "written_in": "Rust",
+      "word_error_pct": 4.38,
+      "number_error_pct": 9.99,
+      "word_error_pct_by_group": {
+        "clean": 1.42,
+        "poor": 5.24,
+        "fax": 6.7,
+        "scan": 1.42
+      }
+    },
+    "qppocr_tiny": {
+      "engine": "qppocr 0.5.0, tiny",
+      "written_in": "Rust",
+      "word_error_pct": 8.35,
+      "number_error_pct": 14.92,
+      "word_error_pct_by_group": {
+        "clean": 1.66,
+        "poor": 9.66,
+        "fax": 14.1,
+        "scan": 3.02
+      }
+    },
+    "rusto_small": {
+      "engine": "RustO 0.4.1, small",
+      "written_in": "Rust",
+      "word_error_pct": 6.21,
+      "number_error_pct": 12.69,
+      "word_error_pct_by_group": {
+        "clean": 1.25,
+        "poor": 5.55,
+        "fax": 12.18,
+        "scan": 1.07
+      }
+    },
+    "rusto_tiny": {
+      "engine": "RustO 0.4.1, tiny",
+      "written_in": "Rust",
+      "word_error_pct": 8.31,
+      "number_error_pct": 15.74,
+      "word_error_pct_by_group": {
+        "clean": 1.73,
+        "poor": 8.74,
+        "fax": 14.77,
+        "scan": 3.73
+      }
+    },
+    "tesseract": {
+      "engine": "Tesseract 5.5.5",
+      "written_in": "C++",
+      "word_error_pct": 10.99,
+      "number_error_pct": 20.24,
+      "word_error_pct_by_group": {
+        "clean": 1.72,
+        "poor": 11.31,
+        "fax": 20.16,
+        "scan": 8.17
+      }
+    }
+  },
+  "speed_vs_tesseract_same_cli": [
+    {
+      "machine": "Windows 11, Ryzen 7 7800X3D",
+      "tesseract": "5.4",
+      "pdf_53_pages_s": {
+        "markitfast": 12.1,
+        "tesseract": 50.0
+      },
+      "one_page_median_ms": {
+        "markitfast": 221,
+        "tesseract": 558
+      }
+    },
+    {
+      "machine": "Raspberry Pi 5",
+      "tesseract": "5.5.0",
+      "pdf_53_pages_s": {
+        "markitfast": 47.2,
+        "tesseract": 107.7
+      },
+      "one_page_median_ms": {
+        "markitfast": 700,
+        "tesseract": 1130
+      }
+    }
+  ],
+  "speed_all_engines": {
+    "machine": "Apple M5, 16 GB, on battery",
+    "threads": 4,
+    "rounds": 2,
+    "engines": {
+      "markitfast": {
+        "pdf_53_pages_s": [
+          10.5,
+          9.3
+        ],
+        "one_page_from_start_median_ms": 206,
+        "peak_memory_mb": 345
+      },
+      "indra_tiny": {
+        "pdf_53_pages_s": [
+          10.2,
+          8.1
+        ],
+        "one_page_from_start_median_ms": 507,
+        "peak_memory_mb": 1742
+      },
+      "myna": {
+        "pdf_53_pages_s": [
+          15.4,
+          13.7
+        ],
+        "one_page_from_start_median_ms": 1116,
+        "peak_memory_mb": 1093
+      },
+      "pleias": {
+        "pdf_53_pages_s": [
+          21.0,
+          22.5
+        ],
+        "one_page_from_start_median_ms": 842,
+        "peak_memory_mb": 1694
+      },
+      "qppocr_small": {
+        "pdf_53_pages_s": [
+          50.2,
+          49.7
+        ],
+        "one_page_from_start_median_ms": 1423,
+        "peak_memory_mb": 434
+      },
+      "qppocr_tiny": {
+        "pdf_53_pages_s": [
+          9.9,
+          9.4
+        ],
+        "one_page_from_start_median_ms": 298,
+        "peak_memory_mb": 347
+      },
+      "rusto_small": {
+        "pdf_53_pages_s": [
+          90.2,
+          91.5
+        ],
+        "one_page_from_start_median_ms": 1840,
+        "peak_memory_mb": 1269
+      },
+      "rusto_tiny": {
+        "pdf_53_pages_s": [
+          24.1,
+          24.0
+        ],
+        "one_page_from_start_median_ms": 550,
+        "peak_memory_mb": 827
+      },
+      "tesseract": {
+        "pdf_53_pages_s": [
+          24.3,
+          24.7
+        ],
+        "one_page_from_start_median_ms": 727,
+        "peak_memory_mb": 141
+      }
+    }
+  }
+}
