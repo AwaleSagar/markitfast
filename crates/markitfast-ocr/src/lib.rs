@@ -6,8 +6,11 @@
 pub mod decode;
 pub mod detect;
 pub mod error;
+pub mod layout;
 pub mod model;
+pub mod orient;
 pub mod raster;
 pub mod recognize;
+pub mod tables;
 
 pub use error::{Error, Result};
