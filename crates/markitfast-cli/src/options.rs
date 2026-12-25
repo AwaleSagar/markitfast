@@ -236,9 +236,13 @@ pub fn build_converter(options: ConversionOptions, ocr: Option<&str>) -> Result<
     };
     #[cfg(not(feature = "ocr"))]
     {
-        let _ = (options, backend);
+        let _ = options;
         Err(Error::FeatureDisabled {
-            feature: "ocr",
+            feature: if backend == "builtin" {
+                "ocr-builtin"
+            } else {
+                "ocr"
+            },
             format: ".pdf".into(),
         })
     }
@@ -248,13 +252,36 @@ pub fn build_converter(options: ConversionOptions, ocr: Option<&str>) -> Result<
 
         use markitfast_core::converters::pdf::{PdfOcrBackend, TesseractOcr};
 
-        let ocr: Arc<dyn PdfOcrBackend> = if backend == "llm" {
-            llm_ocr_backend()?
-        } else {
-            Arc::new(TesseractOcr::new())
+        let ocr: Arc<dyn PdfOcrBackend> = match backend {
+            "builtin" => builtin_ocr_backend()?,
+            "llm" => llm_ocr_backend()?,
+            _ => Arc::new(TesseractOcr::new()),
         };
         Ok(MarkItFast::with_pdf_ocr_backend(options, ocr))
     }
+}
+
+/// The OCR engine compiled into this binary.
+#[cfg(feature = "ocr-builtin")]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the build without the engine returns an error"
+)]
+fn builtin_ocr_backend()
+-> Result<std::sync::Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error> {
+    Ok(std::sync::Arc::new(
+        markitfast_core::converters::pdf::BuiltinOcr::new(),
+    ))
+}
+
+/// Without the `ocr-builtin` feature the engine is not compiled in.
+#[cfg(all(feature = "ocr", not(feature = "ocr-builtin")))]
+fn builtin_ocr_backend()
+-> Result<std::sync::Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error> {
+    Err(Error::FeatureDisabled {
+        feature: "ocr-builtin",
+        format: ".pdf".into(),
+    })
 }
 
 /// The vision-model OCR backend configured by `MARKITFAST_LLM_*` variables.

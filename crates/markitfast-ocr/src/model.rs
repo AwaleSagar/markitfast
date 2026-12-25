@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use rten::{Model, NodeId, RunOptions, ThreadPool, Value, ValueOrView};
+use rten::{Model, ModelOptions, NodeId, RunOptions, ThreadPool, Value, ValueOrView, op_registry};
 use rten_tensor::prelude::*;
 
 use crate::{Error, Result};
@@ -658,7 +658,62 @@ fn get_model<'a>(
     bytes: &'static [u8],
 ) -> Result<&'a Model> {
     let loaded = cell.get_or_init(|| {
-        Model::load_static_slice(bytes)
+        // Only the operators the six models use: this keeps the binary smaller.
+        let ops = op_registry!(
+            Abs,
+            Add,
+            And,
+            ArgMax,
+            AveragePool,
+            BatchNormalization,
+            Cast,
+            Clip,
+            Concat,
+            ConstantOfShape,
+            Conv,
+            Cos,
+            DepthToSpace,
+            DequantizeLinear,
+            Div,
+            Equal,
+            Erf,
+            Flatten,
+            Gather,
+            Gemm,
+            HardSwish,
+            LayerNormalization,
+            Less,
+            MatMul,
+            Max,
+            MaxPool,
+            Min,
+            Mod,
+            Mul,
+            Not,
+            Pow,
+            Range,
+            ReduceMean,
+            ReduceSum,
+            Relu,
+            Reshape,
+            Resize,
+            Shape,
+            Sigmoid,
+            Sin,
+            Slice,
+            Softmax,
+            Softplus,
+            Split,
+            Sqrt,
+            Squeeze,
+            Sub,
+            Transpose,
+            Unsqueeze,
+            Where,
+            Xor
+        );
+        ModelOptions::with_ops(ops)
+            .load_static_slice(bytes)
             .map_err(|err| format!("failed to load embedded {name}.onnx: {err}"))
     });
     match loaded {

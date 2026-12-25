@@ -106,8 +106,11 @@ def main():
     parser.add_argument("--port", type=int, help="TCP port, default 3001")
     parser.add_argument(
         "--ocr",
-        choices=["tesseract"],
-        help="run OCR on scanned PDF pages with the tesseract program",
+        choices=["tesseract", "builtin"],
+        help=(
+            "run OCR on scanned PDF pages: with the tesseract program, or with the "
+            "engine inside markitfast (ocr-builtin builds only)"
+        ),
     )
     parser.add_argument("--ocr-language", help="OCR language, e.g. eng or deu+eng")
     parser.add_argument(

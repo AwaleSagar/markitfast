@@ -89,7 +89,7 @@ fn help_lists_every_option_and_docintel_charges() {
         "-p, --use-plugins",
         "--list-plugins",
         "--keep-data-uris",
-        "--ocr [{tesseract,llm}]",
+        "--ocr [{tesseract,builtin,llm}]",
         "--ocr-language OCR_LANGUAGE",
         "--warn-scanned-pages",
         "--fail-on-scanned-pages",
@@ -538,7 +538,7 @@ fn ocr_rejects_unknown_backends() {
     let o = run(&["--ocr=paddle", &scanned_pdf()]);
     assert_eq!(o.status.code(), Some(2));
     assert!(err(&o).ends_with(
-        "markitfast: error: argument --ocr: invalid choice: 'paddle' (choose from 'tesseract', 'llm')\n"
+        "markitfast: error: argument --ocr: invalid choice: 'paddle' (choose from 'tesseract', 'builtin', 'llm')\n"
     ));
 }
 
@@ -570,6 +570,30 @@ fn ocr_tesseract_reads_the_scanned_fixture() {
     let o = run(&["--ocr", "--ocr-language", "en", &scanned_pdf()]);
     assert_eq!(o.status.code(), Some(0), "{}", err(&o));
     assert_eq!(out(&o), "SCANNED PAGE NO TEXT LAYER\n");
+}
+
+#[cfg(feature = "ocr-builtin")]
+#[test]
+fn ocr_builtin_reads_the_scanned_fixture_without_any_program() {
+    // An empty PATH proves that nothing external is started.
+    let o = command(&["--ocr=builtin", &scanned_pdf()])
+        .env("PATH", "")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    assert_eq!(out(&o), "SCANNED PAGE NO TEXT LAYER\n");
+}
+
+#[cfg(not(feature = "ocr-builtin"))]
+#[test]
+fn ocr_builtin_needs_its_feature() {
+    let o = run(&["--ocr=builtin", &scanned_pdf()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        err(&o),
+        "markitfast: format '.pdf' requires the 'ocr-builtin' feature to be enabled\n"
+    );
 }
 
 #[cfg(feature = "ocr")]

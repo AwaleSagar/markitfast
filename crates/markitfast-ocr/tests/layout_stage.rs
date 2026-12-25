@@ -14,7 +14,7 @@ use std::process::Command;
 use markitfast_ocr::Error;
 use markitfast_ocr::detect::PictureBox;
 use markitfast_ocr::layout::{
-    BlockKind, LayoutOptions, SPLIT_GAP, layout, split_and_tidy_lines, split_line,
+    BlockKind, LayoutOptions, MAX_LAYOUT_LINES, SPLIT_GAP, layout, split_and_tidy_lines, split_line,
 };
 use markitfast_ocr::model::ModelRunner;
 use markitfast_ocr::raster::{BorderMode, Gray};
@@ -374,6 +374,34 @@ fn split_and_tidy_splits_wide_gap_and_rejoins_bullet() {
     assert_eq!(tidied[0].text, "• First item");
     assert!((tidied[0].box_coords[0] - 10.0).abs() < 1e-3);
     assert!((tidied[0].box_coords[2] - 200.0).abs() < 1e-3);
+}
+
+/// The layout model needs memory for every pair of lines, so it is skipped here.
+#[test]
+fn pages_with_too_many_lines_are_read_by_position() {
+    let runner = ModelRunner::new();
+    // Two columns of 800 lines, listed right column first.
+    let lines: Vec<RecognizedLine> = [("R", 600.0_f32), ("L", 0.0)]
+        .iter()
+        .flat_map(|&(name, x)| {
+            (0..800_u16).map(move |row| {
+                let y = f32::from(row) * 11.0;
+                RecognizedLine {
+                    box_coords: [x, y, x + 500.0, y + 10.0],
+                    text: format!("{name}{row}"),
+                    conf: 0.9,
+                    tokens: Vec::new(),
+                }
+            })
+        })
+        .collect();
+    let options = LayoutOptions::default();
+    let page = layout(&runner, None, (1100, 8800), &lines, &[], &options, None).unwrap();
+    assert!(page.lines.len() > MAX_LAYOUT_LINES);
+    assert!(page.class_logits.is_empty(), "the model must not run");
+    let text: Vec<&str> = page.blocks.iter().map(|b| b.text.as_str()).collect();
+    assert_eq!(text.len(), 2);
+    assert!(text[0].starts_with("L0\nL1\n") && text[1].ends_with("R798\nR799"));
 }
 
 #[test]

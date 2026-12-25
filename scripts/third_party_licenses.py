@@ -28,6 +28,16 @@ MPL_NOTE = (
     "code is available from crates.io and from the repository listed above.\n"
 )
 
+# Model weights and ported code inside markitfast-ocr, so not covered by a crate's own licence.
+INDRA_NOTICE = """Datalab Indra Tiny (revision 3ad0f39b22b21028792139f257a80986b51ea51b)
+Licence: Apache-2.0
+Source: https://huggingface.co/datalab-to/indra-tiny
+Repository: https://github.com/datalab-to/indra
+
+The built-in OCR engine embeds these model weights, converted for RTen, and
+ports code from indra-ocr 1.3.1. Copyright (c) Datalab. Licensed under the
+Apache License, Version 2.0. markitfast changed both; see THIRD_PARTY_NOTICES.md."""
+
 
 def metadata(features):
     cmd = ["cargo", "metadata", "--locked", "--format-version", "1"]
@@ -50,10 +60,12 @@ def shipped_packages(meta):
         for dep in nodes[pid]["deps"]:
             if any(k["kind"] is None for k in dep["dep_kinds"]):
                 stack.append(dep["pkg"])
-    return sorted(
+    shipped = sorted(
         (packages[i] for i in seen if packages[i]["source"] is not None),
         key=lambda p: (p["name"], p["version"]),
     )
+    has_ocr_engine = any(packages[i]["name"] == "markitfast-ocr" for i in seen)
+    return shipped, has_ocr_engine
 
 
 def licence_texts(package):
@@ -111,7 +123,7 @@ def fallback(package, packages):
     return None
 
 
-def render(packages):
+def render(packages, has_ocr_engine):
     out = [
         "Third-party licences for markitfast binaries",
         "=" * 44,
@@ -142,6 +154,11 @@ def render(packages):
             out += ["", notice]
         for name, text in texts:
             out += ["", f"--- {name} ---", "", text]
+    if has_ocr_engine:
+        text = shared_text(packages, "Apache-2.0", {"license-apache", "license-apache.txt", "license-apache-2.0"})
+        if text is None:
+            sys.exit("No shipped crate publishes the Apache-2.0 text needed for the Indra Tiny notice.")
+        out += ["", "-" * 78, INDRA_NOTICE, "", text]
     return "\n".join(out) + "\n", missing
 
 
@@ -151,7 +168,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="fail if the outputs are missing or outdated")
     args = parser.parse_args()
 
-    text, missing = render(shipped_packages(metadata(args.features)))
+    text, missing = render(*shipped_packages(metadata(args.features)))
     if args.check:
         stale = [str(o.relative_to(ROOT)) for o in OUTPUTS if not o.is_file() or o.read_text(encoding="utf-8") != text]
         if stale:

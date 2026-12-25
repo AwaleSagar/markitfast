@@ -7,8 +7,8 @@
 //!
 //! When the `ocr` Cargo feature is enabled, callers may attach a
 //! `PdfOcrBackend` to [`super::PdfConverter`] to run OCR on scanned pages.
-//! Two backends ship: `TesseractOcr` runs the `tesseract` command, and
-//! `VisionOcrBackend` sends the page image to any
+//! Three backends ship: `BuiltinOcr` (feature `ocr-builtin`) runs the pure-Rust
+//! engine, `TesseractOcr` runs the `tesseract` command, and `VisionOcrBackend` sends the page image to any
 //! [`crate::converters::ImageCaptioner`], such as the
 //! OpenAI-compatible vision client behind the `llm` feature.
 
@@ -285,6 +285,15 @@ pub trait PdfOcrBackend: Send + Sync {
         tracker.check_timeout()?;
         self.recognize(image, language)
     }
+
+    /// Whether this backend can read the encoding of `image`.
+    ///
+    /// The converter names the encodings of unsupported images in its
+    /// scanned-page warning. The default accepts every image that
+    /// [`ScannedPageImage::to_image_file`] can write.
+    fn supports(&self, image: &ScannedPageImage) -> bool {
+        image.file_format().is_some()
+    }
 }
 
 /// OCR backend that asks a vision model, through any [`ImageCaptioner`], to
@@ -364,7 +373,7 @@ fn row_bytes(width: u32, components: u8, bpc: u8) -> Option<usize> {
 
 /// Reject images too large for OCR before anything is decoded or allocated.
 #[cfg(feature = "ocr")]
-fn check_image_dimensions(width: u32, height: u32) -> Result<()> {
+pub(super) fn check_image_dimensions(width: u32, height: u32) -> Result<()> {
     if width > MAX_OCR_IMAGE_DIMENSION || height > MAX_OCR_IMAGE_DIMENSION {
         return Err(Error::PdfLimitExceeded(format!(
             "image {width}x{height} exceeds the {MAX_OCR_IMAGE_DIMENSION}-pixel OCR dimension limit"

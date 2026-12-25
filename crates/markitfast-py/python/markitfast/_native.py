@@ -31,6 +31,7 @@ CHUNK_SIZE = 64 * 1024
 MAX_INPUT_BYTES = 512 * 1024 * 1024
 
 NativeError = native.NativeError
+HAS_BUILTIN_OCR: bool = bool(getattr(native, "HAS_BUILTIN_OCR", False))
 
 _current_session: ContextVar[Optional["native.Session"]] = ContextVar(
     "markitfast_session", default=None

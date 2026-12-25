@@ -11,10 +11,12 @@
 //! - Bordered (vector-ruled) and borderless / mixed prose+table GFM table extraction.
 //! - Scanned / image-only page detection, opt-in warnings
 //!   ([`crate::ConversionOptions::warn_on_scanned_pages`]), and opt-in OCR behind the
-//!   `ocr` feature (`TesseractOcr`, `VisionOcrBackend`, or a custom `PdfOcrBackend`).
+//!   `ocr` feature (`BuiltinOcr`, `TesseractOcr`, `VisionOcrBackend`, or a custom `PdfOcrBackend`).
 //! - Strict enforcement of [`crate::PdfLimits`], timeouts, ZIP-header rejection, and
 //!   bounded stream decompression.
 
+#[cfg(feature = "ocr-builtin")]
+mod builtin_ocr;
 mod content;
 mod fonts;
 mod layout;
@@ -29,6 +31,8 @@ use std::sync::Arc;
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
+#[cfg(feature = "ocr-builtin")]
+pub use self::builtin_ocr::BuiltinOcr;
 use self::content::{
     ExtractionBudget, PageGeometry, decompress_stream_bounded, extract_page_elements,
 };
@@ -582,7 +586,7 @@ fn run_page_ocr(
         }
         // Decode one image at a time so a page cannot retain dozens of large buffers.
         let img = ocr::extract_image(doc, *id, page_number, budget)?;
-        if img.file_format().is_none()
+        if !backend.supports(&img)
             && let Some(filter) = img.filter.as_deref()
             && !unsupported.iter().any(|f: &String| f == filter)
         {

@@ -21,10 +21,12 @@ repository = "https://github.com/AwaleSagar/markitfast"
 
 [workspace.dependencies]
 markitfast-core = { path = "crates/markitfast-core", version = "0.1.0" }
+markitfast-ocr = { path = "crates/markitfast-ocr", version = "0.1.0" }
 thiserror = "2"
-rten = "=0.24.0"
+rten = { version = "=0.24.0", default-features = false, features = ["onnx_format"] }
 rten-tensor = "=0.24.0"
-zune-jpeg = "0.4"
+# Without its SIMD features the crate forbids unsafe code.
+zune-jpeg = { version = "0.5", default-features = false, features = ["std"] }
 fax = "0.2"
 pyo3 = { version = "0.29", features = ["extension-module", "abi3-py310"] }
 serde = { version = "1", features = ["derive"] }

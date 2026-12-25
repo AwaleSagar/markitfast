@@ -34,6 +34,8 @@ llm = ["markitfast-core/llm"]
 # `--ocr`: OCR for scanned PDF pages. Runs the external `tesseract` program only
 # when `--ocr` is passed; the default build never starts a subprocess.
 ocr = ["markitfast-core/ocr"]
+# `--ocr=builtin`: the built-in OCR engine (pure Rust, about 6 MB larger).
+ocr-builtin = ["ocr", "markitfast-core/ocr-builtin"]
 
 [lints]
 workspace = true

@@ -28,6 +28,7 @@ lofty.workspace = true
 base64.workspace = true
 url.workspace = true
 percent-encoding.workspace = true
+markitfast-ocr = { workspace = true, optional = true }
 lopdf = { workspace = true, optional = true }
 ureq = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
@@ -40,6 +41,8 @@ pdf = ["dep:lopdf"]
 audio = []
 # Optional OCR hook/backends for scanned PDFs and images.
 ocr = []
+# Built-in OCR engine for scanned PDFs: pure Rust, with its models embedded.
+ocr-builtin = ["ocr", "dep:markitfast-ocr"]
 # Optional HTTP/LLM clients for image captions and cloud converters.
 llm = ["dep:ureq", "dep:rustls"]
 

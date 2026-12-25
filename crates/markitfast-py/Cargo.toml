@@ -17,5 +17,11 @@ crate-type = ["cdylib"]
 markitfast-core = { workspace = true, features = ["ocr"] }
 pyo3.workspace = true
 
+[features]
+# Built-in OCR (pure Rust, no external program). Compiled in by default, so wheels
+# include it, but it runs only when a caller passes `ocr="builtin"`.
+default = ["ocr-builtin"]
+ocr-builtin = ["markitfast-core/ocr-builtin"]
+
 [lints]
 workspace = true

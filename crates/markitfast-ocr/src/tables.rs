@@ -49,6 +49,10 @@ const SPLIT_TEXT_PX: f64 = 12.0;
 /// Maximum side length of the resized crop fed to `tsr_split.onnx`.
 const SPLIT_MAX_SIDE: f64 = 1024.0;
 
+/// Most words given to the table model, whose memory grows with their square.
+/// Larger tables are laid out from their line positions instead.
+const MAX_TABLE_WORDS: usize = 1200;
+
 /// Pad `tsr_split.onnx` inputs to a multiple of this many pixels.
 const SPLIT_PAD_TO: usize = 32;
 
@@ -1102,7 +1106,7 @@ pub fn read_table(
 
     let vocab = Vocab::indra_tiny()?;
     let mut words = words_of(lines, vocab);
-    if words.len() < 2 {
+    if words.len() < 2 || words.len() > MAX_TABLE_WORDS {
         return Ok(None);
     }
 

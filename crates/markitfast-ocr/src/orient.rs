@@ -35,6 +35,9 @@ pub const PREVIEW_SIDE: usize = 1600;
 /// Default fine thumbnail side length in pixels for [`estimate_skew`].
 pub const SKEW_SIDE: usize = 800;
 
+/// Most threads used to score candidate skew angles.
+const SKEW_THREADS: usize = 4;
+
 /// Minimum `orient.onnx` class probability required to apply a turn directly.
 pub const ORIENT_MIN: f32 = 0.95;
 
@@ -294,11 +297,8 @@ pub fn estimate_skew(
         angle += 2.0;
     }
 
-    let mut scores = Vec::with_capacity(grid.len());
-    for &a in &grid {
-        check_cancelled(&mut cancel)?;
-        scores.push(row_sharpness(&coarse, a)?);
-    }
+    check_cancelled(&mut cancel)?;
+    let scores = sharpness_scores(&coarse, &grid)?;
 
     // Pick the two highest-scoring coarse angles (matching np.argsort(scores)[-2:]) plus 0.0.
     let mut order: Vec<usize> = (0..scores.len()).collect();
@@ -337,9 +337,9 @@ pub fn estimate_skew(
 
     let mut best_near_angle = 0.0_f64;
     let mut best_near_score = f64::NEG_INFINITY;
-    for &a in &near_angles {
-        check_cancelled(&mut cancel)?;
-        let score = row_sharpness(&fine, a)?;
+    check_cancelled(&mut cancel)?;
+    let near_scores = sharpness_scores(&fine, &near_angles)?;
+    for (&a, &score) in near_angles.iter().zip(&near_scores) {
         if score > best_near_score {
             best_near_score = score;
             best_near_angle = a;
@@ -352,10 +352,12 @@ pub fn estimate_skew(
     let base_tenths = (best_near_angle * 10.0).round();
     let mut best_angle = best_near_angle;
     let mut best_score = f64::NEG_INFINITY;
-    for step in -5_i32..=5_i32 {
-        check_cancelled(&mut cancel)?;
-        let a = (base_tenths + f64::from(step)) / 10.0;
-        let score = row_sharpness(&fine, a)?;
+    check_cancelled(&mut cancel)?;
+    let tenths: Vec<f64> = (-5_i32..=5)
+        .map(|step| (base_tenths + f64::from(step)) / 10.0)
+        .collect();
+    let tenth_scores = sharpness_scores(&fine, &tenths)?;
+    for (&a, &score) in tenths.iter().zip(&tenth_scores) {
         if score > best_score {
             best_score = score;
             best_angle = a;
@@ -676,6 +678,32 @@ fn ink_thumb(gray: &Gray, side: usize) -> Result<Gray> {
     let small = gray.resize_area(dst_w, dst_h)?;
     let inv: Vec<u8> = small.as_slice().iter().map(|&px| 255 - px).collect();
     Gray::new(dst_w, dst_h, inv)
+}
+
+/// [`row_sharpness`] of `ink` at each angle, computed on up to [`SKEW_THREADS`] threads.
+fn sharpness_scores(ink: &Gray, angles: &[f64]) -> Result<Vec<f64>> {
+    let threads = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .min(SKEW_THREADS);
+    let chunk = angles.len().div_ceil(threads).max(1);
+    let score_all = |part: &[f64]| -> Result<Vec<f64>> {
+        part.iter().map(|&a| row_sharpness(ink, a)).collect()
+    };
+    let (first, rest) = angles.split_at(chunk.min(angles.len()));
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = rest
+            .chunks(chunk)
+            .map(|part| scope.spawn(move || score_all(part)))
+            .collect();
+        let mut scores = score_all(first)?;
+        for worker in workers {
+            let part = worker
+                .join()
+                .map_err(|_| Error::Model("skew estimation thread failed".to_string()))?;
+            scores.extend(part?);
+        }
+        Ok(scores)
+    })
 }
 
 /// Horizontal ink profile row-to-row sharpness after rotating `ink` by `degrees`

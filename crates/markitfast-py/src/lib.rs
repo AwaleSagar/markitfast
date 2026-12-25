@@ -18,6 +18,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use markitfast_core::converters::html::plain_text_fallbacks;
+#[cfg(feature = "ocr-builtin")]
+use markitfast_core::converters::pdf::BuiltinOcr;
 use markitfast_core::converters::pdf::{PdfOcrBackend, TesseractOcr};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
@@ -232,8 +234,15 @@ fn ocr_backend(name: Option<&str>) -> PyResult<Option<Arc<dyn PdfOcrBackend>>> {
     match name {
         None => Ok(None),
         Some("tesseract") => Ok(Some(Arc::new(TesseractOcr::new()))),
+        #[cfg(feature = "ocr-builtin")]
+        Some("builtin") => Ok(Some(Arc::new(BuiltinOcr::new()))),
+        #[cfg(not(feature = "ocr-builtin"))]
+        Some("builtin") => Err(PyValueError::new_err(
+            "ocr='builtin' is not available: this markitfast extension was built without the \
+             'ocr-builtin' feature; use ocr='tesseract' or reinstall a build with built-in OCR",
+        )),
         Some(other) => Err(PyValueError::new_err(format!(
-            "ocr must be None or 'tesseract', not {other:?}"
+            "ocr must be None, 'tesseract' or 'builtin', not {other:?}"
         ))),
     }
 }
@@ -439,6 +448,7 @@ fn native_converters() -> Vec<&'static str> {
 #[pymodule]
 fn _markitfast(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    m.add("HAS_BUILTIN_OCR", cfg!(feature = "ocr-builtin"))?;
     m.add("NativeError", m.py().get_type::<NativeError>())?;
     m.add_class::<Session>()?;
     m.add_function(wrap_pyfunction!(guess_stream_info, m)?)?;

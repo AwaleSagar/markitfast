@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 pub const MAX_IMAGE_DIM: usize = 32_768;
 
 /// Default maximum permitted total pixel count (`width * height`) for a [`Gray`] image.
-pub const MAX_IMAGE_PIXELS: usize = 100_000_000;
+pub const MAX_IMAGE_PIXELS: usize = 128 * 1024 * 1024;
 
 /// Fixed-point coefficient bits used by OpenCV's `INTER_LINEAR` resize (`1 << 11 = 2048`).
 const INTER_RESIZE_COEF_BITS: u32 = 11;
@@ -812,10 +812,20 @@ impl Gray {
                     let fx = x_fixed & WARP_INTER_MASK;
                     let fy = y_fixed & WARP_INTER_MASK;
 
-                    let p00 = self.sample_border(sx, sy, src_w_i32, src_h_i32, border);
-                    let p01 = self.sample_border(sx + 1, sy, src_w_i32, src_h_i32, border);
-                    let p10 = self.sample_border(sx, sy + 1, src_w_i32, src_h_i32, border);
-                    let p11 = self.sample_border(sx + 1, sy + 1, src_w_i32, src_h_i32, border);
+                    // Inside the image, read each pair of neighbours with one lookup.
+                    let inner = if sx >= 0 && sy >= 0 && sx + 1 < src_w_i32 && sy + 1 < src_h_i32 {
+                        self.pixel_pairs(sx, sy)
+                    } else {
+                        None
+                    };
+                    let (p00, p01, p10, p11) = inner.unwrap_or_else(|| {
+                        (
+                            self.sample_border(sx, sy, src_w_i32, src_h_i32, border),
+                            self.sample_border(sx + 1, sy, src_w_i32, src_h_i32, border),
+                            self.sample_border(sx, sy + 1, src_w_i32, src_h_i32, border),
+                            self.sample_border(sx + 1, sy + 1, src_w_i32, src_h_i32, border),
+                        )
+                    });
 
                     // Exact 15-bit bilinear weight matching OpenCV's bilinearTab.
                     let w00 = (WARP_INTER_TAB_SIZE - fx) * (WARP_INTER_TAB_SIZE - fy);
@@ -838,6 +848,15 @@ impl Gray {
             height: dst_h,
             data: out,
         })
+    }
+
+    /// The 2x2 pixels whose top-left corner is `(sx, sy)`, row by row.
+    #[inline]
+    fn pixel_pairs(&self, sx: i32, sy: i32) -> Option<(u8, u8, u8, u8)> {
+        let start = usize::try_from(sy).ok()? * self.width + usize::try_from(sx).ok()?;
+        let &[p00, p01] = self.data.get(start..)?.first_chunk::<2>()?;
+        let &[p10, p11] = self.data.get(start + self.width..)?.first_chunk::<2>()?;
+        Some((p00, p01, p10, p11))
     }
 
     /// Sample a pixel at signed coordinates `(sx, sy)` according to `border`.

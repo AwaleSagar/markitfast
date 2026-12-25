@@ -13,7 +13,7 @@
 pub const PROG: &str = "markitfast";
 
 /// Backends accepted by `--ocr`; a bare `--ocr` means the first one.
-pub const OCR_BACKENDS: &[&str] = &["tesseract", "llm"];
+pub const OCR_BACKENDS: &[&str] = &["tesseract", "builtin", "llm"];
 
 /// Package version printed by `-v`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -647,6 +647,8 @@ mod tests {
         assert_eq!(a.filename.as_deref(), Some("scan.pdf"));
         let a = parsed(&["scan.pdf", "--ocr", "llm"]);
         assert_eq!(a.ocr.as_deref(), Some("llm"));
+        let a = parsed(&["--ocr=builtin", "scan.pdf"]);
+        assert_eq!(a.ocr.as_deref(), Some("builtin"));
         let a = parsed(&["--ocr=tesseract", "--ocr-language", "deu", "scan.pdf"]);
         assert_eq!(a.ocr.as_deref(), Some("tesseract"));
         assert_eq!(a.ocr_language.as_deref(), Some("deu"));
@@ -655,7 +657,7 @@ mod tests {
         assert_eq!(
             run(&["--ocr=paddle", "x.pdf"]),
             Parsed::Error(
-                "argument --ocr: invalid choice: 'paddle' (choose from 'tesseract', 'llm')".into()
+                "argument --ocr: invalid choice: 'paddle' (choose from 'tesseract', 'builtin', 'llm')".into()
             )
         );
     }

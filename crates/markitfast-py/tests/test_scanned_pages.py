@@ -12,6 +12,7 @@ import pytest
 
 import markitfast
 from markitfast import DocumentConverterResult, MarkItDown, ScannedPageWarning
+from markitfast._native import HAS_BUILTIN_OCR
 
 FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures"
 SCANNED = FIXTURES / "pdf" / "sample_scanned_image.pdf"
@@ -98,7 +99,7 @@ def test_result_warnings_default_to_an_empty_list():
 
 def test_ocr_option_is_validated():
     for bad in ("llm", "paddle", True):
-        with pytest.raises(ValueError, match="ocr must be None or 'tesseract'"):
+        with pytest.raises(ValueError, match="ocr must be None, 'tesseract' or 'builtin'"):
             MarkItDown(ocr=bad)
     with pytest.raises(ValueError, match="pdf_backend"):
         MarkItDown(ocr="tesseract", pdf_backend="python")
@@ -128,6 +129,37 @@ def test_missing_tesseract_is_reported(monkeypatch):
     monkeypatch.setenv("PATH", "")
     with pytest.raises(Exception, match="tesseract"):
         MarkItDown(ocr="tesseract").convert(str(SCANNED))
+
+
+needs_builtin = pytest.mark.skipif(not HAS_BUILTIN_OCR, reason="built without ocr-builtin")
+
+
+@needs_builtin
+def test_builtin_reads_the_scanned_fixture_without_any_program(monkeypatch):
+    monkeypatch.setenv("PATH", "")
+    result, caught = convert_recording(
+        MarkItDown(ocr="builtin", ocr_language="en", warn_on_scanned_pages=True), str(SCANNED)
+    )
+    assert result.markdown == "SCANNED PAGE NO TEXT LAYER"
+    assert result.warnings == [] and caught == []
+
+
+@needs_builtin
+def test_builtin_names_tesseract_for_other_scripts():
+    with pytest.raises(Exception, match="ocr=tesseract"):
+        MarkItDown(ocr="builtin", ocr_language="ja").convert(str(SCANNED))
+
+
+@pytest.mark.skipif(HAS_BUILTIN_OCR, reason="built with ocr-builtin")
+def test_builtin_needs_its_feature():
+    with pytest.raises(ValueError, match="ocr-builtin"):
+        MarkItDown(ocr="builtin")
+
+
+@needs_builtin
+def test_python_cli_builtin_ocr():
+    result = run_cli("--ocr=builtin", str(SCANNED))
+    assert (result.returncode, result.stdout) == (0, "SCANNED PAGE NO TEXT LAYER\n"), result.stderr
 
 
 def run_cli(*args):

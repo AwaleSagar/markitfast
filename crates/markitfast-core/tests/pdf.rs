@@ -1014,5 +1014,86 @@ mod pdf_enabled {
             assert_eq!(res.markdown, "SCANNED PAGE NO TEXT LAYER");
             assert!(res.warnings.is_empty());
         }
+
+        #[cfg(feature = "ocr-builtin")]
+        mod builtin {
+            use markitfast_core::converters::pdf::BuiltinOcr;
+
+            use super::*;
+
+            fn convert(
+                pdf: &[u8],
+                options: &ConversionOptions,
+            ) -> Result<markitfast_core::DocumentConverterResult> {
+                PdfConverter::with_ocr_backend(Arc::new(BuiltinOcr::new())).convert(
+                    pdf,
+                    &StreamInfo::with_extension(".pdf"),
+                    options,
+                )
+            }
+
+            #[test]
+            fn reads_the_scanned_fixture() {
+                let options = ConversionOptions::default().with_language("en");
+                let res = convert(&scanned_fixture(), &options).unwrap();
+                assert_eq!(res.markdown, "SCANNED PAGE NO TEXT LAYER");
+                assert!(res.warnings.is_empty());
+            }
+
+            #[test]
+            fn blank_scans_produce_no_text() {
+                let options = ConversionOptions::default().with_warn_on_scanned_pages(true);
+                for (bits, data) in [(8, vec![255u8; 400 * 300]), (8, vec![0u8; 400 * 300])] {
+                    let dict = format!(
+                        "/Width 400 /Height 300 /ColorSpace /DeviceGray /BitsPerComponent {bits}"
+                    );
+                    let res = convert(&image_pdf(&dict, &data), &options).unwrap();
+                    assert_eq!(res.markdown, "");
+                    assert!(res.warnings[0].message.ends_with("OCR recognized no text"));
+                }
+            }
+
+            #[test]
+            fn encodings_it_cannot_read_are_named_in_the_warning() {
+                let options = ConversionOptions::default().with_warn_on_scanned_pages(true);
+                let fax_2d = "CCITTFaxDecode /DecodeParms << /K 4 /Columns 64 >>";
+                for filter in ["JPXDecode", "JBIG2Decode", fax_2d] {
+                    let dict = format!(
+                        "/Width 64 /Height 64 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /{filter}"
+                    );
+                    let res = convert(&image_pdf(&dict, &[0u8; 32]), &options).unwrap();
+                    assert_eq!(res.markdown, "");
+                    let name = filter.split(' ').next().unwrap();
+                    assert!(
+                        res.warnings[0]
+                            .message
+                            .ends_with(&format!("(unsupported image encoding: {name})")),
+                        "{}",
+                        res.warnings[0]
+                    );
+                }
+            }
+
+            #[test]
+            fn non_latin_languages_name_tesseract() {
+                let options = ConversionOptions::default().with_language("ja");
+                let err = convert(&scanned_fixture(), &options).unwrap_err();
+                assert!(err.to_string().contains("--ocr=tesseract"), "{err}");
+            }
+
+            #[test]
+            fn corrupt_images_are_errors_not_panics() {
+                let dict = "/Width 64 /Height 64 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode";
+                let err = convert(
+                    &image_pdf(dict, b"\xFF\xD8\xFF broken"),
+                    &ConversionOptions::default(),
+                )
+                .unwrap_err();
+                assert!(
+                    err.to_string().contains("page 1: built-in OCR failed"),
+                    "{err}"
+                );
+            }
+        }
     }
 }

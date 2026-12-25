@@ -17,7 +17,7 @@ from ._markitdown import MarkItDown, StreamInfo, DocumentConverterResult
 from ._exceptions import ScannedPageWarning
 
 #: Backends accepted by ``--ocr``; a bare ``--ocr`` means the first one.
-_OCR_BACKENDS = ("tesseract", "llm")
+_OCR_BACKENDS = ("tesseract", "builtin", "llm")
 
 
 def _normalize_ocr_args(argv):
@@ -211,7 +211,8 @@ def main():
         choices=_OCR_BACKENDS,
         help=(
             "Recognize text on scanned PDF pages: 'tesseract' (the default) runs the "
-            "tesseract program; 'llm' is available in the markitfast binary only."
+            "tesseract program; 'builtin' uses the engine inside markitfast (builds with "
+            "the ocr-builtin feature only); 'llm' is available in the markitfast binary only."
         ),
     )
 

@@ -6,7 +6,8 @@
 //! - Document Intelligence and Content Understanding calls need the `llm`
 //!   Cargo feature; without it the conversion fails with a feature error.
 //! - `http:` and `https:` sources require the http feature.
-//! - `--ocr` requires the ocr feature (and `--ocr=llm` the llm feature too).
+//! - `--ocr` requires the ocr feature (and `--ocr=llm` the llm feature
+//!   too); `--ocr=builtin` requires the ocr-builtin feature.
 //! - Uncaught conversion errors print `markitfast: <message>` on standard error
 //!   with exit status 1 instead of a Python traceback.
 

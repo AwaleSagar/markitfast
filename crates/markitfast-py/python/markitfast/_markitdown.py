@@ -82,12 +82,18 @@ _NATIVE_KWARGS = {
 }
 
 #: OCR backends accepted by ``MarkItDown(ocr=...)``.
-_OCR_BACKENDS = (None, "tesseract")
+_OCR_BACKENDS = (None, "tesseract", "builtin")
 
 
 def _check_ocr(ocr: Any) -> Optional[str]:
     if ocr not in _OCR_BACKENDS:
-        raise ValueError(f"ocr must be None or 'tesseract', not {ocr!r}")
+        raise ValueError(f"ocr must be None, 'tesseract' or 'builtin', not {ocr!r}")
+    if ocr == "builtin" and not _native.HAS_BUILTIN_OCR:
+        raise ValueError(
+            "ocr='builtin' is not available: this markitfast extension was built "
+            "without the 'ocr-builtin' feature; use ocr='tesseract' or install a "
+            "build with built-in OCR"
+        )
     return ocr
 
 
@@ -200,7 +206,9 @@ class MarkItDown:
         """Create a converter. Arguments beyond upstream MarkItDown's:
 
         - ``ocr``: ``"tesseract"`` runs the ``tesseract`` program on scanned PDF
-          pages (it must be installed). ``None`` (default) never runs OCR.
+          pages (it must be installed). ``"builtin"`` uses the pure-Rust engine
+          compiled into the extension (only in builds with the ``ocr-builtin``
+          feature; otherwise a ``ValueError``). ``None`` (default) never runs OCR.
         - ``ocr_language``: Tesseract code (``"eng"``, ``"deu+eng"``) or BCP-47
           tag (``"en"``) for OCR.
         - ``warn_on_scanned_pages``: report PDF pages that have no text layer

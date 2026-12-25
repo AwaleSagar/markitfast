@@ -51,7 +51,7 @@ pub const MIN_BATCH_WIDTH: usize = 32;
 pub const MAX_CROP_WIDTH: usize = 4096;
 
 /// Default maximum number of lines per recognition batch.
-pub const DEFAULT_MAX_BATCH: usize = 64;
+pub const DEFAULT_MAX_BATCH: usize = 16;
 
 /// Maximum width ratio between the widest and narrowest line in one width batch.
 const BATCH_MAX_RATIO: f64 = 1.3;
@@ -60,7 +60,7 @@ const BATCH_MAX_RATIO: f64 = 1.3;
 const BATCH_MIN_WIDTH: usize = 64;
 
 /// Maximum `batch_size * width` pixel columns per batch to bound peak memory.
-const BATCH_MAX_AREA: usize = 64 * 640;
+const BATCH_MAX_AREA: usize = 16 * 640;
 
 /// Minimum mean CTC peak probability required to emit recognized text.
 pub const MIN_CONF: f32 = 0.5;
@@ -463,7 +463,8 @@ fn window1_crop_width(box_coords: [f32; 4]) -> usize {
 ///
 /// Mirrors `rec_preproc.width_batches`: closes a batch at `max_batch` lines,
 /// when the next line exceeds `1.3x` the batch's first line width (with a
-/// 64 px floor), or when `(batch_len + 1) * max(w, 64)` exceeds `64 * 640`.
+/// 64 px floor), or when `(batch_len + 1) * max(w, 64)` exceeds `16 * 640`
+/// (`64 * 640` in Python, which peaks above 1 GB).
 #[must_use]
 pub fn width_batches(widths: &[usize], max_batch: usize) -> Vec<Vec<usize>> {
     let limit = max_batch.max(1);
@@ -546,22 +547,7 @@ pub fn recognize_boxes(
     }
 
     let vocab = Vocab::indra_tiny()?;
-    let mut tall_crops = Vec::with_capacity(boxes.len());
-    let mut line_widths = Vec::with_capacity(boxes.len());
-
-    for &box_coords in boxes {
-        let dark = is_dark_line(gray, box_coords);
-        let crop = crop_line(gray, box_coords, LINE_HEIGHT, REC_WINDOW, Some(dark))?;
-        if crop.height != REC_INPUT_HEIGHT {
-            return Err(Error::InvalidInput(format!(
-                "expected crop height {REC_INPUT_HEIGHT}, got {}",
-                crop.height
-            )));
-        }
-        line_widths.push(window1_crop_width(box_coords));
-        tall_crops.push(crop);
-    }
-
+    let line_widths: Vec<usize> = boxes.iter().map(|&b| window1_crop_width(b)).collect();
     let batches = width_batches(&line_widths, options.max_batch);
     let mut results: Vec<RecognizedLine> = boxes
         .iter()
@@ -581,11 +567,24 @@ pub fn recognize_boxes(
         }
 
         let batch_len = batch_indices.len();
+        // Crop one batch at a time: a dense page has thousands of lines, and a
+        // crop takes up to 1.5 MB.
+        let mut crops = Vec::with_capacity(batch_len);
         let mut max_w = MIN_BATCH_WIDTH;
         for &j in &batch_indices {
-            if let Some(crop) = tall_crops.get(j) {
-                max_w = max_w.max(crop.width);
+            let box_coords = boxes.get(j).copied().ok_or_else(|| {
+                Error::InvalidInput(format!("batch index {j} out of range for lines"))
+            })?;
+            let dark = is_dark_line(gray, box_coords);
+            let crop = crop_line(gray, box_coords, LINE_HEIGHT, REC_WINDOW, Some(dark))?;
+            if crop.height != REC_INPUT_HEIGHT {
+                return Err(Error::InvalidInput(format!(
+                    "expected crop height {REC_INPUT_HEIGHT}, got {}",
+                    crop.height
+                )));
             }
+            max_w = max_w.max(crop.width);
+            crops.push(crop);
         }
         let wm = max_w.div_ceil(WIDTH_MULTIPLE) * WIDTH_MULTIPLE;
 
@@ -600,10 +599,7 @@ pub fn recognize_boxes(
         let mut input = vec![0.0_f32; buf_len];
         let mut widths_i32 = Vec::with_capacity(batch_len);
 
-        for (k, &j) in batch_indices.iter().enumerate() {
-            let crop = tall_crops.get(j).ok_or_else(|| {
-                Error::InvalidInput(format!("batch index {j} out of range for crops"))
-            })?;
+        for (k, crop) in crops.iter().enumerate() {
             let w_i32 = i32::try_from(crop.width).map_err(|_| Error::LimitExceeded {
                 what: "rec crop width",
                 actual: crop.width,
@@ -821,11 +817,10 @@ mod tests {
         let batches = width_batches(&widths, 64);
         assert_eq!(batches, vec![vec![1, 2, 5], vec![0, 3], vec![4]]);
 
-        // Area cap: 20 lines of width 4096 -> max 10 per batch (10 * 4096 = 40960)
+        // Area cap: at most two lines of width 4096 per batch (2 * 4096 <= 10,240).
         let wide = vec![4096; 20];
         let wide_batches = width_batches(&wide, 64);
-        assert_eq!(wide_batches.len(), 2);
-        assert_eq!(wide_batches[0].len(), 10);
-        assert_eq!(wide_batches[1].len(), 10);
+        assert_eq!(wide_batches.len(), 10);
+        assert!(wide_batches.iter().all(|batch| batch.len() == 2));
     }
 }

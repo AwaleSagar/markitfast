@@ -3,9 +3,11 @@
 //! Every decoder validates byte lengths, image dimensions, and total pixel
 //! counts against [`DecodeLimits`] before allocating pixel buffers.
 
-use fax::Color;
-use fax::decoder::{decode_g3, decode_g4, pels};
+use fax::decoder::{decode_g4, pels};
+use fax::maps::{black, white};
+use fax::{BitReader, Color, slice_reader};
 use zune_jpeg::JpegDecoder;
+use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
@@ -104,6 +106,24 @@ impl DecodeLimits {
 
 /// Decode a JPEG byte stream into an 8-bit grayscale [`Gray`] image.
 ///
+/// Handles gray, YCbCr, RGB, CMYK and YCCK files. CMYK samples are read as
+/// inverted when the file has an Adobe marker, as Adobe software writes them;
+/// use [`decode_jpeg_with`] when the container states the polarity.
+///
+/// # Errors
+///
+/// Returns an error if the input is empty, exceeds `limits`, has invalid
+/// headers, or fails JPEG decoding.
+pub fn decode_jpeg(bytes: &[u8], limits: &DecodeLimits) -> Result<Gray> {
+    decode_jpeg_with(bytes, None, limits)
+}
+
+/// Like [`decode_jpeg`], with an explicit sample polarity.
+///
+/// `inverted` is the PDF `/Decode [1 0 ...]` flag: `Some(true)` inverts every
+/// component, `Some(false)` reads samples as stored, and `None` inverts only
+/// CMYK files with an Adobe marker.
+///
 /// Headers are parsed first so dimensions and total pixel count are checked
 /// against `limits` before allocating the output buffer.
 ///
@@ -111,15 +131,29 @@ impl DecodeLimits {
 ///
 /// Returns an error if the input is empty, exceeds `limits`, has invalid
 /// headers, or fails JPEG decoding.
-pub fn decode_jpeg(bytes: &[u8], limits: &DecodeLimits) -> Result<Gray> {
+pub fn decode_jpeg_with(
+    bytes: &[u8],
+    inverted: Option<bool>,
+    limits: &DecodeLimits,
+) -> Result<Gray> {
     limits.check_bytes(bytes.len())?;
+    // The JPEG crate has assertions that damaged files can fail. The closure owns
+    // all its state, so nothing half-changed survives a panic.
+    std::panic::catch_unwind(|| decode_jpeg_unguarded(bytes, inverted, limits))
+        .unwrap_or_else(|_| Err(Error::Decode("JPEG decoder failed on damaged data".into())))
+}
 
+fn decode_jpeg_unguarded(
+    bytes: &[u8],
+    inverted: Option<bool>,
+    limits: &DecodeLimits,
+) -> Result<Gray> {
     let options = DecoderOptions::default()
         .set_max_width(MAX_IMAGE_DIM)
         .set_max_height(MAX_IMAGE_DIM)
         .jpeg_set_out_colorspace(ColorSpace::Luma);
 
-    let mut decoder = JpegDecoder::new_with_options(bytes, options);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
     decoder
         .decode_headers()
         .map_err(|err| Error::Decode(format!("invalid JPEG headers: {err}")))?;
@@ -131,16 +165,96 @@ pub fn decode_jpeg(bytes: &[u8], limits: &DecodeLimits) -> Result<Gray> {
     let height = usize::from(info.height);
     let expected_pixels = limits.check_dimensions(width, height)?;
 
-    let pixels = decoder
+    // The decoder converts only YCbCr and gray to luma. Ask for the other color
+    // spaces as stored and convert them here.
+    let stored = match decoder.input_colorspace() {
+        // Adobe's "no transform" marker means CMYK or, with three components, RGB.
+        Some(ColorSpace::CMYK) if info.components == 3 => ColorSpace::RGB,
+        other => other.unwrap_or(ColorSpace::Luma),
+    };
+    let output = match stored {
+        ColorSpace::RGB | ColorSpace::CMYK | ColorSpace::YCCK => stored,
+        _ => ColorSpace::Luma,
+    };
+    decoder.set_options(options.jpeg_set_out_colorspace(output));
+
+    let samples = decoder
         .decode()
         .map_err(|err| Error::Decode(format!("JPEG decode failed: {err}")))?;
-    if pixels.len() != expected_pixels {
+    if samples.len() != expected_pixels.saturating_mul(output.num_components()) {
         return Err(Error::Decode(format!(
-            "JPEG decoded {} bytes, expected {expected_pixels} for {width}x{height}",
-            pixels.len()
+            "JPEG decoded {} bytes for {width}x{height} {output:?}",
+            samples.len()
         )));
     }
+
+    let pixels: Vec<u8> = match output {
+        ColorSpace::CMYK | ColorSpace::YCCK => {
+            let inverted = inverted.unwrap_or_else(|| has_adobe_marker(bytes));
+            let ycck = output == ColorSpace::YCCK;
+            let (quads, _) = samples.as_chunks::<4>();
+            quads
+                .iter()
+                .map(|&[a, b, c, k]| {
+                    // Luminance of the stored ink values. YCCK stores C, M and Y
+                    // as the YCbCr form of their complement.
+                    let ink = if ycck { 255 - a } else { luminance(a, b, c) };
+                    let (light, white) = if inverted {
+                        (ink, k)
+                    } else {
+                        (255 - ink, 255 - k)
+                    };
+                    let product = u32::from(light) * u32::from(white) + 127;
+                    u8::try_from(product / 255).unwrap_or(u8::MAX)
+                })
+                .collect()
+        }
+        _ => {
+            let mut gray = if output == ColorSpace::RGB {
+                let (triples, _) = samples.as_chunks::<3>();
+                triples
+                    .iter()
+                    .map(|&[r, g, b]| luminance(r, g, b))
+                    .collect()
+            } else {
+                samples
+            };
+            if inverted == Some(true) {
+                for px in &mut gray {
+                    *px = 255 - *px;
+                }
+            }
+            gray
+        }
+    };
     Gray::new(width, height, pixels)
+}
+
+/// Luminance with the 14-bit weights OpenCV uses (see [`Gray::from_rgb`]).
+fn luminance(r: u8, g: u8, b: u8) -> u8 {
+    let y = (u32::from(r) * 4899 + u32::from(g) * 9617 + u32::from(b) * 1868 + 8192) >> 14;
+    u8::try_from(y).unwrap_or(u8::MAX)
+}
+
+/// Whether the JPEG header has an Adobe `APP14` segment.
+fn has_adobe_marker(bytes: &[u8]) -> bool {
+    let mut rest = bytes.get(2..).unwrap_or_default();
+    // Each header segment is `FF marker`, then a big-endian length that counts itself.
+    while let [0xFF, marker, hi, lo, body @ ..] = rest {
+        match marker {
+            0xFF => {
+                rest = rest.get(1..).unwrap_or_default();
+                continue;
+            }
+            0xEE if body.starts_with(b"Adobe") => return true,
+            // Start of scan: the header is over.
+            0xDA => return false,
+            _ => {}
+        }
+        let skip = usize::from(u16::from_be_bytes([*hi, *lo])).saturating_sub(2);
+        rest = body.get(skip..).unwrap_or_default();
+    }
+    false
 }
 
 /// Decode a CCITT fax stream (Group 4 when `k < 0`, Group 3 1-D when `k == 0`)
@@ -214,7 +328,7 @@ pub fn decode_ccitt_fax(
             &mut write_row,
         )
     } else {
-        decode_g3(bytes.iter().copied(), &mut write_row)
+        decode_g3_rows(bytes, width_u16, height, &mut write_row)
     };
 
     if status.is_none() && rows_decoded == 0 {
@@ -228,6 +342,95 @@ pub fn decode_ccitt_fax(
     }
 
     Gray::new(width, height, data)
+}
+
+/// Decode Group 3 one-dimensional rows of `width` pixels.
+///
+/// PDF writers may leave out the end-of-line codes (`/EndOfLine false` is the
+/// default) and the end-of-data marker, so rows end when their runs fill
+/// `width`, and end-of-line codes are skipped where they appear. After a damaged
+/// row, decoding resumes at the next end-of-line code.
+fn decode_g3_rows(
+    bytes: &[u8],
+    width: u16,
+    height: usize,
+    mut write_row: impl FnMut(&[u16]),
+) -> Option<()> {
+    /// Consecutive end-of-line codes that mark the end of the data.
+    const END_OF_DATA_EOLS: usize = 6;
+
+    let mut reader = slice_reader(bytes);
+    let mut transitions: Vec<u16> = Vec::new();
+    for _ in 0..height {
+        let mut eols = 0usize;
+        while reader.peek(11) == Some(0) {
+            skip_eol(&mut reader)?;
+            eols += 1;
+            if eols == END_OF_DATA_EOLS {
+                return Some(());
+            }
+        }
+
+        transitions.clear();
+        let mut color = Color::White;
+        let mut position: u16 = 0;
+        while position < width {
+            let Some(run) = read_run(&mut reader, color) else {
+                break;
+            };
+            position = position.saturating_add(run).min(width);
+            transitions.push(position);
+            color = !color;
+        }
+        if position < width {
+            // Damaged row: look for the next line, and keep the pixels read so far.
+            let resumed = seek_eol(&mut reader).is_some();
+            if resumed || !transitions.is_empty() {
+                write_row(&transitions);
+            }
+            if !resumed {
+                return None;
+            }
+            continue;
+        }
+        write_row(&transitions);
+    }
+    Some(())
+}
+
+/// Read one run length: any number of make-up codes, then a terminating code.
+fn read_run(reader: &mut impl BitReader, color: Color) -> Option<u16> {
+    let mut total: u16 = 0;
+    loop {
+        // A failed lookup consumes bits, so never look up an end-of-line code.
+        if reader.peek(11) == Some(0) {
+            return None;
+        }
+        let run = match color {
+            Color::White => white::decode(reader),
+            Color::Black => black::decode(reader),
+        }?;
+        total = total.checked_add(run)?;
+        if run < 64 {
+            return Some(total);
+        }
+    }
+}
+
+/// Skip damaged data up to the next end-of-line code, or `None` at the end.
+fn seek_eol(reader: &mut impl BitReader) -> Option<()> {
+    while reader.peek(11)? != 0 {
+        reader.consume(1).ok()?;
+    }
+    Some(())
+}
+
+/// Consume fill bits and the end-of-line code (at least eleven zeros, then a one).
+fn skip_eol(reader: &mut impl BitReader) -> Option<()> {
+    while reader.peek(1)? == 0 {
+        reader.consume(1).ok()?;
+    }
+    reader.consume(1).ok()
 }
 
 /// Decode a raw 8-bit grayscale buffer (`width * height` bytes) into [`Gray`].
@@ -515,5 +718,119 @@ mod tests {
             decode_raw_gray(&[1, 2, 3, 4], 2, 2, false, &tight),
             Err(Error::LimitExceeded { .. })
         ));
+    }
+
+    const CMYK_JPEG: &[u8] = include_bytes!("../tests/data/cmyk.jpg");
+    const RGB_JPEG: &[u8] = include_bytes!("../tests/data/rgb.jpg");
+
+    /// Gray values inside the dark left half and the white right half.
+    fn halves(img: &Gray) -> (u8, u8) {
+        assert_eq!((img.width(), img.height()), (32, 16));
+        (img.get(4, 4).unwrap(), img.get(28, 4).unwrap())
+    }
+
+    #[test]
+    fn color_jpegs_match_the_luminance_other_decoders_give() {
+        let limits = DecodeLimits::default();
+        // Pillow reads both files as 81 and 255.
+        for file in [CMYK_JPEG, RGB_JPEG] {
+            let (dark, white) = halves(&decode_jpeg(file, &limits).unwrap());
+            assert!(dark.abs_diff(81) <= 2 && white >= 253, "{dark} {white}");
+        }
+        // The container's polarity wins over the Adobe marker.
+        let (dark, white) = halves(&decode_jpeg_with(RGB_JPEG, Some(true), &limits).unwrap());
+        assert!(dark.abs_diff(174) <= 2 && white <= 2, "{dark} {white}");
+        let (_, white) = halves(&decode_jpeg_with(CMYK_JPEG, Some(false), &limits).unwrap());
+        assert!(white <= 2, "{white}");
+    }
+
+    #[test]
+    fn damaged_jpegs_never_panic() {
+        let limits = DecodeLimits::default();
+        // Found by fuzzing: fails an assertion in the JPEG crate in debug builds.
+        let _ = decode_jpeg(include_bytes!("../tests/data/damaged_huffman.jpg"), &limits);
+        for file in [CMYK_JPEG, RGB_JPEG] {
+            for i in 0..file.len() {
+                let _ = decode_jpeg(&file[..i], &limits);
+                let mut damaged = file.to_vec();
+                damaged[i] ^= 0x55;
+                let _ = decode_jpeg(&damaged, &limits);
+            }
+        }
+    }
+
+    #[test]
+    fn ycck_jpegs_use_the_complement_of_their_luma() {
+        // The Adobe transform byte (0 = CMYK, 2 = YCCK) follows "Adobe" and six bytes.
+        let mut file = CMYK_JPEG.to_vec();
+        let adobe = file.windows(5).position(|w| w == b"Adobe").unwrap();
+        file[adobe + 11] = 2;
+        // Stored samples are (200, 30, 30, 255) and (255, 255, 255, 255), read as Y, Cb, Cr, K.
+        let (left, right) = halves(&decode_jpeg(&file, &DecodeLimits::default()).unwrap());
+        assert!(left.abs_diff(55) <= 2 && right <= 2, "{left} {right}");
+    }
+
+    #[test]
+    fn adobe_marker_search_stops_at_the_scan_and_survives_truncation() {
+        assert!(has_adobe_marker(CMYK_JPEG));
+        assert!(!has_adobe_marker(&sample_1x1_jpeg()));
+        for end in 0..CMYK_JPEG.len() {
+            let _ = has_adobe_marker(&CMYK_JPEG[..end]);
+        }
+        let after_scan = b"\xFF\xD8\xFF\xDA\x00\x02\xFF\xEE\x00\x0EAdobe";
+        assert!(!has_adobe_marker(after_scan));
+    }
+
+    /// Pack a string of `0`, `1` and spaces into bytes, padding with zeros.
+    fn bits(text: &str) -> Vec<u8> {
+        let digits: Vec<u8> = text
+            .bytes()
+            .filter(|b| *b != b' ')
+            .map(|b| b - b'0')
+            .collect();
+        digits
+            .chunks(8)
+            .map(|byte| (0..8).fold(0, |acc, i| (acc << 1) | byte.get(i).copied().unwrap_or(0)))
+            .collect()
+    }
+
+    #[test]
+    fn group_3_rows_decode_with_and_without_end_of_line_codes() {
+        // Eight pixels: 2 white, 3 black, 3 white; then all black (0 white first).
+        const ROW_A: &str = "0111 10 1000";
+        const ROW_B: &str = "00110101 000101";
+        const EOL: &str = "000000000001";
+        let expected = [
+            [255, 255, 0, 0, 0, 255, 255, 255],
+            [0; 8],
+            [255, 255, 0, 0, 0, 255, 255, 255],
+        ]
+        .concat();
+        let streams = [
+            // PDF default: no end-of-line codes at all.
+            format!("{ROW_A}{ROW_B}{ROW_A}"),
+            // Codes before each row, no end-of-data marker: the last row counts.
+            format!("{EOL}{ROW_A}{EOL}{ROW_B}{EOL}{ROW_A}"),
+            // Fill bits before a code, and the six-code end-of-data marker.
+            format!("{EOL}{ROW_A}0000{EOL}{ROW_B}{EOL}{ROW_A}{}", EOL.repeat(6)),
+        ];
+        let limits = DecodeLimits::default();
+        for stream in &streams {
+            let img = decode_ccitt_fax(&bits(stream), 8, 3, 0, false, &limits).unwrap();
+            assert_eq!(img.as_slice(), expected, "{stream}");
+        }
+        // Rows after the end-of-data marker or the end of the data are white.
+        let img = decode_ccitt_fax(&bits(&streams[2]), 8, 5, 0, false, &limits).unwrap();
+        assert_eq!(img.as_slice()[24..], [255; 16]);
+    }
+
+    #[test]
+    fn group_3_resumes_after_a_damaged_row() {
+        // "0000 0001 1" is no white code; the next end-of-line code starts a good row.
+        let stream = "000000000001 000000011111 000000000001 0111 10 1000";
+        let limits = DecodeLimits::default();
+        let img = decode_ccitt_fax(&bits(stream), 8, 2, 0, false, &limits).unwrap();
+        assert_eq!(img.as_slice()[8..], [255, 255, 0, 0, 0, 255, 255, 255]);
+        assert!(decode_ccitt_fax(&[0], 8, 2, 0, false, &limits).is_err());
     }
 }

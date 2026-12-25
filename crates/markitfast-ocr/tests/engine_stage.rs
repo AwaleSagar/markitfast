@@ -122,6 +122,49 @@ fn tiny_1x1_image_does_not_panic() {
     assert!(p4.markdown.is_empty());
 }
 
+/// Pages no scanner should produce must still give a result, never a panic.
+#[test]
+fn hostile_pages_are_read_without_errors() {
+    let engine = Engine::new(Options {
+        threads: Some(2),
+        ..Options::default()
+    })
+    .unwrap();
+    let noise = |x: usize, y: usize| {
+        let mixed = (x * 7919 + y * 104_729) ^ (x * y);
+        u8::try_from(mixed % 256).unwrap()
+    };
+    type Pattern<'a> = &'a dyn Fn(usize, usize) -> u8;
+    let pages: [(&str, usize, usize, Pattern<'_>); 7] = [
+        ("all black", 600, 800, &|_, _| 0),
+        ("noise", 500, 500, &noise),
+        ("checkerboard", 400, 400, &|x, y| {
+            if (x + y) % 2 == 0 { 0 } else { 255 }
+        }),
+        ("one row", 3000, 1, &|x, _| if x % 9 < 4 { 0 } else { 255 }),
+        ("one column", 1, 3000, &|_, y| {
+            if y % 9 < 4 { 0 } else { 255 }
+        }),
+        ("very wide", 8000, 40, &|x, y| {
+            if x % 20 < 8 && y > 9 { 0 } else { 255 }
+        }),
+        ("ruled grid", 700, 700, &|x, y| {
+            if x % 50 < 2 || y % 50 < 2 { 0 } else { 255 }
+        }),
+    ];
+    for (name, width, height, pattern) in pages {
+        let pixels = (0..height)
+            .flat_map(|y| (0..width).map(move |x| pattern(x, y)))
+            .collect();
+        let page = Gray::new(width, height, pixels).unwrap();
+        let read = engine.recognize_gray(&page, None);
+        assert!(read.is_ok(), "{name}: {:?}", read.err());
+        if name == "all black" {
+            assert_eq!(read.unwrap().markdown, "", "{name}");
+        }
+    }
+}
+
 #[test]
 fn decode_limits_enforced_before_ocr() {
     let engine = Engine::new(Options {

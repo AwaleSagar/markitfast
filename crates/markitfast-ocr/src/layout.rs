@@ -228,6 +228,12 @@ impl LayoutResult {
     }
 }
 
+/// Most lines given to the layout model, whose memory grows with their square.
+///
+/// A full newspaper page has about 1,200. Pages above this get plain text blocks
+/// in geometric reading order, without headings or tables.
+pub const MAX_LAYOUT_LINES: usize = 1500;
+
 /// Run the full layout and reading-order stage on recognized page lines.
 ///
 /// Mirrors `OrtOCR.assemble` + `OrtOCR.reading_order` from Indra OCR 1.3.1:
@@ -286,6 +292,25 @@ pub fn layout(
             });
         }
         insert_pictures(&mut blocks, pictures);
+        return Ok(LayoutResult {
+            lines: working_lines,
+            order,
+            blocks,
+            class_logits: Vec::new(),
+            same_block_logits: Vec::new(),
+            order_logits: Vec::new(),
+            table_logits: None,
+            is_rtl,
+        });
+    }
+
+    if n > MAX_LAYOUT_LINES {
+        let blocks = geometric_blocks(&working_lines);
+        let order = blocks
+            .iter()
+            .flat_map(|b| &b.line_indices)
+            .copied()
+            .collect();
         return Ok(LayoutResult {
             lines: working_lines,
             order,
@@ -400,6 +425,72 @@ pub fn layout(
         table_logits,
         is_rtl,
     })
+}
+
+/// Plain text blocks for a page with too many lines for the layout model.
+///
+/// Cuts the page at its widest gaps, then reads each part from top to bottom.
+fn geometric_blocks(lines: &[RecognizedLine]) -> Vec<Block> {
+    /// Bounds the recursion; the widest gaps are cut first.
+    const MAX_DEPTH: usize = 32;
+
+    fn cut(boxes: &[[f32; 4]], ids: Vec<usize>, gap: f32, depth: usize, out: &mut Vec<Vec<usize>>) {
+        let part: Vec<[f32; 4]> = ids.iter().filter_map(|&i| boxes.get(i).copied()).collect();
+        if depth < MAX_DEPTH && ids.len() > 1 {
+            let rows = best_xy_cut(&part, 1);
+            let columns = best_xy_cut(&part, 0);
+            let (width, at, sorted) = if rows.0 >= columns.0 { rows } else { columns };
+            if let Some(at) = at
+                && width >= gap
+            {
+                let mut first: Vec<usize> =
+                    sorted.iter().filter_map(|&i| ids.get(i).copied()).collect();
+                let second = first.split_off(at.min(first.len()));
+                cut(boxes, first, gap, depth + 1, out);
+                cut(boxes, second, gap, depth + 1, out);
+                return;
+            }
+        }
+        let mut ids = ids;
+        let corner = |i: &usize| boxes.get(*i).map_or((0.0, 0.0), |b| (b[1], b[0]));
+        ids.sort_by(|a, b| {
+            let (a, b) = (corner(a), corner(b));
+            a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+        });
+        out.push(ids);
+    }
+
+    let boxes: Vec<[f32; 4]> = lines.iter().map(|l| l.box_coords).collect();
+    let heights: Vec<f32> = boxes.iter().map(|b| b[3] - b[1]).collect();
+    let mut groups = Vec::new();
+    cut(
+        &boxes,
+        (0..boxes.len()).collect(),
+        median_f32(&heights),
+        0,
+        &mut groups,
+    );
+    groups
+        .into_iter()
+        .filter_map(|ids| {
+            let members: Vec<&RecognizedLine> = ids.iter().filter_map(|&i| lines.get(i)).collect();
+            let bbox = members.iter().map(|l| l.box_coords).reduce(|a, b| {
+                [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[2].max(b[2]),
+                    a[3].max(b[3]),
+                ]
+            })?;
+            let text: Vec<&str> = members.iter().map(|l| l.text.as_str()).collect();
+            Some(Block {
+                kind: BlockKind::Text,
+                bbox,
+                text: text.join("\n"),
+                line_indices: ids,
+            })
+        })
+        .collect()
 }
 
 /// Group ordered lines into labeled [`Block`]s and insert any [`PictureBox`]es
