@@ -1,0 +1,21 @@
+[package]
+name = "markitfast-ocr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT AND Apache-2.0"
+repository.workspace = true
+description = "Pure-Rust built-in OCR engine for markitfast using Indra Tiny models"
+keywords = ["ocr", "markdown", "document", "indra"]
+categories = ["text-processing", "computer-vision"]
+
+[dependencies]
+thiserror.workspace = true
+serde_json.workspace = true
+rten.workspace = true
+rten-tensor.workspace = true
+zune-jpeg.workspace = true
+fax.workspace = true
+
+[lints]
+workspace = true

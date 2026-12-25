@@ -4,6 +4,7 @@ members = [
     "crates/markitfast-core",
     "crates/markitfast-cli",
     "crates/markitfast-py",
+    "crates/markitfast-ocr",
 ]
 # The Python bindings need a Python toolchain; build them with `maturin`.
 default-members = [
@@ -21,6 +22,10 @@ repository = "https://github.com/AwaleSagar/markitfast"
 [workspace.dependencies]
 markitfast-core = { path = "crates/markitfast-core", version = "0.1.0" }
 thiserror = "2"
+rten = "=0.24.0"
+rten-tensor = "=0.24.0"
+zune-jpeg = "0.4"
+fax = "0.2"
 pyo3 = { version = "0.29", features = ["extension-module", "abi3-py310"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

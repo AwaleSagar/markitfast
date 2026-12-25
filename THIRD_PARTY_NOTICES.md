@@ -44,3 +44,43 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE
 ```
+
+## Datalab Indra Tiny
+
+The built-in OCR engine in [`crates/markitfast-ocr/`](crates/markitfast-ocr/)
+embeds converted ONNX weights from
+[Datalab Indra Tiny](https://huggingface.co/datalab-to/indra-tiny)
+(revision `3ad0f39b22b21028792139f257a80986b51ea51b`) and ports pre/post-processing
+logic from [`indra-ocr`](https://github.com/datalab-to/indra) (v1.3.1):
+
+- **Model weights and metadata:** files under
+  [`crates/markitfast-ocr/weights/`](crates/markitfast-ocr/weights/), converted
+  from Indra Tiny for RTen 0.24.0 compatibility (blockwise dequantization
+  folding and INT4/FLOAT16 widening) with SHA-256 digests recorded in
+  [`SHA256SUMS.txt`](crates/markitfast-ocr/weights/SHA256SUMS.txt).
+- **Ported Rust modules:** files under
+  [`crates/markitfast-ocr/src/`](crates/markitfast-ocr/src/) that carry an
+  Apache-2.0 notice.
+
+Indra Tiny and `indra-ocr` are distributed by Datalab under the Apache License,
+Version 2.0.
+
+```text
+Apache License
+Version 2.0, January 2004
+http://www.apache.org/licenses/
+
+Copyright (c) Datalab
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
