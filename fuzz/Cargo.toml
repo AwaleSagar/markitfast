@@ -15,10 +15,21 @@ cargo-fuzz = true
 [workspace.dependencies]
 libfuzzer-sys = "0.4"
 markitfast-core = { path = "../crates/markitfast-core" }
+markitfast-ocr = { path = "../crates/markitfast-ocr" }
 
 [dependencies]
 libfuzzer-sys.workspace = true
 markitfast-core.workspace = true
+markitfast-ocr.workspace = true
+
+[profile.release]
+debug-assertions = true
+overflow-checks = true
+
+# Test the JPEG crate as it ships: damaged files fail its debug-only assertions.
+[profile.release.package.zune-jpeg]
+debug-assertions = false
+overflow-checks = false
 
 [[bin]]
 name = "detect"
@@ -30,6 +41,20 @@ bench = false
 [[bin]]
 name = "convert"
 path = "fuzz_targets/convert.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ocr_decode"
+path = "fuzz_targets/ocr_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ocr_engine"
+path = "fuzz_targets/ocr_engine.rs"
 test = false
 doc = false
 bench = false
