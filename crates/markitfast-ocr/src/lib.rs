@@ -5,8 +5,10 @@
 
 pub mod decode;
 pub mod detect;
+pub mod engine;
 pub mod error;
 pub mod layout;
+pub mod markdown;
 pub mod model;
 pub mod orient;
 pub mod raster;
