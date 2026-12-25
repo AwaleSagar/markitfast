@@ -7,6 +7,30 @@ breaking changes.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-25
+
+### Added
+
+- Built-in OCR for scanned PDF pages: `--ocr=builtin`, `ocr="builtin"` in Python and
+  `BuiltinOcr` in Rust, behind the new `ocr-builtin` feature. It is pure Rust with its
+  models (Indra Tiny, Apache-2.0) embedded, so it needs no program or download. The
+  wheels and CLI archives include it, which adds about 5 MB.
+  On 53 simulated scans it got 3.2% of words wrong against Tesseract's 11.0%; see the
+  [OCR benchmarks](docs/ocr/BENCHMARKS.md).
+- `PdfOcrBackend::supports`, a provided method that says which page images a backend can
+  read. Existing backends keep their behaviour.
+
+### Changed
+
+- The released CLI archives now accept `--ocr`. Plain `--ocr` runs an installed
+  Tesseract; `--ocr=builtin` needs nothing else. OCR still runs only when you ask for it.
+
+### Known limitations
+
+- The built-in engine has not been measured on real scans yet, only on simulated ones.
+  It reads printed text in Latin-script languages, not handwriting, formulas or
+  JPEG 2000 and JBIG2 images.
+
 ### Security
 
 - Ragged tables in HTML, feeds, DOCX, PPTX and PDF can no longer turn a small file into
@@ -92,6 +116,7 @@ First release: an early, source-only pre-release with no prebuilt binaries or wh
 - Output quality is still being matched to MarkItDown; see the
   [benchmark report](benchmarks/REPORT.md).
 
-[Unreleased]: https://github.com/AwaleSagar/markitfast/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/AwaleSagar/markitfast/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/AwaleSagar/markitfast/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AwaleSagar/markitfast/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/AwaleSagar/markitfast/releases/tag/v0.0.1

@@ -8,6 +8,6 @@ authors:
     family-names: Awale
 repository-code: "https://github.com/AwaleSagar/markitfast"
 license: MIT
-version: 0.1.0
-date-released: 2026-12-13
+version: 0.2.0
+date-released: 2026-12-25
 keywords: [markdown, pdf, document-conversion, llm, rag, rust]

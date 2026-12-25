@@ -101,12 +101,14 @@ jobs:
         run: |
           python -m pip install --no-index --find-links wheels markitfast
           python -I -c "from markitfast import MarkItDown; md = MarkItDown().convert('tests/fixtures/people.csv').markdown; assert '| Ada | London |' in md, md"
+          python -I -c "from markitfast import MarkItDown; md = MarkItDown(ocr='builtin').convert('tests/fixtures/pdf/sample_scanned_image.pdf').markdown; assert 'SCANNED PAGE NO TEXT LAYER' in md, md"
       - name: Install and convert (musllinux, Alpine)
         if: runner.os == 'Linux' && matrix.python == '3.13'
         run: |
           docker run --rm -v "$PWD:/w:ro" -w /w python:3.13-alpine sh -euc '
             python -m pip install --no-index --find-links wheels markitfast
             python -I -c "from markitfast import MarkItDown; md = MarkItDown().convert(\"tests/fixtures/people.csv\").markdown; assert \"| Ada | London |\" in md, md"
+            python -I -c "from markitfast import MarkItDown; md = MarkItDown(ocr=\"builtin\").convert(\"tests/fixtures/pdf/sample_scanned_image.pdf\").markdown; assert \"SCANNED PAGE NO TEXT LAYER\" in md, md"
           '
 
   sdist:
@@ -146,7 +148,7 @@ jobs:
           targets: ${{ matrix.target }}
       - if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked -p markitfast --target ${{ matrix.target }}
+      - run: cargo build --release --locked -p markitfast --features ocr-builtin --target ${{ matrix.target }}
       - name: Package
         shell: bash
         run: |
@@ -158,6 +160,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/$exe" LICENSE THIRD_PARTY_LICENSES.txt README.md CHANGELOG.md "$name/"
           if [[ "${{ matrix.target }}" == *windows* ]]; then 7z a "$name.zip" "$name" >/dev/null; else tar -czf "$name.tar.gz" "$name"; fi
           "$name/$exe" tests/fixtures/people.csv | grep -q "| Ada | London |"
+          "$name/$exe" --ocr=builtin tests/fixtures/pdf/sample_scanned_image.pdf | grep -q "SCANNED PAGE NO TEXT LAYER"
       - uses: actions/upload-artifact@v4
         with:
           name: cli-${{ matrix.target }}
