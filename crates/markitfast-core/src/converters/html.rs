@@ -640,6 +640,16 @@ impl HtmlWalker<'_> {
                     unordered_marker
                 };
                 self.render_list_item(child_el, marker, child_base.as_deref(), next_state, out)?;
+                if ordered && out.len() == line_start {
+                    // Keep the bare marker for an empty item: dropping it would
+                    // leave a gap in the numbering that renderers renumber away,
+                    // shifting every later item. A bare `2.` is a valid empty
+                    // list item in CommonMark.
+                    for _ in 0..state.list_depth {
+                        out.push_str("  ");
+                    }
+                    out.push_str(&ordered_marker);
+                }
                 out.len() > line_start
             } else if matches!(child_tag, "ul" | "ol") {
                 let nested_state = WalkState {

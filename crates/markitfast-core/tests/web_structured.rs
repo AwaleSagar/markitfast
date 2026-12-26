@@ -544,6 +544,27 @@ fn html_exported_helpers_and_upstream_edge_cases() {
     .unwrap();
     assert_eq!(frag, "* One\n  + Sub\n\n5. Five");
 
+    // Empty ordered items keep their bare marker so later items keep their
+    // number; empty unordered items are still dropped.
+    let empty_items =
+        convert_html_fragment("<ol><li>First</li><li></li><li>Third</li></ol>", &opts).unwrap();
+    assert_eq!(empty_items, "1. First\n2.\n3. Third");
+
+    let empty_items = convert_html_fragment(
+        "<ol start=\"5\"><li>Five</li><li> </li><li>Seven</li></ol>\
+         <ul><li>One</li><li></li><li>Three</li></ul>",
+        &opts,
+    )
+    .unwrap();
+    assert_eq!(empty_items, "5. Five\n6.\n7. Seven\n\n* One\n* Three");
+
+    let nested_empty = convert_html_fragment(
+        "<ol><li>First<ol><li></li><li>Sub</li></ol></li><li>Second</li></ol>",
+        &opts,
+    )
+    .unwrap();
+    assert_eq!(nested_empty, "1. First\n  1.\n  2. Sub\n2. Second");
+
     // Non-UTF-8 percent-encoded URLs, %2F, literal %, and unquoted query/fragment.
     let links_html = concat!(
         r#"<a href="https://abc.com/hist/%a5%c8%a5%c3">sjis</a> "#,
