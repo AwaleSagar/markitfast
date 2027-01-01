@@ -639,6 +639,17 @@ fn html_exported_helpers_and_upstream_edge_cases() {
     assert_eq!(pre_md, "```\nSee here\n```");
 }
 
+#[test]
+fn html_line_breaks_inside_pre_keep_code_lines_apart() {
+    let opts = ConversionOptions::default();
+    let md = convert_html_fragment(
+        "<pre><code>let a = 1;<br><span>let b = 2;<br/></span>let c = 3;<br></code></pre>",
+        &opts,
+    )
+    .unwrap();
+    assert_eq!(md, "```\nlet a = 1;\nlet b = 2;\nlet c = 3;\n```");
+}
+
 // ---------------------------------------------------------------------------
 // WikipediaConverter
 // ---------------------------------------------------------------------------

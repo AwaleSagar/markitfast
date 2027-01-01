@@ -324,6 +324,10 @@ impl HtmlWalker<'_> {
                     };
                     let child_base = effective_base(el_ref, base_url);
                     if next_state.in_pre {
+                        // Code keeps no Markdown markup, but `<br>` is still a line break.
+                        if tag == "br" {
+                            out.push('\n');
+                        }
                         self.render_children(el_ref, child_base.as_deref(), next_state, out)?;
                     } else {
                         self.render_element(el_ref, tag, child_base.as_deref(), next_state, out)?;
