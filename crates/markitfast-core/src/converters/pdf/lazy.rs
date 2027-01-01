@@ -1084,7 +1084,7 @@ fn parse_number_or_ref(bytes: &[u8], pos: &mut usize) -> Option<Object> {
                 let next_delim = bytes
                     .get(*pos + 1)
                     .copied()
-                    .is_none_or(|c| is_ws(c) || is_delim(c));
+                    .is_none_or(|c| is_pdf_ws(c) || is_pdf_delim(c));
                 if next_delim
                     && let (Ok(id_num), Ok(id_gen)) =
                         (u32::try_from(first_int), u16::try_from(gen_num))
@@ -1103,7 +1103,7 @@ fn parse_name(bytes: &[u8], pos: &mut usize) -> Vec<u8> {
     *pos = pos.saturating_add(1); // skip '/'
     let mut out = Vec::new();
     while let Some(&b) = bytes.get(*pos) {
-        if is_ws(b) || is_delim(b) {
+        if is_pdf_ws(b) || is_pdf_delim(b) {
             break;
         }
         if b == b'#'
@@ -1229,7 +1229,7 @@ fn parse_uint_token(bytes: &[u8], pos: &mut usize) -> Option<usize> {
 
 fn skip_ws(bytes: &[u8], pos: &mut usize) {
     while let Some(&b) = bytes.get(*pos) {
-        if is_ws(b) {
+        if is_pdf_ws(b) {
             *pos += 1;
         } else if b == b'%' {
             *pos += 1;
@@ -1247,7 +1247,7 @@ fn skip_ws(bytes: &[u8], pos: &mut usize) {
 
 fn trim_leading_ws(mut s: &[u8]) -> &[u8] {
     while let Some((&b, rest)) = s.split_first() {
-        if is_ws(b) {
+        if is_pdf_ws(b) {
             s = rest;
         } else {
             break;
@@ -1256,18 +1256,21 @@ fn trim_leading_ws(mut s: &[u8]) -> &[u8] {
     s
 }
 
-fn is_ws(b: u8) -> bool {
+/// Whether `b` is a PDF white-space byte.
+pub(super) fn is_pdf_ws(b: u8) -> bool {
     matches!(b, 0x00 | b'\t' | b'\n' | 0x0C | b'\r' | b' ')
 }
 
-fn is_delim(b: u8) -> bool {
+/// Whether `b` is a PDF delimiter byte.
+pub(super) fn is_pdf_delim(b: u8) -> bool {
     matches!(
         b,
         b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
     )
 }
 
-fn hex_nibble(b: u8) -> Option<u8> {
+/// Value of an ASCII hex digit.
+pub(super) fn hex_nibble(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
         b'a'..=b'f' => Some(b - b'a' + 10),
@@ -1310,6 +1313,23 @@ mod tests {
             return None;
         }
         haystack.windows(needle.len()).position(|w| w == needle)
+    }
+
+    #[test]
+    fn byte_classes_follow_the_pdf_syntax() {
+        for b in *b"\0\t\n\x0C\r " {
+            assert!(is_pdf_ws(b) && !is_pdf_delim(b), "{b}");
+        }
+        for b in *b"()<>[]{}/%" {
+            assert!(is_pdf_delim(b) && !is_pdf_ws(b), "{b}");
+        }
+        // Vertical tab and `#` are regular characters in PDF.
+        for b in *b"\x0B#a0" {
+            assert!(!is_pdf_ws(b) && !is_pdf_delim(b), "{b}");
+        }
+        let digits: Vec<_> = b"09afAF".iter().map(|&b| hex_nibble(b)).collect();
+        assert_eq!(digits, [0, 9, 10, 15, 10, 15].map(Some));
+        assert_eq!(hex_nibble(b'g'), None);
     }
 
     #[test]

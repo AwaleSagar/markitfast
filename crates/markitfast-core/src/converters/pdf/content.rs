@@ -23,6 +23,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use super::fonts::{
     CMapBudget, PdfFont, obj_as_f64, resolve_dict, resolve_obj, resolve_resources_fonts,
 };
+use super::lazy::{hex_nibble, is_pdf_delim, is_pdf_ws};
 use crate::limits::{ConversionContext, PdfLimits};
 use crate::{Error, Result};
 
@@ -1676,17 +1677,6 @@ fn paeth_predictor(a: u8, b: u8, c: u8) -> u8 {
 // Content stream lexer helpers (zero panic, zero slice indexing)
 // ---------------------------------------------------------------------------
 
-fn is_pdf_ws(b: u8) -> bool {
-    matches!(b, 0x00 | b'\t' | b'\n' | 0x0C | b'\r' | b' ')
-}
-
-fn is_pdf_delim(b: u8) -> bool {
-    matches!(
-        b,
-        b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
-    )
-}
-
 fn skip_ws_and_comments(data: &[u8], pos: &mut usize) {
     while let Some(&b) = data.get(*pos) {
         if is_pdf_ws(b) {
@@ -1804,11 +1794,8 @@ fn read_hex_string(data: &[u8], pos: &mut usize) -> Vec<u8> {
         if b == b'>' {
             break;
         }
-        let nibble = match b {
-            b'0'..=b'9' => b - b'0',
-            b'a'..=b'f' => b - b'a' + 10,
-            b'A'..=b'F' => b - b'A' + 10,
-            _ => continue,
+        let Some(nibble) = hex_nibble(b) else {
+            continue;
         };
         if let Some(h) = hi.take() {
             out.push((h << 4) | nibble);
@@ -1865,15 +1852,6 @@ fn read_name<'a>(data: &'a [u8], pos: &mut usize) -> Cow<'a, [u8]> {
         *pos += 1;
     }
     Cow::Owned(out)
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
 }
 
 /// Exact powers of ten for the [`read_number`] fast path.

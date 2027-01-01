@@ -21,7 +21,7 @@ use encoding_rs::{MACINTOSH, WINDOWS_1252};
 use flate2::read::{DeflateDecoder, ZlibDecoder};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 
-use super::lazy::find_subslice;
+use super::lazy::{find_subslice, hex_nibble};
 use crate::Error;
 use crate::limits::ResourceTracker;
 
@@ -892,7 +892,7 @@ fn tokenize_cmap(data: &[u8]) -> Vec<CMapToken> {
                 if ch == b'>' {
                     break;
                 }
-                if let Some(n) = hex_val(ch) {
+                if let Some(n) = hex_nibble(ch) {
                     hex_nibbles.push(n);
                 }
             }
@@ -957,15 +957,6 @@ fn tokenize_cmap(data: &[u8]) -> Vec<CMapToken> {
     }
 
     tokens
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
 }
 
 fn bytes_to_u32(bytes: &[u8]) -> u32 {
