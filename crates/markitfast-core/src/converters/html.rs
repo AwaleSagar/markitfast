@@ -141,7 +141,7 @@ pub(crate) fn convert_html_str_bounded(
         return Ok(DocumentConverterResult::new(""));
     }
 
-    let doc = Html::parse_document(html);
+    let doc = Html::parse_document(&close_self_closed_raw_text(html));
     let title = extract_title(&doc);
 
     let root = body_selector()
@@ -234,6 +234,118 @@ fn convert_element_ref_with_capacity(
             }
         }
     }
+}
+
+/// Elements whose content HTML5 reads as text up to the matching end tag.
+const RAW_TEXT_ELEMENTS: [&str; 9] = [
+    "iframe", "noembed", "noframes", "noscript", "script", "style", "textarea", "title", "xmp",
+];
+
+/// Rewrite `<title/>`, `<script src="a.js"/>` and the like as explicitly closed pairs.
+///
+/// HTML5 ignores the self-closing slash, so these would otherwise swallow the rest of
+/// the document. They are common in XHTML, and `MarkItDown`'s parser treats them as empty.
+fn close_self_closed_raw_text(html: &str) -> Cow<'_, str> {
+    let mut out = String::new();
+    let mut copied = 0;
+    let mut pos = 0;
+
+    while let Some(found) = html.get(pos..).and_then(|rest| rest.find('<')) {
+        let start = pos + found;
+        let Some(tag) = html.get(start + 1..) else {
+            break;
+        };
+        if let Some(comment) = tag.strip_prefix("!--") {
+            let Some(end) = comment.find("-->") else {
+                break;
+            };
+            pos = start + "<!--".len() + end + "-->".len();
+            continue;
+        }
+        if !tag.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            pos = start + 1;
+            continue;
+        }
+        let Some((tag_len, self_closing)) = scan_start_tag(tag) else {
+            break;
+        };
+        pos = start + 1 + tag_len;
+
+        let name = tag
+            .split(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>')
+            .next()
+            .unwrap_or_default();
+        if !RAW_TEXT_ELEMENTS
+            .iter()
+            .any(|raw| name.eq_ignore_ascii_case(raw))
+        {
+            continue;
+        }
+
+        if self_closing {
+            // Keep everything up to the `/>`, then close the element explicitly.
+            out.push_str(html.get(copied..pos - "/>".len()).unwrap_or_default());
+            out.push_str("></");
+            out.push_str(name);
+            out.push('>');
+            copied = pos;
+        } else {
+            // Skip the element's text, where tag lookalikes must stay untouched.
+            let Some(end) = html.get(pos..).and_then(|rest| {
+                rest.match_indices("</").find_map(|(at, _)| {
+                    rest.get(at + 2..at + 2 + name.len())
+                        .filter(|close| close.eq_ignore_ascii_case(name))
+                        .map(|_| at)
+                })
+            }) else {
+                break;
+            };
+            pos += end;
+        }
+    }
+
+    if copied == 0 {
+        return Cow::Borrowed(html);
+    }
+    out.push_str(html.get(copied..).unwrap_or_default());
+    Cow::Owned(out)
+}
+
+/// Find the end of the start tag that begins `tag` (the text after `<`).
+///
+/// Returns the length through the closing `>` and whether the tag is self-closing,
+/// or `None` if it never ends. A `>` inside a quoted value does not end the tag, and
+/// a `/` that ends an unquoted value belongs to the value.
+fn scan_start_tag(tag: &str) -> Option<(usize, bool)> {
+    let mut quote = None;
+    let mut after_equals = false;
+    let mut unquoted = false;
+    let mut slash = false;
+
+    for (at, byte) in tag.bytes().enumerate() {
+        if let Some(open) = quote {
+            if byte == open {
+                quote = None;
+            }
+            continue;
+        }
+        match byte {
+            b'>' => return Some((at + 1, slash)),
+            b'"' | b'\'' if after_equals => {
+                quote = Some(byte);
+                after_equals = false;
+            }
+            _ if byte.is_ascii_whitespace() => unquoted = false,
+            b'=' if !unquoted => after_equals = true,
+            _ if after_equals => {
+                after_equals = false;
+                unquoted = true;
+            }
+            _ => {}
+        }
+        slash = byte == b'/' && !unquoted;
+    }
+    None
 }
 
 /// Extract trimmed `<title>` text from a parsed HTML document, if non-empty.
@@ -1596,6 +1708,39 @@ fn extract_plain_text_iterative(root: ElementRef<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn self_closing_raw_text_elements_do_not_swallow_the_document() {
+        let opts = ConversionOptions::default();
+        for tag in [
+            "<title/>",
+            "<script src=\"a.js\" />",
+            "<SCRIPT type='a>b'/>",
+            "<style/>",
+            "<textarea/>",
+            "<iframe/>",
+            "<noscript/>",
+        ] {
+            let html = format!("<html><head>{tag}</head><body>{tag}<p>Body</p></body></html>");
+            let res = convert_html_str(&html, &opts).unwrap();
+            assert_eq!(res.markdown, "Body", "{tag}");
+        }
+    }
+
+    #[test]
+    fn self_closing_lookalikes_inside_text_are_left_alone() {
+        let opts = ConversionOptions::default();
+        for html in [
+            "<script>var s = '<script/>'; hidden()</script><p>Body</p>",
+            "<!-- <title/> --><p>Body</p>",
+            "<div data-x=\"<style/>\"><p>Body</p></div>",
+            // The slash belongs to the unquoted URL, so the element stays open.
+            "<p>Body</p><script src=http://a.example/>hidden()</script>",
+        ] {
+            let res = convert_html_str(html, &opts).unwrap();
+            assert_eq!(res.markdown, "Body", "{html}");
+        }
+    }
 
     #[test]
     fn converts_headings_inline_styles_links_and_strips_scripts() {
