@@ -25,6 +25,31 @@ fn golden_text(rel: &str) -> std::io::Result<String> {
     std::fs::read_to_string(path)
 }
 
+#[test]
+fn html_keeps_links_and_images_intact_around_brackets_and_backslashes() {
+    let html = concat!(
+        r#"<p><a href="https://e.com/a">see ] here</a> <a href="https://e.com/b">[ open</a> "#,
+        r#"<a href="https://e.com/c">C:\</a> <a href="https://e.com/d">[1]</a> "#,
+        r#"<a href="https://e.com/e"><code>a]b</code></a> <img src="p.png" alt="dir\"></p>"#,
+    );
+    let markdown = convert_html_str(html, &ConversionOptions::default())
+        .unwrap()
+        .markdown;
+    for expected in [
+        r"[see \] here](https://e.com/a)",
+        r"[\[ open](https://e.com/b)",
+        r"[C:\\](https://e.com/c)",
+        "[[1]](https://e.com/d)",
+        "[`a]b`](https://e.com/e)",
+        r"![dir\\](p.png)",
+    ] {
+        assert!(
+            markdown.contains(expected),
+            "missing {expected} in {markdown}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // PlainTextConverter
 // ---------------------------------------------------------------------------

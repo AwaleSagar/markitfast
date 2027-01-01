@@ -16,7 +16,7 @@ use url::Url;
 use super::decode_text;
 use crate::limits::TableBudget;
 use crate::markdown::{
-    blockquote, code_fence, format_image, format_table_bounded, inline_code,
+    blockquote, code_fence, escape_link_text, format_image, format_table_bounded, inline_code,
     is_allowed_link_scheme, normalize_output, truncate_data_uri,
 };
 use crate::{
@@ -542,6 +542,9 @@ impl HtmlWalker<'_> {
         // Write `](dest "title")` after the link text, then put back the trailing
         // spaces/tabs (usually none) that stay outside the brackets.
         let suffix = (out.len() > core_end).then(|| out.split_off(core_end));
+        if let Some(Cow::Owned(escaped)) = out.get(core_start..).map(escape_link_text) {
+            out.replace_range(core_start.., &escaped);
+        }
         out.push_str("](");
         out.push_str(&dest);
         if let Some(t) = title {
