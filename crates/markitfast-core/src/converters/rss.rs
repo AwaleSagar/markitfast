@@ -1,5 +1,7 @@
 //! RSS 2.0, RSS 1.0 (`rdf:RDF`), and Atom 1.0 feed converter matching MarkItDown's `RssConverter`.
 
+use std::rc::Rc;
+
 use quick_xml::NsReader;
 use quick_xml::encoding::Decoder;
 use quick_xml::events::{BytesStart, Event};
@@ -184,7 +186,8 @@ enum FeedKind {
 struct TextConstruct {
     value: String,
     kind: ContentKind,
-    base_url: Option<String>,
+    /// Shared, because one long `xml:base` can apply to every element of a feed.
+    base_url: Option<Rc<str>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,7 +228,7 @@ struct ActiveCapture {
     target: CaptureTarget,
     start_depth: u32,
     kind: ContentKind,
-    base_url: Option<String>,
+    base_url: Option<Rc<str>>,
     buf: String,
 }
 
@@ -246,9 +249,9 @@ fn parse_feed(xml: &str, initial_url: Option<&str>) -> Result<ParsedFeed> {
     let mut capture: Option<ActiveCapture> = None;
 
     // Stack of `(depth, resolved_base_url)` for nested `xml:base` inheritance.
-    let mut base_stack: Vec<(u32, String)> = Vec::new();
+    let mut base_stack: Vec<(u32, Rc<str>)> = Vec::new();
     if let Some(u) = initial_url.map(str::trim).filter(|u| !u.is_empty()) {
-        base_stack.push((0, u.to_string()));
+        base_stack.push((0, u.into()));
     }
 
     loop {
@@ -264,11 +267,11 @@ fn parse_feed(xml: &str, initial_url: Option<&str>) -> Result<ParsedFeed> {
 
                 if let Some(xml_base) = get_attr_value(e, b"xml:base", decoder)
                     && let Some(url) =
-                        resolve_xml_base(&xml_base, base_stack.last().map(|(_, u)| u.as_str()))
+                        resolve_xml_base(&xml_base, base_stack.last().map(|(_, u)| &**u))
                 {
-                    base_stack.push((depth, url));
+                    base_stack.push((depth, url.into()));
                 }
-                let current_base = base_stack.last().map(|(_, u)| u.clone());
+                let current_base = base_stack.last().map(|(_, u)| Rc::clone(u));
                 let ns_bytes = resolve_ns_bytes(&ns);
                 let local = local_name_lower(e);
 
@@ -1187,6 +1190,27 @@ mod tests {
             )
             .unwrap_err();
         assert!(matches!(err, Error::NestingDepthExceeded { .. }));
+    }
+
+    #[test]
+    fn elements_share_their_inherited_xml_base() {
+        let xml = r#"<rss xml:base="https://example.com/a/"><channel>
+            <item><description>one</description></item>
+            <item><description>two</description></item>
+            <item xml:base="b/"><description>three</description></item>
+        </channel></rss>"#;
+        let feed = parse_feed(xml, None).unwrap();
+        let bases: Vec<Rc<str>> = feed
+            .items
+            .into_iter()
+            .map(|item| item.summary.unwrap().base_url.unwrap())
+            .collect();
+        let [one, two, three] = bases.as_slice() else {
+            panic!("expected three items");
+        };
+        // A copy per element would make a long base quadratic in the feed size.
+        assert!(Rc::ptr_eq(one, two));
+        assert_eq!(&**three, "https://example.com/a/b/");
     }
 
     #[test]
