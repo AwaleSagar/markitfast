@@ -332,6 +332,8 @@ pub fn file_uri_to_path(uri: &str) -> Result<String, RunError> {
     {
         return Ok(local.to_owned());
     }
+    // A raw `?` or `#` starts the query or fragment, neither is part of the path.
+    let rest = rest.split_once(['?', '#']).map_or(rest, |(head, _)| head);
     let (netloc, path) = match rest.strip_prefix("//") {
         Some(after) => match after.find('/') {
             Some(i) => (after.get(..i).unwrap_or(""), after.get(i..).unwrap_or("")),
@@ -593,6 +595,11 @@ mod tests {
             "/tmp/x"
         );
         assert!(file_uri_to_path("file://example.com/x").is_err());
+        // The query and fragment are dropped; escaped ones are part of the name.
+        assert_eq!(
+            file_uri_to_path("FILE:///tmp/a%23%3F.csv?v=1#top").unwrap(),
+            "/tmp/a#?.csv"
+        );
         for uri in [
             "file:////host/share",
             "file:///%5Chost/share",

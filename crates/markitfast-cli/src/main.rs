@@ -168,14 +168,17 @@ fn convert_source(
     hints: &Hints,
 ) -> Result<markitfast_core::DocumentConverterResult, RunError> {
     let overlay = hints.to_stream_info().unwrap_or_default();
-    if source.starts_with("data:") {
+    // URI schemes are case-insensitive.
+    let scheme = source
+        .split_once(':')
+        .map(|(scheme, _)| scheme.to_ascii_lowercase());
+    let scheme = scheme.as_deref();
+    if scheme == Some("data") {
         let (bytes, mut info) = options::decode_data_uri(source)?;
         info = info.copy_and_update(&overlay);
         return Ok(md.convert_bytes(&bytes, &info)?);
     }
-    if source.split_once(':').is_some_and(|(scheme, _)| {
-        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
-    }) {
+    if matches!(scheme, Some("http" | "https")) {
         #[cfg(feature = "http")]
         return http::convert(md, source, &overlay);
         #[cfg(not(feature = "http"))]
@@ -183,7 +186,7 @@ fn convert_source(
             "network sources require the http feature".into(),
         ));
     }
-    let path = if source.starts_with("file:") {
+    let path = if scheme == Some("file") {
         options::file_uri_to_path(source)?
     } else {
         source.to_owned()

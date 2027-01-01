@@ -434,6 +434,22 @@ fn data_and_file_uris_are_sources() {
     assert_eq!(out(&o), format!("{PEOPLE_MD}\n"));
 }
 
+#[test]
+fn uri_sources_are_parsed_like_markitdown() {
+    let path = fixture("people.csv").canonicalize().unwrap();
+    let path = path.display();
+    for uri in [
+        format!("FILE://{path}"),
+        format!("file://{path}?version=2"),
+        format!("File://{path}#row-2"),
+        "DATA:text/csv;base64,bmFtZSxjaXR5CkFkYSxMb25kb24KTGludXMsSGVsc2lua2kK".to_owned(),
+    ] {
+        let o = run(&["-x", "csv", &uri]);
+        assert_eq!(o.status.code(), Some(0), "{uri}: {}", err(&o));
+        assert_eq!(out(&o), format!("{PEOPLE_MD}\n"), "{uri}");
+    }
+}
+
 #[cfg(not(feature = "http"))]
 #[test]
 fn offline_build_rejects_network_sources_without_echoing_urls() {
