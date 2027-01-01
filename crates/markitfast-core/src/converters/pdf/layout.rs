@@ -1053,6 +1053,14 @@ fn append_wrapped_line(para: &mut String, next: &str) {
             para.push_str(next);
             return;
         }
+        // `GPT-` / `4` and `Navier-` / `Stokes`: the hyphen belongs to the word,
+        // so join without a space. A dash set off by a space is left alone.
+        if without_hyphen.ends_with(char::is_alphanumeric)
+            && next.starts_with(|c: char| c.is_uppercase() || c.is_numeric())
+        {
+            para.push_str(next);
+            return;
+        }
     }
 
     if !para.is_empty() && !para.ends_with(' ') {
@@ -1250,6 +1258,25 @@ mod tests {
         let mut soft = "auto\u{00AD}".to_string();
         append_wrapped_line(&mut soft, "matic");
         assert_eq!(soft, "automatic");
+    }
+
+    #[test]
+    fn wrapped_line_keeps_hyphen_tight_before_capital_or_digit() {
+        for (first, next, joined) in [
+            ("GPT-", "4 results", "GPT-4 results"),
+            ("pages 2010-", "2012", "pages 2010-2012"),
+            (
+                "the Navier-",
+                "Stokes equations",
+                "the Navier-Stokes equations",
+            ),
+            // A dash set off by a space is punctuation, not part of a word.
+            ("the result -", "The end", "the result - The end"),
+        ] {
+            let mut para = first.to_string();
+            append_wrapped_line(&mut para, next);
+            assert_eq!(para, joined);
+        }
     }
 
     #[test]
