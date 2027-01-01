@@ -169,6 +169,8 @@ impl Converter for DocxConverter {
             endnotes_index: HashMap::new(),
             comments_cited: Vec::new(),
             comments_index: HashMap::new(),
+            fields: Vec::new(),
+            field_link: None,
         };
 
         let mut out = String::with_capacity(doc_bytes.len() / 4);
@@ -670,6 +672,9 @@ struct RenderState<'a> {
     endnotes_index: HashMap<String, usize>,
     comments_cited: Vec<String>,
     comments_index: HashMap<String, usize>,
+    /// Open complex fields: the instructions read so far, until `separate`.
+    fields: Vec<Option<String>>,
+    field_link: Option<FieldLink>,
 }
 
 impl<'a> RenderState<'a> {
@@ -838,8 +843,22 @@ struct RunStyle {
 
 #[derive(Debug, Clone)]
 enum InlinePiece {
-    StyledText { style: RunStyle, text: String },
+    StyledText {
+        style: RunStyle,
+        text: String,
+    },
     Raw(String),
+    /// Where the result of a `HYPERLINK` field begins.
+    FieldStart,
+}
+
+/// The `HYPERLINK` field whose result is being collected.
+struct FieldLink {
+    /// Nesting depth of the field, counting from 1.
+    depth: usize,
+    /// Index of its [`InlinePiece::FieldStart`] marker.
+    start: usize,
+    href: String,
 }
 
 fn push_inline_text(pieces: &mut Vec<InlinePiece>, style: RunStyle, text: &str) {
@@ -866,6 +885,7 @@ fn render_inline_pieces(pieces: &[InlinePiece], underline_mode: UnderlineMode) -
         .iter()
         .map(|p| match p {
             InlinePiece::Raw(s) | InlinePiece::StyledText { text: s, .. } => s.len(),
+            InlinePiece::FieldStart => 0,
         })
         .sum();
     let mut out = String::with_capacity(est_len);
@@ -875,6 +895,7 @@ fn render_inline_pieces(pieces: &[InlinePiece], underline_mode: UnderlineMode) -
             InlinePiece::StyledText { style, text } => {
                 write_styled_span(text, *style, underline_mode, &mut out);
             }
+            InlinePiece::FieldStart => {}
         }
     }
     out
@@ -1166,6 +1187,10 @@ fn read_paragraph(
         }
     }
 
+    // A field that runs past its paragraph links only its first part.
+    close_field_link(state, &mut pieces);
+    state.field_link = None;
+
     let content = render_inline_pieces(&pieces, state.style_map.underline_mode);
     Ok(ParsedParagraph {
         style_id,
@@ -1340,10 +1365,9 @@ fn read_run(
                     b"commentReference" => {
                         handle_comment_ref(e, state, pieces);
                     }
-                    b"delText" | b"instrText" => {
-                        let tag = local.as_ref().to_vec();
-                        skip_element(reader, &tag)?;
-                    }
+                    b"fldChar" => handle_field_char(e, state, pieces),
+                    b"instrText" => read_field_code(reader, state)?,
+                    b"delText" => skip_element(reader, b"delText")?,
                     _ => {}
                 }
             }
@@ -1356,6 +1380,7 @@ fn read_run(
                     b"footnoteReference" => handle_footnote_ref(e, state, pieces),
                     b"endnoteReference" => handle_endnote_ref(e, state, pieces),
                     b"commentReference" => handle_comment_ref(e, state, pieces),
+                    b"fldChar" => handle_field_char(e, state, pieces),
                     _ => {}
                 }
             }
@@ -1381,6 +1406,139 @@ fn read_run(
         }
     }
     Ok(())
+}
+
+/// Track a complex field (`begin`, instructions, `separate`, result, `end`).
+fn handle_field_char(
+    e: &BytesStart<'_>,
+    state: &mut RenderState<'_>,
+    pieces: &mut Vec<InlinePiece>,
+) {
+    match attr_by_local(e, b"fldCharType").as_deref() {
+        Some("begin") => state.fields.push(Some(String::new())),
+        Some("separate") => {
+            let code = state.fields.last_mut().and_then(Option::take);
+            if state.field_link.is_none()
+                && let Some(href) = code.as_deref().and_then(field_hyperlink)
+            {
+                state.field_link = Some(FieldLink {
+                    depth: state.fields.len(),
+                    start: pieces.len(),
+                    href,
+                });
+                pieces.push(InlinePiece::FieldStart);
+            }
+        }
+        Some("end") => {
+            let depth = state.fields.len();
+            if state.fields.pop().is_some()
+                && state
+                    .field_link
+                    .as_ref()
+                    .is_some_and(|link| link.depth == depth)
+            {
+                close_field_link(state, pieces);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Append `<w:instrText>` to the field that is still reading its instructions.
+fn read_field_code(reader: &mut XmlReader<&[u8]>, state: &mut RenderState<'_>) -> Result<()> {
+    loop {
+        match reader.read_event() {
+            Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) => {
+                if let Some(Some(code)) = state.fields.last_mut() {
+                    code.push_str(&super::xml_text(event));
+                }
+            }
+            Ok(Event::End(ref e)) if e.local_name().as_ref() == b"instrText" => break,
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(Error::Conversion(format!("malformed field code xml: {e}"))),
+            Ok(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// The destination of a `HYPERLINK` field instruction, if it has a safe one.
+fn field_hyperlink(code: &str) -> Option<String> {
+    let mut args = Vec::new();
+    let mut chars = code.chars().peekable();
+    while let Some(first) = chars.next() {
+        if first.is_whitespace() {
+            continue;
+        }
+        let quoted = first == '"';
+        let mut arg = String::new();
+        if quoted {
+            while let Some(ch) = chars.next() {
+                match ch {
+                    '"' => break,
+                    '\\' => arg.extend(chars.next()),
+                    other => arg.push(other),
+                }
+            }
+        } else {
+            arg.push(first);
+            while let Some(ch) = chars.next_if(|&c| !c.is_whitespace() && c != '"') {
+                arg.push(ch);
+            }
+        }
+        args.push((quoted, arg));
+    }
+
+    let mut args = args.into_iter();
+    if !args.next()?.1.eq_ignore_ascii_case("HYPERLINK") {
+        return None;
+    }
+    let mut url = String::new();
+    let mut anchor = String::new();
+    while let Some((quoted, arg)) = args.next() {
+        match arg.as_str() {
+            "\\l" if !quoted => anchor = args.next()?.1,
+            // Screen tip and target frame take a value that is not the destination.
+            "\\o" | "\\t" if !quoted => {
+                args.next();
+            }
+            switch if !quoted && switch.starts_with('\\') => {}
+            _ if url.is_empty() => url = arg,
+            _ => {}
+        }
+    }
+    if !anchor.is_empty() {
+        url.push('#');
+        url.push_str(&anchor);
+    }
+    markdown::is_allowed_link_scheme(&url).then_some(url)
+}
+
+/// Turn everything after the open field's marker into a link.
+fn close_field_link(state: &mut RenderState<'_>, pieces: &mut Vec<InlinePiece>) {
+    let Some(start) = state.field_link.as_ref().map(|link| link.start) else {
+        return;
+    };
+    // The marker may live in another list, such as outside a `<w:hyperlink>`.
+    if !matches!(pieces.get(start), Some(InlinePiece::FieldStart)) {
+        return;
+    }
+    if let Some(link) = state.field_link.take() {
+        let inner = pieces.split_off(start);
+        let text = render_inline_pieces(&inner, state.style_map.underline_mode);
+        push_link(&text, &link.href, pieces);
+    }
+}
+
+/// Push `text` linked to `url`, keeping its outer whitespace outside the link.
+fn push_link(text: &str, url: &str, pieces: &mut Vec<InlinePiece>) {
+    let (lead, core, trail) = split_outer_whitespace(text);
+    if core.is_empty() {
+        pieces.push(InlinePiece::Raw(text.to_string()));
+    } else {
+        let link = markdown::format_link(core, url, None);
+        pieces.push(InlinePiece::Raw(format!("{lead}{link}{trail}")));
+    }
 }
 
 fn handle_footnote_ref(
@@ -1504,6 +1662,7 @@ fn read_hyperlink(
 ) -> Result<()> {
     let mut inner_pieces = Vec::new();
     read_inline_wrapper(reader, b"hyperlink", state, &mut inner_pieces, depth)?;
+    close_field_link(state, &mut inner_pieces);
     let inner_text = render_inline_pieces(&inner_pieces, state.style_map.underline_mode);
     if inner_text.is_empty() {
         return Ok(());
@@ -1517,13 +1676,7 @@ fn read_hyperlink(
     if let Some(url) = href
         && markdown::is_allowed_link_scheme(&url)
     {
-        let (lead, core, trail) = split_outer_whitespace(&inner_text);
-        if core.is_empty() {
-            pieces.push(InlinePiece::Raw(inner_text));
-        } else {
-            let link = markdown::format_link(core, &url, None);
-            pieces.push(InlinePiece::Raw(format!("{lead}{link}{trail}")));
-        }
+        push_link(&inner_text, &url, pieces);
         return Ok(());
     }
 

@@ -1015,3 +1015,82 @@ fn docx_omml_hidden_degree_bar_position_and_group_characters() {
         assert_eq!(result.markdown.trim(), format!("${latex}$"), "{omml}");
     }
 }
+
+#[test]
+fn docx_field_code_hyperlinks_keep_their_destination() {
+    let fld = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
+    let instr = |s: &str| format!("<w:r><w:instrText>{s}</w:instrText></w:r>");
+    let text = |s: &str| format!(r#"<w:r><w:t xml:space="preserve">{s}</w:t></w:r>"#);
+    let field = |code: &str, result: &str| {
+        [
+            fld("begin"),
+            instr(code),
+            fld("separate"),
+            text(result),
+            fld("end"),
+        ]
+        .concat()
+    };
+    let cases = [
+        (
+            field(r#" HYPERLINK "https://example.com/a" "#, "site"),
+            "[site](https://example.com/a)",
+        ),
+        (
+            field(
+                r#"HYPERLINK "https://example.com/" \o "a \"tip\"" \l "part""#,
+                "deep",
+            ),
+            "[deep](https://example.com/#part)",
+        ),
+        (field(r#"HYPERLINK \l "_Toc1""#, "jump"), "[jump](#_Toc1)"),
+        // The field code may be split across runs, and the result may hold another field.
+        (
+            [
+                fld("begin"),
+                instr("HYPER"),
+                instr("LINK &quot;https://example.com/&quot;"),
+                fld("separate"),
+                text("page "),
+                field("PAGE", "7"),
+                text(" here"),
+                fld("end"),
+                text(" after"),
+            ]
+            .concat(),
+            "[page 7 here](https://example.com/) after",
+        ),
+        (field(r#"HYPERLINK "javascript:alert(1)""#, "bad"), "bad"),
+        (field("DATE", "today"), "today"),
+        // A field left open links only the rest of its own paragraph.
+        (
+            [
+                fld("begin"),
+                instr(r#"HYPERLINK "https://example.com/""#),
+                fld("separate"),
+                text("first"),
+                "</w:p><w:p>".to_string(),
+                text("second"),
+                fld("end"),
+            ]
+            .concat(),
+            "[first](https://example.com/)\n\nsecond",
+        ),
+    ];
+
+    for (body, expected) in cases {
+        let doc_xml = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>{body}</w:p></w:body></w:document>"#
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), expected, "{body}");
+    }
+}
