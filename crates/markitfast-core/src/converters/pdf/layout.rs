@@ -1110,7 +1110,8 @@ fn is_partial_numbering_token(s: &str) -> bool {
 }
 
 /// Merge standalone MasterFormat partial numbering lines (`.1\nText` -> `.1 Text`),
-/// matching Microsoft MarkItDown `v0.1.10`.
+/// following Microsoft MarkItDown `v0.1.10` except that a number is never merged
+/// with another number.
 pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
@@ -1124,8 +1125,14 @@ pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
             while j < lines.len() && lines.get(j).copied().unwrap_or("").trim().is_empty() {
                 j += 1;
             }
-            if let Some(next_line) = lines.get(j).copied() {
-                out.push(format!("{stripped} {}", next_line.trim()));
+            // Another number is not this one's clause. MarkItDown joins them
+            // (`.1 .2`), which strips `.2` from the text it numbers.
+            if let Some(next_line) = lines
+                .get(j)
+                .map(|next| next.trim())
+                .filter(|next| !is_partial_numbering_token(next))
+            {
+                out.push(format!("{stripped} {next_line}"));
                 i = j + 1;
                 continue;
             }
@@ -1222,6 +1229,15 @@ mod tests {
         assert_eq!(
             merged,
             "2. Specification Clauses\n\n.1 All parsers must bound memory.\n\n.2 Default pure Rust."
+        );
+    }
+
+    #[test]
+    fn partial_numbering_merge_keeps_consecutive_numbers_apart() {
+        let input = ".1\n\n.2\n\nText\n.3\n.4";
+        assert_eq!(
+            merge_partial_numbering_lines(input),
+            ".1\n\n.2 Text\n.3\n.4"
         );
     }
 
