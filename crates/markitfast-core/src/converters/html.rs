@@ -619,11 +619,14 @@ impl HtmlWalker<'_> {
         self.render_children(el, base_url, state, out)?;
         // Every early return below leaves the rendered link text unchanged.
         let region = out.get(start..).unwrap_or("");
-        let (prefix, core, _) = chomp_horizontal(region);
+        // Line breaks from the source or from block children stay outside the
+        // brackets: a blank line inside them would stop it being a link.
+        let padding = [' ', '\t', '\r', '\n'];
+        let core = region.trim_matches(padding);
         if core.is_empty() {
             return Ok(());
         }
-        let core_start = start + prefix.len();
+        let core_start = start + region.len() - region.trim_start_matches(padding).len();
         let core_end = core_start + core.len();
 
         let raw_href = el.attr("href").map(str::trim).unwrap_or("");
@@ -1778,6 +1781,28 @@ mod tests {
         assert!(!res.markdown.contains("alert"));
         assert!(!res.markdown.contains("color: red"));
         assert!(!res.markdown.contains("No JS"));
+    }
+
+    #[test]
+    fn keeps_line_breaks_outside_link_brackets() {
+        let opts = ConversionOptions::default();
+        for (html, expected) in [
+            (
+                "<p>See <a href=\"/a\">\n  the guide\n</a> now</p>",
+                "See\n[the guide](/a)\n now",
+            ),
+            (
+                "<a href=\"/card\">\n  <div>Card</div>\n</a>",
+                "[Card](/card)",
+            ),
+            (
+                "<a href=\"https://example.org\"><p>https://example.org</p></a>",
+                "<https://example.org>",
+            ),
+        ] {
+            let res = convert_html_str(html, &opts).unwrap();
+            assert_eq!(res.markdown, expected, "{html}");
+        }
     }
 
     #[test]
