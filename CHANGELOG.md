@@ -14,6 +14,11 @@ breaking changes.
   struct literals for `ConversionOptions` need the new field unless they use struct update
   syntax (#24).
 
+### Fixed
+
+- Outlook `.msg` files with an ISO-2022-JP HTML body and no plain-text body now show
+  Japanese text instead of raw escape sequences.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

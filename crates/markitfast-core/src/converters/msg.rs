@@ -441,7 +441,8 @@ fn read_html_body_fallback(
         let trimmed = strip_trailing_nuls(&raw);
         if trimmed.is_empty() {
             None
-        } else if std::str::from_utf8(trimmed).is_ok() {
+        } else if !matches!(body_cp, Some(50220..=50222)) && std::str::from_utf8(trimmed).is_ok() {
+            // ISO-2022-JP is excluded above: it is 7-bit, so it passes as UTF-8.
             Some(trimmed.to_vec())
         } else {
             decode_ansi_stream(trimmed, body_cp).map(String::into_bytes)
@@ -744,6 +745,31 @@ mod tests {
             res.markdown,
             "# Email Message\n\n**Subject:** HTML Only\n\n## Content\n\n**Important** notice"
         );
+    }
+
+    #[test]
+    fn decodes_iso2022_jp_html_body() {
+        // Japanese text in ISO-2022-JP is all 7-bit, so it is also valid UTF-8.
+        let encoded: &[u8] = b"<p>\x1b$BF|K\\\x1b(B</p>";
+        // A body already re-encoded as UTF-8 stays UTF-8.
+        let reencoded = "<p>\u{65E5}\u{672C}</p>".as_bytes();
+
+        for html in [encoded, reencoded] {
+            let raw = build_msg(&[
+                (
+                    "__properties_version1.0",
+                    &properties_bytes(&[(PR_INTERNET_CPID, 50220)]),
+                ),
+                ("__substg1.0_10130102", html),
+            ]);
+            let res = MarkItFast::new()
+                .convert_bytes(&raw, &StreamInfo::with_extension("msg"))
+                .unwrap();
+            assert_eq!(
+                res.markdown,
+                "# Email Message\n\n## Content\n\n\u{65E5}\u{672C}"
+            );
+        }
     }
 
     #[test]
