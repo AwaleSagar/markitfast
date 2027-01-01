@@ -193,7 +193,8 @@ enum ResolvedEntry {
 }
 
 fn parse_container_opf_path(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<String> {
-    let mut reader = XmlReader::from_reader(xml_bytes);
+    let xml = super::decode_text(xml_bytes, None)?;
+    let mut reader = XmlReader::from_reader(xml.as_bytes());
     reader.config_mut().trim_text(true);
     let mut buf = Vec::new();
     let mut events = 0usize;
@@ -232,7 +233,9 @@ fn parse_container_opf_path(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Re
 }
 
 fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<OpfPackage> {
-    let mut reader = XmlReader::from_reader(xml_bytes);
+    // EPUB allows UTF-16 here, which the reader cannot parse as bytes.
+    let xml = super::decode_text(xml_bytes, None)?;
+    let mut reader = XmlReader::from_reader(xml.as_bytes());
     // Preserve whitespace inside mixed-content metadata nodes such as
     // `<dc:title><span>Structured</span> Title</dc:title>`.
     reader.config_mut().trim_text(false);
@@ -657,6 +660,47 @@ mod tests {
             res.markdown,
             "**Title:** Structured Title\n**Authors:** Author 1, Author 2\n**Language:** en\n\nFirst\n\nShared\n\nLiteral"
         );
+    }
+
+    #[test]
+    fn reads_container_and_package_documents_that_are_not_utf8() {
+        fn utf16le(text: &str) -> Vec<u8> {
+            let mut out = vec![0xFF, 0xFE];
+            out.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+            out
+        }
+        let container = r#"<?xml version="1.0" encoding="UTF-16"?>
+<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#;
+        let opf = |encoding: &str| {
+            format!(
+                r#"<?xml version="1.0" encoding="{encoding}"?>
+<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Café</dc:title></metadata>
+<manifest><item id="c" href="c.xhtml"/></manifest>
+<spine><itemref idref="c"/></spine></package>"#
+            )
+        };
+        // Every character here is below U+0100, so each is one Latin-1 byte.
+        let latin1: Vec<u8> = opf("ISO-8859-1")
+            .chars()
+            .map(|c| u8::try_from(c).unwrap())
+            .collect();
+
+        let mut md = MarkItFast::new();
+        md.register(Box::new(MockHtmlConverter));
+        md.register(Box::new(EpubConverter));
+
+        for package in [utf16le(&opf("UTF-16")), latin1] {
+            let epub = build_epub(&[
+                ("META-INF/container.xml", &utf16le(container)),
+                ("content.opf", &package),
+                ("c.xhtml", b"<html><body>Chapter</body></html>"),
+            ]);
+            let res = md
+                .convert_bytes(&epub, &StreamInfo::with_extension("epub"))
+                .unwrap();
+            assert_eq!(res.title.as_deref(), Some("Café"));
+            assert_eq!(res.markdown, "**Title:** Café\n\nChapter");
+        }
     }
 
     #[test]
