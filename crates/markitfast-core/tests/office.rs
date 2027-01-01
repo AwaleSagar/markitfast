@@ -886,3 +886,65 @@ fn ragged_office_tables_are_limited_before_allocation() {
     );
     assert!(err.is_terminal());
 }
+
+#[test]
+fn docx_omml_hidden_degree_bar_position_and_group_characters() {
+    let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
+    let rad = |val: &str| {
+        format!(
+            "<m:rad><m:radPr><m:degHide{val}/></m:radPr><m:deg>{}</m:deg><m:e>{}</m:e></m:rad>",
+            run("3"),
+            run("x")
+        )
+    };
+    let bar = |pr: &str| format!("<m:bar>{pr}<m:e>{}</m:e></m:bar>", run("y"));
+    let group = |pr: &str| {
+        format!(
+            "<m:groupChr><m:groupChrPr>{pr}</m:groupChrPr><m:e>{}</m:e></m:groupChr>",
+            run("z")
+        )
+    };
+    let cases = [
+        (rad(""), r"\sqrt{x}"),
+        (rad(r#" m:val="on""#), r"\sqrt{x}"),
+        (rad(r#" m:val="0""#), r"\sqrt[3]{x}"),
+        (bar(""), r"\underline{y}"),
+        (bar("<m:barPr><m:ctrlPr/></m:barPr>"), r"\underline{y}"),
+        (
+            bar(r#"<m:barPr><m:pos m:val="top"/></m:barPr>"#),
+            r"\overline{y}",
+        ),
+        (group(""), r"\underbrace{z}"),
+        (
+            group(r#"<m:chr m:val="⏞"/><m:pos m:val="top"/>"#),
+            r"\overbrace{z}",
+        ),
+        (
+            group(r#"<m:chr m:val="→"/><m:pos m:val="top"/>"#),
+            r"\overset{\rightarrow}{z}",
+        ),
+        (
+            group(r#"<m:chr m:val="⇔"></m:chr>"#),
+            r"\underset{\Leftrightarrow}{z}",
+        ),
+        (group(r#"<m:chr m:val="↦"/>"#), r"\underset{↦}{z}"),
+        (group(r#"<m:chr m:val="}"/>"#), "z"),
+        (group(r#"<m:chr m:val=""/>"#), "z"),
+    ];
+
+    for (omml, latex) in cases {
+        let doc_xml = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p><m:oMath>{omml}</m:oMath></w:p></w:body></w:document>"#
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), format!("${latex}$"), "{omml}");
+    }
+}

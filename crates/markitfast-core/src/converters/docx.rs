@@ -2004,14 +2004,15 @@ fn read_omml_element(reader: &mut XmlReader<&[u8]>, end_tag: &[u8], depth: u32) 
                     b"limUpp" => {
                         out.push_str(&read_omml_limit(reader, b"limUpp", true, depth + 1)?);
                     }
+                    b"groupChr" => out.push_str(&read_omml_group_chr(reader, depth + 1)?),
                     b"m" => out.push_str(&read_omml_matrix(reader, depth + 1)?),
                     b"eqArr" => out.push_str(&read_omml_eq_arr(reader, depth + 1)?),
-                    b"oMath" | b"e" | b"box" | b"groupChr" | b"borderBox" | b"phant" => {
+                    b"oMath" | b"e" | b"box" | b"borderBox" | b"phant" => {
                         let tag = local.as_ref().to_vec();
                         out.push_str(&read_omml_element(reader, &tag, depth + 1)?);
                     }
-                    b"rPr" | b"ctrlPr" | b"oMathParaPr" | b"argPr" | b"boxPr" | b"groupChrPr"
-                    | b"borderBoxPr" | b"phantPr" => {
+                    b"rPr" | b"ctrlPr" | b"oMathParaPr" | b"argPr" | b"boxPr" | b"borderBoxPr"
+                    | b"phantPr" => {
                         let tag = local.as_ref().to_vec();
                         skip_element(reader, &tag)?;
                     }
@@ -2193,17 +2194,28 @@ fn read_omml_pre_script(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<Str
 fn read_omml_radical(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut deg = String::new();
     let mut body = String::new();
+    let mut hide_deg = false;
+    let mut in_pr = false;
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
+                b"radPr" => in_pr = true,
+                b"degHide" if in_pr => hide_deg = omml_flag_is_on(e),
                 b"deg" => deg = read_omml_element(reader, b"deg", depth + 1)?,
                 b"e" => body = read_omml_element(reader, b"e", depth + 1)?,
-                b"radPr" => skip_element(reader, b"radPr")?,
                 _ => {}
             },
+            Ok(Event::Empty(ref e)) if in_pr => {
+                if e.local_name().as_ref() == b"degHide" {
+                    hide_deg = omml_flag_is_on(e);
+                }
+            }
             Ok(Event::End(ref e)) => {
-                if e.local_name().as_ref() == b"rad" {
+                let local = e.local_name();
+                if local.as_ref() == b"radPr" {
+                    in_pr = false;
+                } else if local.as_ref() == b"rad" {
                     break;
                 }
             }
@@ -2212,11 +2224,19 @@ fn read_omml_radical(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String
         }
     }
 
-    if deg.trim().is_empty() {
+    if hide_deg || deg.trim().is_empty() {
         Ok(format!("\\sqrt{{{body}}}"))
     } else {
         Ok(format!("\\sqrt[{deg}]{{{body}}}"))
     }
+}
+
+/// An OMML on/off property: present without `m:val` means on.
+fn omml_flag_is_on(e: &BytesStart<'_>) -> bool {
+    !matches!(
+        attr_by_local(e, b"val").as_deref(),
+        Some("0" | "off" | "false")
+    )
 }
 
 fn read_omml_delimiter(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
@@ -2436,7 +2456,8 @@ fn read_omml_accent(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String>
 }
 
 fn read_omml_bar(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
-    let mut is_bottom = false;
+    // OOXML puts the bar below when `m:pos` is omitted.
+    let mut is_bottom = true;
     let mut body = String::new();
     let mut in_pr = false;
 
@@ -2473,6 +2494,78 @@ fn read_omml_bar(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     } else {
         Ok(format!("\\overline{{{body}}}"))
     }
+}
+
+fn read_omml_group_chr(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
+    // OOXML defaults: a brace below the base.
+    let mut chr = "\u{23DF}".to_string();
+    let mut is_top = false;
+    let mut body = String::new();
+    let mut in_pr = false;
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
+                b"groupChrPr" => in_pr = true,
+                b"chr" if in_pr => {
+                    if let Some(v) = attr_by_local(e, b"val") {
+                        chr = v;
+                    }
+                }
+                b"pos" if in_pr => {
+                    is_top = attr_by_local(e, b"val").as_deref() == Some("top");
+                }
+                b"e" => body = read_omml_element(reader, b"e", depth + 1)?,
+                _ => {}
+            },
+            Ok(Event::Empty(ref e)) if in_pr => match e.local_name().as_ref() {
+                b"chr" => {
+                    if let Some(v) = attr_by_local(e, b"val") {
+                        chr = v;
+                    }
+                }
+                b"pos" => is_top = attr_by_local(e, b"val").as_deref() == Some("top"),
+                _ => {}
+            },
+            Ok(Event::End(ref e)) => {
+                let local = e.local_name();
+                if local.as_ref() == b"groupChrPr" {
+                    in_pr = false;
+                } else if local.as_ref() == b"groupChr" {
+                    break;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+
+    let stretchy = match chr.as_str() {
+        "\u{23DF}" => Some("\\underbrace"),
+        "\u{23DE}" => Some("\\overbrace"),
+        "\u{23DD}" => Some("\\underparen"),
+        "\u{23DC}" => Some("\\overparen"),
+        "\u{23B5}" => Some("\\underbracket"),
+        "\u{23B4}" => Some("\\overbracket"),
+        _ => None,
+    };
+    if let Some(cmd) = stretchy {
+        return Ok(format!("{cmd}{{{body}}}"));
+    }
+
+    let mark = match chr.as_str() {
+        "←" => "\\leftarrow",
+        "→" => "\\rightarrow",
+        "↔" => "\\leftrightarrow",
+        "⇐" => "\\Leftarrow",
+        "⇒" => "\\Rightarrow",
+        "⇔" => "\\Leftrightarrow",
+        // Other symbols are kept as is; ASCII could break the LaTeX.
+        other if !other.is_ascii() => other,
+        _ => return Ok(body),
+    };
+    let cmd = if is_top { "\\overset" } else { "\\underset" };
+    Ok(format!("{cmd}{{{mark}}}{{{body}}}"))
 }
 
 fn read_omml_limit(
