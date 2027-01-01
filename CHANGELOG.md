@@ -13,6 +13,8 @@ breaking changes.
   CLI and `ConversionOptions::email_details` in Rust. Default output is unchanged. Rust
   struct literals for `ConversionOptions` need the new field unless they use struct update
   syntax (#24).
+- With the same option, Exchange senders show their SMTP address, when the file has one,
+  instead of an internal `/O=...` name (#24).
 
 ### Fixed
 

@@ -100,4 +100,4 @@ options:
                         Like --warn-scanned-pages, but exit with status 1
                         without writing output when such a page is found.
   --email-details       Add Cc, the date and attachment names to Outlook .msg
-                        output.
+                        output, and show Exchange senders by SMTP address.

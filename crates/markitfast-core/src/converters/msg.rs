@@ -6,7 +6,7 @@
 //! delegation (`PR_HTML`) through [`ConversionContext::convert_nested`].
 //!
 //! [`ConversionOptions::email_details`] adds Cc, the date and attachment names,
-//! which `markitdown` does not print.
+//! which `markitdown` does not print, and shows Exchange senders by SMTP address.
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -43,6 +43,8 @@ const PR_INTERNET_CPID: u32 = 0x3FDE;
 
 /// `PR_SENDER_EMAIL_ADDRESS`
 const TAG_SENDER: &str = "0c1f";
+/// `PidTagSenderSmtpAddress`
+const TAG_SENDER_SMTP: &str = "5d01";
 /// `PR_DISPLAY_TO`
 const TAG_TO: &str = "0e04";
 /// `PR_SUBJECT`
@@ -158,7 +160,7 @@ impl Converter for OutlookMsgConverter {
         let header_cp = message_cp.or(internet_cp);
         let body_cp = internet_cp.or(message_cp);
 
-        let from = read_string_property(
+        let mut from = read_string_property(
             &mut comp,
             &root_streams,
             TAG_SENDER,
@@ -199,6 +201,19 @@ impl Converter for OutlookMsgConverter {
 
         let (mut cc, mut date, mut attachments) = (None, None, Vec::new());
         if ctx.options().email_details {
+            // Exchange senders are stored as X.500 names (`/O=.../CN=...`).
+            if from.as_deref().is_some_and(|v| v.starts_with('/'))
+                && let Some(smtp) = read_string_property(
+                    &mut comp,
+                    &root_streams,
+                    TAG_SENDER_SMTP,
+                    header_cp,
+                    max_stream_bytes,
+                    ctx,
+                )?
+            {
+                from = Some(single_line(&smtp));
+            }
             cc = read_string_property(
                 &mut comp,
                 &root_streams,
@@ -834,6 +849,38 @@ mod tests {
              - quarterly report.pdf\n- notes.txt\n- Fwd: minutes\n- (unnamed attachment)\n\n\
              ## Content\n\nBody"
         );
+    }
+
+    #[test]
+    fn email_details_shows_smtp_address_of_exchange_senders() {
+        let dn = "/O=EXAMPLE/OU=EXCHANGE/CN=RECIPIENTS/CN=ALICE";
+        let from = utf16le(dn);
+        let smtp = utf16le("alice@example.com");
+        let info = StreamInfo::with_extension("msg");
+        let options = ConversionOptions::default().with_email_details(true);
+        let convert = |streams: &[(&str, &[u8])], options: &ConversionOptions| {
+            OutlookMsgConverter
+                .convert(&build_msg(streams), &info, options)
+                .unwrap()
+                .markdown
+        };
+        let both: [(&str, &[u8]); 2] = [
+            ("__substg1.0_0C1F001F", &from),
+            ("__substg1.0_5D01001F", &smtp),
+        ];
+
+        assert!(convert(&both, &options).contains("**From:** alice@example.com\n"));
+        // The default output stays what `markitdown` prints.
+        assert!(convert(&both, &ConversionOptions::default()).contains(dn));
+        // Without an SMTP address the original value is kept.
+        assert!(convert(&both[..1], &options).contains(dn));
+        // A sender that already is an address is not replaced.
+        let other = utf16le("bob@example.com");
+        let direct: [(&str, &[u8]); 2] = [
+            ("__substg1.0_0C1F001F", &other),
+            ("__substg1.0_5D01001F", &smtp),
+        ];
+        assert!(convert(&direct, &options).contains("**From:** bob@example.com\n"));
     }
 
     #[test]
