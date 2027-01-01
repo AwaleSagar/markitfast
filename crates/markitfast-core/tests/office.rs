@@ -597,6 +597,68 @@ fn pptx_tab_stop_definitions_are_not_text() {
 }
 
 #[test]
+fn pptx_placeholders_inherit_position_from_layout_and_master() {
+    let pres_xml = br#"<p:presentation xmlns:p="p" xmlns:r="r">
+  <p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst>
+</p:presentation>"#;
+    let pres_rels = br#"<Relationships>
+  <Relationship Id="rId1" Type="t/slide" Target="slides/slide1.xml"/>
+  <Relationship Id="rId2" Type="t/slide" Target="slides/slide2.xml"/>
+</Relationships>"#;
+    // No placeholder has its own position: the subtitle and body take theirs
+    // from the layout, and the title's comes from the master through the layout.
+    let slide_xml = br#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>
+<p:sp><p:nvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:p><a:r><a:t>Body</a:t></a:r></a:p></p:txBody></p:sp>
+<p:sp><p:spPr><a:xfrm><a:off x="0" y="500"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>Box</a:t></a:r></a:p></p:txBody></p:sp>
+<p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:p><a:r><a:t>Title</a:t></a:r></a:p></p:txBody></p:sp>
+</p:spTree></p:cSld></p:sld>"#;
+    let slide_rels = br#"<Relationships>
+  <Relationship Id="rId1" Type="t/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+</Relationships>"#;
+    let layout_xml = br#"<p:sldLayout xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>
+<p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>
+<p:sp><p:nvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="900"/></a:xfrm></p:spPr></p:sp>
+</p:spTree></p:cSld></p:sldLayout>"#;
+    let layout_rels = br#"<Relationships>
+  <Relationship Id="rId1" Type="t/slideMaster" Target="../slideMasters/slideMaster1.xml"/>
+</Relationships>"#;
+    let master_xml = br#"<p:sldMaster xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>
+<p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="100"/></a:xfrm></p:spPr></p:sp>
+</p:spTree></p:cSld></p:sldMaster>"#;
+
+    let entries: [(&str, &[u8]); 8] = [
+        ("ppt/presentation.xml", pres_xml),
+        ("ppt/_rels/presentation.xml.rels", pres_rels),
+        ("ppt/slides/slide1.xml", slide_xml),
+        ("ppt/slides/_rels/slide1.xml.rels", slide_rels),
+        // A second slide on the same layout.
+        ("ppt/slides/slide2.xml", slide_xml),
+        ("ppt/slides/_rels/slide2.xml.rels", slide_rels),
+        ("ppt/slideLayouts/slideLayout1.xml", layout_xml),
+        ("ppt/slideLayouts/_rels/slideLayout1.xml.rels", layout_rels),
+    ];
+    let mut entries: Vec<_> = entries
+        .iter()
+        .map(|&(name, data)| (name, data, CompressionMethod::Deflated))
+        .collect();
+    entries.push((
+        "ppt/slideMasters/slideMaster1.xml",
+        master_xml,
+        CompressionMethod::Deflated,
+    ));
+    let pptx_bytes = build_zip(&entries).unwrap();
+
+    let res = MarkItFast::new()
+        .convert_bytes(&pptx_bytes, &StreamInfo::with_extension(".pptx"))
+        .unwrap();
+    assert_eq!(
+        res.markdown,
+        "<!-- Slide number: 1 -->\n# Title\nBox\nBody\n\n\
+         <!-- Slide number: 2 -->\n# Title\nBox\nBody"
+    );
+}
+
+#[test]
 fn pptx_enforces_unpacked_limits_and_zip_bomb_defense() {
     let sample_bytes = std::fs::read(fixture_path("pptx/sample.pptx")).unwrap();
     let tight_opts = ConversionOptions {

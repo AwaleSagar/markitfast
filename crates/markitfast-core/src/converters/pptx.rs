@@ -4,6 +4,7 @@
 //! shapes by `(top, left)` coordinates (recursing into `<p:grpSp>` groups), renders
 //! titles, text frames, tables (`<a:tbl>`), embedded charts (`ppt/charts/chart*.xml`),
 //! pictures (including SVG blips) with `keep_data_uris` support, and speaker notes.
+//! A placeholder without its own position takes the one on its slide layout or master.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
@@ -107,6 +108,7 @@ impl Converter for PptxConverter {
 
         let mut out = String::with_capacity(slide_rids.len().saturating_mul(256));
         let mut slide_num: usize = 0;
+        let mut inherited = InheritedPositions::default();
 
         for rid in &slide_rids {
             child_ctx.check_timeout()?;
@@ -136,6 +138,13 @@ impl Converter for PptxConverter {
                 };
 
             let mut shapes = parse_slide_shapes(&slide_bytes)?;
+            inherited.apply(
+                &mut shapes,
+                &slide_path,
+                &slide_rels,
+                &mut archive,
+                &child_ctx,
+            )?;
             sort_shapes(&mut shapes);
 
             render_shapes(
@@ -175,7 +184,181 @@ impl Converter for PptxConverter {
 struct SlideShape {
     top: Option<i64>,
     left: Option<i64>,
+    /// Set on slide shapes that may inherit a position.
+    placeholder: Option<Placeholder>,
     kind: ShapeKind,
+}
+
+/// The `<p:ph>` identity linking a shape to its layout and master.
+#[derive(Debug)]
+struct Placeholder {
+    idx: u32,
+    kind: String,
+}
+
+impl Placeholder {
+    fn from_element(e: &BytesStart<'_>) -> Self {
+        Self {
+            idx: attr_str(e, b"idx")
+                .and_then(|idx| idx.trim().parse().ok())
+                .unwrap_or(0),
+            kind: attr_str(e, b"type").unwrap_or_else(|| "obj".into()),
+        }
+    }
+
+    /// The type of the master placeholder that a layout placeholder inherits from.
+    fn master_kind(&self) -> &str {
+        match self.kind.as_str() {
+            "title" | "ctrTitle" => "title",
+            kind @ ("dt" | "ftr" | "sldNum") => kind,
+            _ => "body",
+        }
+    }
+}
+
+/// `(top, left)` of a shape.
+type Position = (Option<i64>, Option<i64>);
+
+/// Placeholder positions of the layouts and masters read so far, so each part is read once.
+#[derive(Default)]
+struct InheritedPositions {
+    /// By layout path, then placeholder `idx`, with master positions already filled in.
+    layouts: HashMap<String, HashMap<u32, Position>>,
+    /// By master path, then placeholder type.
+    masters: HashMap<String, HashMap<String, Position>>,
+}
+
+impl InheritedPositions {
+    /// Fill in missing positions of placeholders, as `python-pptx` does.
+    fn apply(
+        &mut self,
+        shapes: &mut [SlideShape],
+        slide_path: &str,
+        slide_rels: &HashMap<String, Relationship>,
+        archive: &mut BoundedZipArchive<Cursor<&[u8]>>,
+        ctx: &ConversionContext<'_>,
+    ) -> Result<()> {
+        if !shapes
+            .iter()
+            .any(|s| s.placeholder.is_some() && (s.top.is_none() || s.left.is_none()))
+        {
+            return Ok(());
+        }
+        let Some(layout_path) = related_part(slide_path, slide_rels, "/slideLayout") else {
+            return Ok(());
+        };
+        if !self.layouts.contains_key(&layout_path) {
+            let positions = self.read_layout(&layout_path, archive, ctx)?;
+            self.layouts.insert(layout_path.clone(), positions);
+        }
+        let Some(layout) = self.layouts.get(&layout_path) else {
+            return Ok(());
+        };
+        for shape in shapes {
+            if let Some(ph) = &shape.placeholder
+                && let Some(&(top, left)) = layout.get(&ph.idx)
+            {
+                shape.top = shape.top.or(top);
+                shape.left = shape.left.or(left);
+            }
+        }
+        Ok(())
+    }
+
+    fn read_layout(
+        &mut self,
+        layout_path: &str,
+        archive: &mut BoundedZipArchive<Cursor<&[u8]>>,
+        ctx: &ConversionContext<'_>,
+    ) -> Result<HashMap<u32, Position>> {
+        let placeholders = read_part_placeholders(layout_path, archive, ctx)?;
+        let rels_path = rels_path_for(layout_path);
+        let rels = match archive.read_entry_by_name_case_insensitive(&rels_path, ctx)? {
+            Some(b) => parse_relationships(&b),
+            None => HashMap::new(),
+        };
+        let master_path = related_part(layout_path, &rels, "/slideMaster");
+        if let Some(path) = &master_path
+            && !self.masters.contains_key(path)
+        {
+            let mut positions = HashMap::new();
+            for (ph, position) in read_part_placeholders(path, archive, ctx)? {
+                positions.entry(ph.kind).or_insert(position);
+            }
+            self.masters.insert(path.clone(), positions);
+        }
+        let master = master_path.and_then(|path| self.masters.get(&path));
+
+        let mut positions = HashMap::new();
+        for (ph, (top, left)) in placeholders {
+            let (master_top, master_left) = master
+                .and_then(|m| m.get(ph.master_kind()))
+                .copied()
+                .unwrap_or_default();
+            positions
+                .entry(ph.idx)
+                .or_insert((top.or(master_top), left.or(master_left)));
+        }
+        Ok(positions)
+    }
+}
+
+/// Resolve the internal part that `source` links to with a relationship type ending in `rel_type`.
+fn related_part(
+    source: &str,
+    rels: &HashMap<String, Relationship>,
+    rel_type: &str,
+) -> Option<String> {
+    rels.values()
+        .find(|r| !r.is_external && r.rel_type.ends_with(rel_type))
+        .and_then(|r| resolve_ooxml_target(source, &r.target))
+}
+
+/// Placeholders and their positions in a layout or master. A missing part has none.
+///
+/// Positions only affect shape order, so malformed XML just ends the scan.
+fn read_part_placeholders(
+    path: &str,
+    archive: &mut BoundedZipArchive<Cursor<&[u8]>>,
+    ctx: &ConversionContext<'_>,
+) -> Result<Vec<(Placeholder, Position)>> {
+    let mut found = Vec::new();
+    let Some(bytes) = archive.read_entry_by_name_case_insensitive(path, ctx)? else {
+        return Ok(found);
+    };
+    let mut reader = XmlReader::from_reader(bytes.as_slice());
+    let mut placeholder = None;
+    let mut position = Position::default();
+    let mut in_xfrm = false;
+
+    loop {
+        match reader.read_event() {
+            Ok(ref event @ (Event::Start(ref e) | Event::Empty(ref e))) => {
+                match e.local_name().as_ref() {
+                    b"sp" | b"pic" | b"graphicFrame" => {
+                        placeholder = None;
+                        position = Position::default();
+                    }
+                    b"ph" => placeholder = Some(Placeholder::from_element(e)),
+                    b"xfrm" => in_xfrm = matches!(event, Event::Start(_)),
+                    b"off" if in_xfrm => position = (attr_i64(e, b"y"), attr_i64(e, b"x")),
+                    _ => {}
+                }
+            }
+            Ok(Event::End(ref e)) => match e.local_name().as_ref() {
+                b"xfrm" => in_xfrm = false,
+                b"sp" | b"pic" | b"graphicFrame" => {
+                    if let Some(ph) = placeholder.take() {
+                        found.push((ph, position));
+                    }
+                }
+                _ => {}
+            },
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+    Ok(found)
 }
 
 #[derive(Debug)]
@@ -625,6 +808,7 @@ fn read_group_element(
     Ok(Some(SlideShape {
         top,
         left,
+        placeholder: None,
         kind: ShapeKind::Group { children },
     }))
 }
@@ -635,6 +819,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
     let mut has_ph = false;
     let mut ph_type: Option<String> = None;
     let mut ph_idx: Option<String> = None;
+    let mut placeholder: Option<Placeholder> = None;
     let mut top: Option<i64> = None;
     let mut left: Option<i64> = None;
     let mut text = String::new();
@@ -662,6 +847,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
                     }
                     b"ph" if in_nv_sp_pr => {
                         has_ph = true;
+                        placeholder = Some(Placeholder::from_element(e));
                         ph_type = attr_str(e, b"type");
                         ph_idx = attr_str(e, b"idx");
                     }
@@ -697,6 +883,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
                     }
                     b"ph" if in_nv_sp_pr => {
                         has_ph = true;
+                        placeholder = Some(Placeholder::from_element(e));
                         ph_type = attr_str(e, b"type");
                         ph_idx = attr_str(e, b"idx");
                     }
@@ -732,6 +919,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
         return Ok(Some(SlideShape {
             top,
             left,
+            placeholder,
             kind: ShapeKind::Picture {
                 name,
                 descr,
@@ -753,6 +941,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
     Ok(Some(SlideShape {
         top,
         left,
+        placeholder,
         kind: ShapeKind::Text { is_title, text },
     }))
 }
@@ -763,6 +952,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
     let mut embed_rid: Option<String> = None;
     let mut top: Option<i64> = None;
     let mut left: Option<i64> = None;
+    let mut placeholder: Option<Placeholder> = None;
 
     let mut in_nv_pic_pr = false;
     let mut in_sp_pr = false;
@@ -783,6 +973,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
                             descr = d;
                         }
                     }
+                    b"ph" if in_nv_pic_pr => placeholder = Some(Placeholder::from_element(e)),
                     b"blipFill" => in_blip_fill = true,
                     b"blip" | b"svgBlip" if in_blip_fill => {
                         if embed_rid.is_none() {
@@ -809,6 +1000,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
                             descr = d;
                         }
                     }
+                    b"ph" if in_nv_pic_pr => placeholder = Some(Placeholder::from_element(e)),
                     b"blip" | b"svgBlip" if in_blip_fill => {
                         if embed_rid.is_none() {
                             embed_rid = attr_by_local(e, b"embed");
@@ -841,6 +1033,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
     Ok(Some(SlideShape {
         top,
         left,
+        placeholder,
         kind: ShapeKind::Picture {
             name,
             descr,
@@ -911,6 +1104,7 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
         return Ok(Some(SlideShape {
             top,
             left,
+            placeholder: None,
             kind: ShapeKind::Table { rows },
         }));
     }
@@ -918,6 +1112,7 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
         return Ok(Some(SlideShape {
             top,
             left,
+            placeholder: None,
             kind: ShapeKind::Chart { chart_rid: rid },
         }));
     }
@@ -1515,6 +1710,7 @@ mod tests {
             SlideShape {
                 top: Some(200),
                 left: Some(100),
+                placeholder: None,
                 kind: ShapeKind::Text {
                     is_title: false,
                     text: "bottom".into(),
@@ -1523,6 +1719,7 @@ mod tests {
             SlideShape {
                 top: Some(-50),
                 left: Some(0),
+                placeholder: None,
                 kind: ShapeKind::Text {
                     is_title: false,
                     text: "neg".into(),
@@ -1531,6 +1728,7 @@ mod tests {
             SlideShape {
                 top: None,
                 left: None,
+                placeholder: None,
                 kind: ShapeKind::Text {
                     is_title: true,
                     text: "title".into(),
