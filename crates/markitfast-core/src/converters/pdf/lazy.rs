@@ -1276,7 +1276,8 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+/// First position of `needle` in `haystack`; `None` for an empty needle.
+pub(super) fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     let (&first, rest) = needle.split_first()?;
     let last_start = haystack.len().checked_sub(needle.len())?;
     // Scan for the first byte, then compare the remainder: much cheaper than
