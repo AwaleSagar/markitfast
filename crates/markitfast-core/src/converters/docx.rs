@@ -2558,13 +2558,53 @@ fn read_omml_func(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     if clean_name.is_empty() {
         return Ok(arg);
     }
-    match clean_name {
+    let (name, scripts) = split_func_scripts(clean_name);
+    match name {
         "sin" | "cos" | "tan" | "cot" | "sec" | "csc" | "arcsin" | "arccos" | "arctan" | "sinh"
         | "cosh" | "tanh" | "coth" | "log" | "ln" | "exp" | "lim" | "max" | "min" | "sup"
         | "inf" | "det" | "gcd" | "arg" | "deg" | "dim" | "hom" | "ker" | "Pr" => {
-            Ok(format!("\\{clean_name}({arg})"))
+            Ok(format!("\\{name}{scripts}({arg})"))
         }
-        other => Ok(format!("\\operatorname{{{other}}}({arg})")),
+        other => Ok(format!("\\operatorname{{{other}}}{scripts}({arg})")),
+    }
+}
+
+/// Split a converted function name such as `log_{2}` or `\underset{x→0}{lim}`
+/// into the name and its scripts, which belong outside the function command.
+/// Names that are not plain letters are returned whole.
+fn split_func_scripts(fname: &str) -> (&str, String) {
+    let split = if let Some(rest) = fname.strip_prefix("\\underset{") {
+        let mut depth = 0_u32;
+        let close = rest.char_indices().find(|&(_, ch)| match ch {
+            '{' => {
+                depth += 1;
+                false
+            }
+            '}' if depth == 0 => true,
+            '}' => {
+                depth -= 1;
+                false
+            }
+            _ => false,
+        });
+        close.and_then(|(i, _)| {
+            let (limit, base) = rest.split_at_checked(i)?;
+            let base = base.strip_prefix("}{")?.strip_suffix('}')?;
+            Some((base, format!("_{{{limit}}}")))
+        })
+    } else {
+        fname.find(['_', '^']).map(|i| {
+            let (base, scripts) = fname.split_at(i);
+            (base, scripts.to_string())
+        })
+    };
+    match split {
+        Some((name, scripts))
+            if !name.trim().is_empty() && name.trim().chars().all(char::is_alphabetic) =>
+        {
+            (name.trim(), scripts)
+        }
+        _ => (fname, String::new()),
     }
 }
 

@@ -1017,6 +1017,59 @@ fn docx_omml_accents_are_not_mistaken_for_hats() {
 }
 
 #[test]
+fn docx_omml_function_names_with_limits_and_scripts() {
+    let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
+    let func = |name: String| {
+        format!(
+            "<m:func><m:fName>{name}</m:fName><m:e>{}</m:e></m:func>",
+            run("x")
+        )
+    };
+    let lim = |name: &str| {
+        format!(
+            "<m:limLow><m:e>{}</m:e><m:lim>{}</m:lim></m:limLow>",
+            run(name),
+            run("n→{0}")
+        )
+    };
+    let sup = |name: &str| {
+        format!(
+            "<m:sSup><m:e>{}</m:e><m:sup>{}</m:sup></m:sSup>",
+            run(name),
+            run("2")
+        )
+    };
+    let sub = format!(
+        "<m:sSub><m:e>{}</m:e><m:sub>{}</m:sub></m:sSub>",
+        run("log"),
+        run("2")
+    );
+    let cases = [
+        (func(lim("lim")), r"\lim_{n→{0}}(x)"),
+        (func(lim("argmax")), r"\operatorname{argmax}_{n→{0}}(x)"),
+        (func(sub), r"\log_{2}(x)"),
+        (func(sup("sin")), r"\sin^{2}(x)"),
+        (func(sup("f")), r"\operatorname{f}^{2}(x)"),
+    ];
+
+    for (omml, latex) in cases {
+        let doc_xml = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p><m:oMath>{omml}</m:oMath></w:p></w:body></w:document>"#
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), format!("${latex}$"), "{omml}");
+    }
+}
+
+#[test]
 fn docx_omml_hidden_degree_bar_position_and_group_characters() {
     let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
     let rad = |val: &str| {
