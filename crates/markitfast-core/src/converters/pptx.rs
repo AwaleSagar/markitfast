@@ -1243,15 +1243,18 @@ fn read_tx_body_text(reader: &mut XmlReader<&[u8]>) -> Result<String> {
                     _ => {}
                 }
             }
-            Ok(Event::Empty(ref e)) => {
-                if in_p {
-                    match e.local_name().as_ref() {
-                        b"br" => out.push('\n'),
-                        b"tab" => out.push('\t'),
-                        _ => {}
+            Ok(Event::Empty(ref e)) => match e.local_name().as_ref() {
+                // A blank line, which `python-pptx` keeps like any other paragraph.
+                b"p" => {
+                    if para_count > 0 {
+                        out.push('\n');
                     }
+                    para_count += 1;
                 }
-            }
+                b"br" if in_p => out.push('\n'),
+                b"tab" if in_p => out.push('\t'),
+                _ => {}
+            },
             Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) if in_t => {
                 let decoded = super::xml_text(event);
                 out.push_str(&decoded);
@@ -1744,6 +1747,14 @@ mod tests {
             })
             .collect();
         assert_eq!(texts, vec!["title", "neg", "bottom"]);
+    }
+
+    #[test]
+    fn self_closing_paragraphs_are_blank_lines() {
+        let xml = "<p:txBody><a:p/><a:p><a:r><a:t>one</a:t></a:r></a:p><a:p/>\
+                   <a:p><a:r><a:t>two</a:t></a:r></a:p></p:txBody>";
+        let mut reader = XmlReader::from_reader(xml.as_bytes());
+        assert_eq!(read_tx_body_text(&mut reader).unwrap(), "\none\n\ntwo");
     }
 
     #[test]
