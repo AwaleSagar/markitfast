@@ -559,6 +559,44 @@ Second in group
 }
 
 #[test]
+fn pptx_tab_stop_definitions_are_not_text() {
+    let pres_xml = br#"<p:presentation xmlns:p="p" xmlns:r="r">
+  <p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>
+</p:presentation>"#;
+    let pres_rels = br#"<Relationships>
+  <Relationship Id="rId1" Type="t/slide" Target="slides/slide1.xml"/>
+</Relationships>"#;
+    // `a:tabLst` defines tab stops, in both the empty and expanded XML forms.
+    let slide_xml = br#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>
+<p:sp><p:txBody><a:p><a:pPr><a:tabLst><a:tab pos="914400" algn="l"/><a:tab pos="1828800" algn="l"></a:tab></a:tabLst></a:pPr><a:r><a:t>Agenda</a:t></a:r></a:p></p:txBody></p:sp>
+</p:spTree></p:cSld></p:sld>"#;
+
+    let pptx_bytes = build_zip(&[
+        (
+            "ppt/presentation.xml",
+            pres_xml,
+            CompressionMethod::Deflated,
+        ),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            pres_rels,
+            CompressionMethod::Deflated,
+        ),
+        (
+            "ppt/slides/slide1.xml",
+            slide_xml,
+            CompressionMethod::Deflated,
+        ),
+    ])
+    .unwrap();
+
+    let res = MarkItFast::new()
+        .convert_bytes(&pptx_bytes, &StreamInfo::with_extension(".pptx"))
+        .unwrap();
+    assert_eq!(res.markdown, "<!-- Slide number: 1 -->\nAgenda");
+}
+
+#[test]
 fn pptx_enforces_unpacked_limits_and_zip_bomb_defense() {
     let sample_bytes = std::fs::read(fixture_path("pptx/sample.pptx")).unwrap();
     let tight_opts = ConversionOptions {

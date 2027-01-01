@@ -1030,6 +1030,8 @@ fn read_tx_body_text(reader: &mut XmlReader<&[u8]>) -> Result<String> {
                     b"t" if in_p => {
                         in_t = true;
                     }
+                    // Its `a:tab` children define tab stops; they are not text.
+                    b"tabLst" => skip_element(reader, b"tabLst")?,
                     b"br" if in_p => {
                         out.push('\n');
                     }
