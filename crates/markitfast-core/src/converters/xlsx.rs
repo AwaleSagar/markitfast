@@ -3,13 +3,16 @@
 //! ZIP-based spreadsheets are pre-validated through [`crate::archive::open_zip_archive`]
 //! before passing bytes to `calamine` so decompression bombs, oversized sheets,
 //! disallowed codecs, and nesting limits fail deterministically with terminal resource errors.
+//!
+//! A worksheet is a dense grid spanning its outermost cells, so two far-apart cells
+//! imply millions of empty ones. Those are charged to the shared table padding budget.
 
 use std::fmt::Write as _;
 use std::io::Cursor;
 
 use calamine::{
-    Data, ExcelDateTime, ExcelDateTimeType, Ods, Range, Reader, SheetType, Xls, Xlsb, Xlsx,
-    open_workbook_auto_from_rs,
+    Cell, Data, DataRef, ExcelDateTime, ExcelDateTimeType, Ods, Range, Reader, SheetType, Sheets,
+    Xls, Xlsb, Xlsx, XlsxError, open_workbook_auto_from_rs,
 };
 
 use crate::archive::open_zip_archive;
@@ -105,13 +108,13 @@ impl Converter for XlsxConverter {
         {
             let mut wb: Xlsb<Cursor<&[u8]>> = Xlsb::new(Cursor::new(bytes))
                 .map_err(|e| Error::Conversion(format!("invalid xlsb workbook: {e}")))?;
-            render_workbook(&mut wb, ctx)?
+            render_workbook(&mut wb, ctx, read_range)?
         } else if ext == Some(".ods")
             || mime == Some("application/vnd.oasis.opendocument.spreadsheet")
         {
             let mut wb: Ods<Cursor<&[u8]>> = Ods::new(Cursor::new(bytes))
                 .map_err(|e| Error::Conversion(format!("invalid ods workbook: {e}")))?;
-            render_workbook(&mut wb, ctx)?
+            render_workbook(&mut wb, ctx, read_range)?
         } else if matches!(ext, Some(".xlsx" | ".xlsm"))
             || matches!(
                 mime,
@@ -123,11 +126,14 @@ impl Converter for XlsxConverter {
         {
             let mut wb: Xlsx<Cursor<&[u8]>> = Xlsx::new(Cursor::new(bytes))
                 .map_err(|e| Error::Conversion(format!("invalid xlsx workbook: {e}")))?;
-            render_workbook(&mut wb, ctx)?
+            render_workbook(&mut wb, ctx, read_xlsx_range)?
         } else {
-            let mut wb = open_workbook_auto_from_rs(Cursor::new(bytes))
+            let wb = open_workbook_auto_from_rs(Cursor::new(bytes))
                 .map_err(|e| Error::Conversion(format!("invalid spreadsheet workbook: {e}")))?;
-            render_workbook(&mut wb, ctx)?
+            match wb {
+                Sheets::Xlsx(mut wb) => render_workbook(&mut wb, ctx, read_xlsx_range)?,
+                mut wb => render_workbook(&mut wb, ctx, read_range)?,
+            }
         };
 
         Ok(DocumentConverterResult::new(markdown))
@@ -177,7 +183,7 @@ impl Converter for XlsConverter {
 
         let mut wb: Xls<Cursor<&[u8]>> = Xls::new(Cursor::new(bytes))
             .map_err(|e| Error::Conversion(format!("invalid xls workbook: {e}")))?;
-        let markdown = render_workbook(&mut wb, ctx)?;
+        let markdown = render_workbook(&mut wb, ctx, read_range)?;
         Ok(DocumentConverterResult::new(markdown))
     }
 }
@@ -210,11 +216,94 @@ struct ColumnFormat {
     max_decimals: usize,
 }
 
-fn render_workbook<RS, R>(workbook: &mut R, ctx: &ConversionContext<'_>) -> Result<String>
+/// Charge the empty cells of a `height` by `width` sheet grid holding `filled` values.
+fn charge_empty_cells(
+    height: usize,
+    width: usize,
+    filled: usize,
+    ctx: &ConversionContext<'_>,
+) -> Result<()> {
+    let empty = height.saturating_mul(width).saturating_sub(filled);
+    ctx.tracker().table_budget().charge(empty)
+}
+
+fn worksheet_error(name: &str, error: impl std::fmt::Display) -> Error {
+    Error::Conversion(format!("failed to read worksheet '{name}': {error}"))
+}
+
+/// Read a sheet through `calamine`, which caps the grid it allocates.
+fn read_range<RS, R>(
+    workbook: &mut R,
+    name: &str,
+    ctx: &ConversionContext<'_>,
+) -> Result<Range<Data>>
 where
     RS: std::io::Read + std::io::Seek,
     R: Reader<RS>,
     R::Error: std::fmt::Display,
+{
+    let range = workbook
+        .worksheet_range(name)
+        .map_err(|e| worksheet_error(name, e))?;
+    let (height, width) = range.get_size();
+    charge_empty_cells(height, width, range.used_cells().count(), ctx)?;
+    Ok(range)
+}
+
+/// Read an xlsx sheet, checking the size of its grid before allocating it.
+///
+/// Otherwise the same as `calamine`'s `worksheet_range`.
+fn read_xlsx_range<RS>(
+    workbook: &mut Xlsx<RS>,
+    name: &str,
+    ctx: &ConversionContext<'_>,
+) -> Result<Range<Data>>
+where
+    RS: std::io::Read + std::io::Seek,
+{
+    let mut reader = match workbook.worksheet_cells_reader(name) {
+        Ok(reader) => reader,
+        Err(XlsxError::NotAWorksheet(_)) => return Ok(Range::default()),
+        Err(e) => return Err(worksheet_error(name, e)),
+    };
+
+    let mut cells: Vec<Cell<Data>> = Vec::new();
+    let (mut top, mut left) = (u32::MAX, u32::MAX);
+    let (mut bottom, mut right) = (0_u32, 0_u32);
+    while let Some(cell) = reader.next_cell().map_err(|e| worksheet_error(name, e))? {
+        if matches!(cell.get_value(), DataRef::Empty) {
+            continue;
+        }
+        if cells.len().is_multiple_of(TIMEOUT_CHECK_ROW_INTERVAL) {
+            ctx.check_timeout()?;
+        }
+        let (row, column) = cell.get_position();
+        top = top.min(row);
+        bottom = bottom.max(row);
+        left = left.min(column);
+        right = right.max(column);
+        cells.push(Cell::new((row, column), cell.get_value().clone().into()));
+    }
+
+    if !cells.is_empty() {
+        let span = |first: u32, last: u32| {
+            usize::try_from(last - first)
+                .unwrap_or(usize::MAX)
+                .saturating_add(1)
+        };
+        charge_empty_cells(span(top, bottom), span(left, right), cells.len(), ctx)?;
+    }
+    Range::from_sparse(cells).map_err(|e| worksheet_error(name, e))
+}
+
+fn render_workbook<RS, R>(
+    workbook: &mut R,
+    ctx: &ConversionContext<'_>,
+    read_sheet: impl Fn(&mut R, &str, &ConversionContext<'_>) -> Result<Range<Data>>,
+) -> Result<String>
+where
+    RS: std::io::Read + std::io::Seek,
+    R: Reader<RS>,
 {
     // Chart sheets and VBA modules have no cells, and MarkItDown does not list them.
     let sheet_names: Vec<String> = workbook
@@ -241,9 +330,7 @@ where
             out.push('\n');
         }
 
-        let range = workbook
-            .worksheet_range(name)
-            .map_err(|e| Error::Conversion(format!("failed to read worksheet '{name}': {e}")))?;
+        let range = read_sheet(workbook, name, ctx)?;
 
         render_sheet_range(&range, &mut out, ctx)?;
     }
@@ -734,6 +821,78 @@ mod tests {
             )
             .unwrap();
         assert_eq!(res.markdown, "## Data\n| Col |\n| --- |\n| 42 |");
+    }
+
+    fn zip_parts(parts: &[(&str, &str)]) -> Vec<u8> {
+        let mut cursor = Cursor::new(Vec::new());
+        let mut w = zip::ZipWriter::new(&mut cursor);
+        for (name, xml) in parts {
+            w.start_file(*name, SimpleFileOptions::default()).unwrap();
+            w.write_all(xml.as_bytes()).unwrap();
+        }
+        w.finish().unwrap();
+        cursor.into_inner()
+    }
+
+    /// An xlsx whose `sheets` entries all point at one sheet with two far-apart cells.
+    fn sparse_xlsx(sheets: usize, far_cell: &str) -> Vec<u8> {
+        let entries: String = (1..=sheets)
+            .map(|i| format!(r#"<sheet name="S{i}" sheetId="{i}" r:id="rId1"/>"#))
+            .collect();
+        let workbook = format!(
+            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>{entries}</sheets></workbook>"#
+        );
+        let sheet = format!(
+            r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row><c r="A1"><v>1</v></c></row><row><c r="{far_cell}"><v>2</v></c></row></sheetData></worksheet>"#
+        );
+        zip_parts(&[
+            (
+                "_rels/.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#,
+            ),
+            ("xl/workbook.xml", &workbook),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            ("xl/worksheets/sheet1.xml", &sheet),
+        ])
+    }
+
+    #[test]
+    fn bounds_the_empty_cells_of_sparse_sheets() {
+        let ods = zip_parts(&[
+            ("mimetype", "application/vnd.oasis.opendocument.spreadsheet"),
+            (
+                "META-INF/manifest.xml",
+                r#"<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"/>"#,
+            ),
+            (
+                "content.xml",
+                r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table table:name="S"><table:table-row><table:table-cell office:value-type="string"><text:p>a</text:p></table:table-cell></table:table-row><table:table-row table:number-rows-repeated="100000"><table:table-cell/></table:table-row><table:table-row><table:table-cell table:number-columns-repeated="99"/><table:table-cell office:value-type="string"><text:p>b</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#,
+            ),
+        ]);
+        let cases = [
+            // One sheet of 20 million cells.
+            (".xlsx", sparse_xlsx(1, "CV200000")),
+            // Each sheet is within the budget, but together they are not.
+            (".xlsx", sparse_xlsx(4, "CV30000")),
+            // 10 million cells.
+            (".ods", ods),
+        ];
+        for (ext, bytes) in cases {
+            let err = XlsxConverter
+                .convert(
+                    &bytes,
+                    &StreamInfo::with_extension(ext),
+                    &ConversionOptions::default(),
+                )
+                .unwrap_err();
+            assert!(
+                matches!(err, Error::TablePaddingLimitExceeded { .. }),
+                "{ext}: {err}"
+            );
+        }
     }
 
     #[test]
