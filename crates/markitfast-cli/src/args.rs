@@ -438,9 +438,10 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Parsed {
     }
 
     if !extras.is_empty() {
-        // `--ocr paddle x.pdf` takes `paddle` as the filename, which would
-        // blame the real input. Report the mistyped backend instead.
-        if let Some(word) = mistyped_backend(&argv, args.filename.as_deref()) {
+        // `--ocr paddle x.pdf` takes `paddle` as the filename and
+        // `x.pdf --ocr paddle` leaves it over; either would blame something
+        // other than the mistyped backend.
+        if let Some(word) = mistyped_backend(&argv) {
             return Parsed::Error(invalid_backend(word));
         }
         return Parsed::Error(format!("unrecognized arguments: {}", extras.join(" ")));
@@ -448,16 +449,19 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Parsed {
     Parsed::Run(Box::new(args))
 }
 
-/// The filename, if it directly follows a bare `--ocr` and reads like a
-/// backend name rather than a path (no dot, separator or scheme).
-fn mistyped_backend<'a>(argv: &[String], filename: Option<&'a str>) -> Option<&'a str> {
-    let word = filename?;
-    let follows_ocr = argv
-        .iter()
+/// A word that directly follows a bare `--ocr` and reads like a backend name
+/// rather than a path (no dot, separator or scheme).
+fn mistyped_backend(argv: &[String]) -> Option<&str> {
+    argv.iter()
         .zip(argv.iter().skip(1))
-        .any(|(flag, next)| next == word && find_exact(flag).is_some_and(|s| s.id == Id::Ocr));
-    let is_word = !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric());
-    (follows_ocr && is_word).then_some(word)
+        .take_while(|(flag, _)| *flag != "--")
+        .find(|(flag, word)| {
+            find_exact(flag).is_some_and(|s| s.id == Id::Ocr)
+                && !word.is_empty()
+                && word.chars().all(|c| c.is_ascii_alphanumeric())
+                && !OCR_BACKENDS.contains(&word.as_str())
+        })
+        .map(|(_, word)| word.as_str())
 }
 
 fn invalid_backend(value: &str) -> String {
@@ -707,6 +711,24 @@ mod tests {
                 "{msg}"
             );
         }
+        // The typo is named when the input comes before `--ocr` too.
+        for argv in [
+            ["scan.pdf", "--ocr", "paddle"],
+            ["scan.pdf", "--ocr", "Tesseract"],
+        ] {
+            let Parsed::Error(msg) = run(&argv) else {
+                panic!("expected error")
+            };
+            assert!(
+                msg.starts_with(&format!("argument --ocr: invalid choice: '{}'", argv[2])),
+                "{msg}"
+            );
+        }
+        // After `--`, `--ocr` is not an option.
+        assert_eq!(
+            run(&["--", "--ocr", "paddle"]),
+            Parsed::Error("unrecognized arguments: paddle".into())
+        );
         // A path after `--ocr` is still the input, so the extra one is reported.
         assert_eq!(
             run(&["--ocr", "a.pdf", "b.pdf"]),
