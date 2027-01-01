@@ -184,6 +184,11 @@ pub struct ConversionOptions {
     ///
     /// Off by default. It never changes the Markdown output.
     pub warn_on_scanned_pages: bool,
+    /// When `true`, add Cc, the date and attachment names to Outlook `.msg`
+    /// output.
+    ///
+    /// Off by default, so default output stays identical to MarkItDown.
+    pub email_details: bool,
 }
 
 impl Default for ConversionOptions {
@@ -201,6 +206,7 @@ impl Default for ConversionOptions {
             llm_prompt: None,
             language: None,
             warn_on_scanned_pages: false,
+            email_details: false,
         }
     }
 }
@@ -248,6 +254,13 @@ impl ConversionOptions {
     #[must_use]
     pub fn with_warn_on_scanned_pages(mut self, warn: bool) -> Self {
         self.warn_on_scanned_pages = warn;
+        self
+    }
+
+    /// Return a copy of `self` with [`Self::email_details`] set.
+    #[must_use]
+    pub fn with_email_details(mut self, email_details: bool) -> Self {
+        self.email_details = email_details;
         self
     }
 

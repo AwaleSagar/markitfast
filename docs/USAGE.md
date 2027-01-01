@@ -104,6 +104,7 @@ markitfast -x csv < tests/fixtures/people.csv
 | `--keep-data-uris` | Keep full `data:` URIs in the output. |
 | `--warn-scanned-pages`, `--fail-on-scanned-pages` | Report PDF pages that have no text layer on standard error; the second also exits `1` without writing output. See [scanned PDFs](#scanned-pdfs-and-ocr). |
 | `--ocr[=BACKEND]`, `--ocr-language` | Run OCR on scanned PDF pages with `tesseract` (the default), `builtin` or `llm`. Release builds include the first two; from source, use the `ocr-builtin` Cargo feature. See [scanned PDFs](#scanned-pdfs-and-ocr). |
+| `--email-details` | Add Cc, the date (UTC) and attachment names to Outlook `.msg` output. `markitdown` has no such option. In Rust, use `ConversionOptions::with_email_details(true)`. |
 | `-h`, `--help` | Show the `markitdown` help text. |
 | `-v`, `--version` | Print `markitfast <version>`. |
 

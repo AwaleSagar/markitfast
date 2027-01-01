@@ -93,6 +93,7 @@ fn help_lists_every_option_and_docintel_charges() {
         "--ocr-language OCR_LANGUAGE",
         "--warn-scanned-pages",
         "--fail-on-scanned-pages",
+        "--email-details",
     ] {
         assert!(text.contains(needle), "missing {needle:?}");
     }

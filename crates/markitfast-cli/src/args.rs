@@ -7,7 +7,8 @@
 //! errors are returned as data so the caller decides how to print them.
 //!
 //! markitfast adds opt-in options of its own after `markitdown`'s: `--ocr[=BACKEND]`,
-//! `--ocr-language`, `--warn-scanned-pages` and `--fail-on-scanned-pages`.
+//! `--ocr-language`, `--warn-scanned-pages`, `--fail-on-scanned-pages` and
+//! `--email-details`.
 
 /// Program name used in usage, version and error text.
 pub const PROG: &str = "markitfast";
@@ -49,6 +50,7 @@ enum Id {
     OcrLanguage,
     WarnScannedPages,
     FailOnScannedPages,
+    EmailDetails,
 }
 
 struct OptSpec {
@@ -170,6 +172,11 @@ const OPTIONS: &[OptSpec] = &[
         names: &["--fail-on-scanned-pages"],
         takes_value: false,
     },
+    OptSpec {
+        id: Id::EmailDetails,
+        names: &["--email-details"],
+        takes_value: false,
+    },
 ];
 
 impl OptSpec {
@@ -222,6 +229,8 @@ pub struct Args {
     pub warn_scanned_pages: bool,
     /// `--fail-on-scanned-pages`: like `--warn-scanned-pages`, then exit with status 1.
     pub fail_on_scanned_pages: bool,
+    /// `--email-details`: add Cc, date and attachment names to `.msg` output.
+    pub email_details: bool,
     /// The optional positional `filename`.
     pub filename: Option<String>,
 }
@@ -379,6 +388,7 @@ fn set_flag(args: &mut Args, id: Id) {
         Id::KeepDataUris => args.keep_data_uris = true,
         Id::WarnScannedPages => args.warn_scanned_pages = true,
         Id::FailOnScannedPages => args.fail_on_scanned_pages = true,
+        Id::EmailDetails => args.email_details = true,
         _ => {}
     }
 }

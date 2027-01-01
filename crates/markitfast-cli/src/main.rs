@@ -128,6 +128,7 @@ fn run(args: &Args) -> Result<ExitCode, RunError> {
     let service = options::parse_service(args)?;
     let mut conversion = ConversionOptions::default()
         .with_keep_data_uris(args.keep_data_uris)
+        .with_email_details(args.email_details)
         .with_warn_on_scanned_pages(args.warn_scanned_pages || args.fail_on_scanned_pages);
     if let Some(language) = args.ocr_language.as_deref() {
         conversion = conversion.with_language(language);
