@@ -7,7 +7,7 @@
 //! embedded images, tables with header rows and merged/multiline cells, footnotes,
 //! endnotes, comments, and OMML (`<m:oMath>` / `<m:oMathPara>`) equations.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 use quick_xml::Reader as XmlReader;
@@ -475,7 +475,9 @@ impl NumberingDefs {
 
 #[derive(Debug, Default)]
 struct ListTracker {
-    counters: HashMap<(String, usize), usize>,
+    /// Counters per `numId`, ordered by level, so that restarting the deeper levels
+    /// of one list never scans the others.
+    counters: HashMap<String, BTreeMap<usize, usize>>,
     last_list: Option<(String, bool)>,
 }
 
@@ -488,13 +490,18 @@ impl ListTracker {
     ) -> (ListMarker, bool) {
         let info = defs.level_info(num_id, ilvl);
         // Reset counters for deeper levels of the same list in place.
-        self.counters
-            .retain(|(nid, lvl), _| !(nid == num_id && *lvl > ilvl));
+        if let Some(levels) = self.counters.get_mut(num_id) {
+            while levels.last_key_value().is_some_and(|(&lvl, _)| lvl > ilvl) {
+                levels.pop_last();
+            }
+        }
 
         let marker = if info.is_ordered {
             let entry = self
                 .counters
-                .entry((num_id.to_string(), ilvl))
+                .entry(num_id.to_string())
+                .or_default()
+                .entry(ilvl)
                 .and_modify(|c| *c += 1)
                 .or_insert(info.start.max(1));
             ListMarker::Ordered(*entry)
@@ -2986,6 +2993,47 @@ mod tests {
         for style in resolved.values() {
             assert!(std::ptr::eq(style.num_id.unwrap(), original));
         }
+    }
+
+    #[test]
+    fn list_counters_restart_only_deeper_levels_of_the_same_list() {
+        let level = LevelDef {
+            is_ordered: true,
+            start: 1,
+        };
+        let mapping = NumMapping {
+            abstract_id: "a".to_string(),
+            start_overrides: HashMap::new(),
+        };
+        let defs = NumberingDefs {
+            abstract_nums: HashMap::from([(
+                "a".to_string(),
+                (0..3).map(|ilvl| (ilvl, level.clone())).collect(),
+            )]),
+            nums: HashMap::from([
+                ("1".to_string(), mapping.clone()),
+                ("2".to_string(), mapping),
+            ]),
+        };
+        let mut lists = ListTracker::default();
+        let numbers: Vec<ListMarker> = [
+            ("1", 0),
+            ("1", 1),
+            ("1", 2),
+            ("2", 1),
+            ("1", 1),
+            ("1", 2),
+            ("1", 0),
+            ("1", 1),
+            ("2", 1),
+        ]
+        .into_iter()
+        .map(|(num_id, ilvl)| lists.next_marker(num_id, ilvl, &defs).0)
+        .collect();
+        assert_eq!(
+            numbers,
+            [1, 1, 1, 1, 2, 1, 2, 1, 2].map(ListMarker::Ordered)
+        );
     }
 
     #[test]
