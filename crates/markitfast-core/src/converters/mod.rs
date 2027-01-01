@@ -63,7 +63,8 @@ pub use self::zip_archive::ZipConverter;
 use crate::{Error, Result};
 
 /// Decode `bytes` to UTF-8 text using an optional `charset_hint`, BOM detection,
-/// or UTF-8, CP932 and Windows-1252 detection.
+/// or UTF-8 detection. Bytes that are not UTF-8 use the encoding named by an XML
+/// declaration, falling back to CP932 and Windows-1252 detection.
 ///
 /// Strips any leading UTF-8/UTF-16 BOM. When `charset_hint` is supplied, resolves
 /// it via `encoding_rs` (or numeric Windows code pages via `codepage`).

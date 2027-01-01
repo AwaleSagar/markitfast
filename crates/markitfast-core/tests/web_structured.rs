@@ -763,6 +763,59 @@ fn unhinted_japanese_csv_and_inline_whitespace() {
     assert!(result.markdown.contains("One **two** three"));
 }
 
+#[test]
+fn xml_declared_encoding_decodes_non_utf8_feeds_and_documents() {
+    let md = MarkItFast::new();
+    // "Привет" in windows-1251.
+    let cyrillic: &[u8] = b"\xcf\xf0\xe8\xe2\xe5\xf2";
+    let feed = |declaration: &str, title: &[u8]| {
+        [
+            declaration.as_bytes(),
+            b"<rss version=\"2.0\"><channel><title>",
+            title,
+            b"</title></channel></rss>",
+        ]
+        .concat()
+    };
+    let rss = StreamInfo::with_extension("rss");
+    let declared = "<?xml version=\"1.0\" encoding=\"windows-1251\"?>";
+
+    for info in [&rss, &StreamInfo::default()] {
+        let res = md.convert_bytes(&feed(declared, cyrillic), info).unwrap();
+        assert_eq!(res.title.as_deref(), Some("Привет"), "{info:?}");
+    }
+
+    let document = [
+        b"<?xml version='1.0' encoding = 'KOI8-R' ?><a>".as_slice(),
+        b"\xf0\xd2\xc9\xd7\xc5\xd4</a>",
+    ]
+    .concat();
+    let res = md
+        .convert_bytes(&document, &StreamInfo::with_extension("xml"))
+        .unwrap();
+    assert!(res.markdown.ends_with("<a>Привет</a>"), "{}", res.markdown);
+
+    // A caller's charset still wins over the declaration.
+    let hinted = StreamInfo {
+        charset: Some("windows-1252".into()),
+        ..rss.clone()
+    };
+    let res = md
+        .convert_bytes(&feed(declared, cyrillic), &hinted)
+        .unwrap();
+    assert_eq!(res.title.as_deref(), Some("Ïðèâåò"));
+
+    // Declarations that the bytes contradict, or that name nothing usable,
+    // keep the usual Western fallback.
+    for label in ["UTF-8", "UTF-16", "no-such-encoding"] {
+        let declaration = format!("<?xml version=\"1.0\" encoding=\"{label}\"?>");
+        let res = md
+            .convert_bytes(&feed(&declaration, b"caf\xe9"), &rss)
+            .unwrap();
+        assert_eq!(res.title.as_deref(), Some("café"), "{label}");
+    }
+}
+
 fn ragged_table(size: usize) -> String {
     format!(
         "<table><tr>{}</tr>{}</table>",
