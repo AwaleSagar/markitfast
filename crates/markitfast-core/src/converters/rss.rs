@@ -479,6 +479,9 @@ fn parse_feed(xml: &str, initial_url: Option<&str>) -> Result<ParsedFeed> {
                     kind = Some(FeedKind::Rss);
                 } else if depth == 0 && local == "feed" {
                     kind = Some(FeedKind::Atom);
+                } else if depth == 1 && local == "channel" && ns_bytes == root_ns.as_deref() {
+                    // `<channel/>` is an empty channel, not a missing one.
+                    saw_channel = true;
                 }
             }
             Ok((_, ref event @ (Event::Text(_) | Event::GeneralRef(_)))) => {
@@ -1059,6 +1062,23 @@ fn dedent_atom_text(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn self_closing_channel_is_an_empty_feed() {
+        let info = StreamInfo::with_extension("rss");
+        let options = ConversionOptions::default();
+        let out = RssConverter
+            .convert(br#"<rss version="2.0"><channel/></rss>"#, &info, &options)
+            .unwrap();
+        assert_eq!(out.markdown, "");
+
+        // A `channel` that is not a direct child of `rss` still does not count.
+        assert!(
+            RssConverter
+                .convert(b"<rss><x><channel/></x></rss>", &info, &options)
+                .is_err()
+        );
+    }
 
     #[test]
     fn sniffs_rss_atom_and_rdf_but_declines_generic_xml() {
