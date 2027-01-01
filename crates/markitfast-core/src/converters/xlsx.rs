@@ -7,7 +7,10 @@
 use std::fmt::Write as _;
 use std::io::Cursor;
 
-use calamine::{Data, Ods, Range, Reader, Xls, Xlsb, Xlsx, open_workbook_auto_from_rs};
+use calamine::{
+    Data, ExcelDateTime, ExcelDateTimeType, Ods, Range, Reader, Xls, Xlsb, Xlsx,
+    open_workbook_auto_from_rs,
+};
 
 use crate::archive::open_zip_archive;
 use crate::limits::ConversionContext;
@@ -439,7 +442,7 @@ fn write_cell(out: &mut String, cell: &Data, col_fmt: ColumnFormat) {
         }
         Data::Float(v) => write_float(out, *v, col_fmt),
         Data::Bool(b) => out.push_str(if *b { "True" } else { "False" }),
-        Data::DateTime(dt) => write_excel_serial(out, dt.as_f64()),
+        Data::DateTime(dt) => write_excel_serial(out, serial_in_1900_system(dt)),
         Data::Error(e) => {
             let s = e.to_string();
             markdown::write_escaped_table_cell(out, &s);
@@ -475,6 +478,28 @@ fn write_float(out: &mut String, v: f64, col_fmt: ColumnFormat) {
             out.push('.');
         }
         out.extend((decimals..col_fmt.max_decimals).map(|_| '0'));
+    }
+}
+
+/// The cell's serial number, rebased to the 1900 epoch if the workbook uses the 1904 one.
+///
+/// Times of day and elapsed durations are the same in both systems.
+fn serial_in_1900_system(dt: &ExcelDateTime) -> f64 {
+    /// Days between the two epochs.
+    const EPOCH_1904_OFFSET: f64 = 1462.0;
+
+    let serial = dt.as_f64();
+    // Serials past year 9999 are not dates, so do not ask `calamine` to decode them.
+    if dt.is_duration() || !(1.0..2_958_466.0).contains(&serial) {
+        return serial;
+    }
+    // `calamine` keeps the epoch private but applies it when decoding, so compare
+    // with the same serial decoded under the 1900 system.
+    let as_1900 = ExcelDateTime::new(serial, ExcelDateTimeType::DateTime, false);
+    if dt.to_ymd_hms_milli() == as_1900.to_ymd_hms_milli() {
+        serial
+    } else {
+        serial + EPOCH_1904_OFFSET
     }
 }
 
@@ -592,6 +617,54 @@ mod tests {
         );
         // Time only: 12:00:00
         assert_eq!(format_excel_serial(0.5), "12:00:00");
+    }
+
+    #[test]
+    fn honours_the_1904_date_system() {
+        let parts = [
+            (
+                "_rels/.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="1"/><sheets><sheet name="Mac" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/styles.xml",
+                r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="22"/><xf numFmtId="46"/></cellXfs></styleSheet>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>When</t></is></c></row><row r="2"><c r="A2" s="1"><v>0.5</v></c></row><row r="3"><c r="A3" s="1"><v>44210.5</v></c></row><row r="4"><c r="A4" s="2"><v>1.5</v></c></row></sheetData></worksheet>"#,
+            ),
+        ];
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut w = zip::ZipWriter::new(&mut cursor);
+            for (name, xml) in parts {
+                w.start_file(name, SimpleFileOptions::default()).unwrap();
+                w.write_all(xml.as_bytes()).unwrap();
+            }
+            w.finish().unwrap();
+        }
+
+        let res = XlsxConverter
+            .convert(
+                &cursor.into_inner(),
+                &StreamInfo::with_extension(".xlsx"),
+                &ConversionOptions::default(),
+            )
+            .unwrap();
+        // Times of day and elapsed durations do not depend on the epoch.
+        assert_eq!(
+            res.markdown,
+            "## Mac\n| When |\n| --- |\n| 12:00:00 |\n| 2025-01-15 12:00:00 |\n| 1900-01-01 12:00:00 |"
+        );
     }
 
     #[test]
