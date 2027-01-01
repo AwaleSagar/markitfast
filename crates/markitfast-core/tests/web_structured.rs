@@ -433,6 +433,33 @@ fn rss_and_atom_fixtures_match_golden_byte_for_byte() {
 }
 
 #[test]
+fn rss_and_atom_untitled_entries_keep_the_date_off_the_previous_body() {
+    let md = MarkItFast::new();
+
+    // Microblog feeds (Mastodon, for one) publish items without a `<title>`.
+    let rss = br#"<rss><channel><title>Feed</title>
+      <item><pubDate>Monday</pubDate><description>&lt;p&gt;First.&lt;/p&gt;</description></item>
+      <item><pubDate>Tuesday</pubDate><description>Second.</description></item>
+    </channel></rss>"#;
+    let res = md
+        .convert_bytes(rss, &StreamInfo::with_extension("rss"))
+        .unwrap();
+    assert_eq!(
+        res.markdown,
+        "# Feed\nPublished on: Monday\nFirst.\n\nPublished on: Tuesday\nSecond."
+    );
+
+    let atom = br#"<feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><content>First.</content></entry>
+      <entry><updated>Tuesday</updated><content>Second.</content></entry>
+    </feed>"#;
+    let res = md
+        .convert_bytes(atom, &StreamInfo::with_extension("atom"))
+        .unwrap();
+    assert_eq!(res.markdown, "First.\n\nUpdated on: Tuesday\nSecond.");
+}
+
+#[test]
 fn rss_and_atom_cover_upstream_namespaces_xml_base_and_edge_cases() {
     let md = MarkItFast::new();
 

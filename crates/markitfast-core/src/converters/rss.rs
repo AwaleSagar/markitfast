@@ -777,6 +777,10 @@ fn render_feed(
         }
 
         if let Some(ref date) = item.date {
+            // Without a title, the date would run into the previous item's body.
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push_str("\n\n");
+            }
             out.push_str(date_label);
             out.push_str(date);
             out.push('\n');
