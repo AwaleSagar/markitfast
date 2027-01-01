@@ -448,6 +448,7 @@ fn write_cell(out: &mut String, cell: &Data, col_fmt: ColumnFormat) {
         }
         Data::Float(v) => write_float(out, *v, col_fmt),
         Data::Bool(b) => out.push_str(if *b { "True" } else { "False" }),
+        Data::DateTime(dt) if dt.is_duration() => write_duration(out, dt.as_f64()),
         Data::DateTime(dt) => write_excel_serial(out, serial_in_1900_system(dt)),
         Data::Error(e) => {
             let s = e.to_string();
@@ -487,16 +488,34 @@ fn write_float(out: &mut String, v: f64, col_fmt: ColumnFormat) {
     }
 }
 
+/// Append an elapsed time in days as `HH:MM:SS`, where hours may exceed 23.
+fn write_duration(out: &mut String, days: f64) {
+    let total_secs_f = (days * 86_400.0).round();
+    if !(0.0..=(i64::MAX as f64)).contains(&total_secs_f) {
+        let _ = write!(out, "{days}");
+        return;
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "total_secs_f is checked to be in 0..=i64::MAX"
+    )]
+    let total_secs = total_secs_f as i64;
+    let hours = total_secs / 3600;
+    let minutes = (total_secs % 3600) / 60;
+    let seconds = total_secs % 60;
+    let _ = write!(out, "{hours:02}:{minutes:02}:{seconds:02}");
+}
+
 /// The cell's serial number, rebased to the 1900 epoch if the workbook uses the 1904 one.
 ///
-/// Times of day and elapsed durations are the same in both systems.
+/// Times of day are the same in both systems.
 fn serial_in_1900_system(dt: &ExcelDateTime) -> f64 {
     /// Days between the two epochs.
     const EPOCH_1904_OFFSET: f64 = 1462.0;
 
     let serial = dt.as_f64();
     // Serials past year 9999 are not dates, so do not ask `calamine` to decode them.
-    if dt.is_duration() || !(1.0..2_958_466.0).contains(&serial) {
+    if !(1.0..2_958_466.0).contains(&serial) {
         return serial;
     }
     // `calamine` keeps the epoch private but applies it when decoding, so compare
@@ -669,7 +688,7 @@ mod tests {
         // Times of day and elapsed durations do not depend on the epoch.
         assert_eq!(
             res.markdown,
-            "## Mac\n| When |\n| --- |\n| 12:00:00 |\n| 2025-01-15 12:00:00 |\n| 1900-01-01 12:00:00 |"
+            "## Mac\n| When |\n| --- |\n| 12:00:00 |\n| 2025-01-15 12:00:00 |\n| 36:00:00 |"
         );
     }
 
