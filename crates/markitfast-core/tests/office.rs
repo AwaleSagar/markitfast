@@ -1079,6 +1079,68 @@ fn docx_omml_hidden_degree_bar_position_and_group_characters() {
 }
 
 #[test]
+fn docx_text_box_content_follows_its_anchor_paragraph_once() {
+    let para = |s: &str| format!("<w:p><w:r><w:t>{s}</w:t></w:r></w:p>");
+    let content = |s: &str| format!("<w:txbxContent>{}</w:txbxContent>", para(s));
+    let drawing = |s: &str| {
+        format!(
+            "<w:drawing><wp:anchor><wps:txbx>{}</wps:txbx></wp:anchor></w:drawing>",
+            content(s)
+        )
+    };
+    let pict = |s: &str| {
+        format!(
+            "<w:pict><v:shape><v:textbox>{}</v:textbox></v:shape></w:pict>",
+            content(s)
+        )
+    };
+    let alternate = |choice: &str, fallback: &str| {
+        format!(
+            "<mc:AlternateContent><mc:Choice>{choice}</mc:Choice>\
+             <mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>"
+        )
+    };
+    let anchored = |inner: &str| {
+        format!(
+            "<w:p><w:r><w:t>before </w:t></w:r><w:r>{inner}</w:r><w:r><w:t>after</w:t></w:r></w:p>"
+        )
+    };
+    let cases = [
+        (
+            anchored(&alternate(&drawing("boxed"), &pict("boxed"))),
+            "before after\n\nboxed",
+        ),
+        (anchored(&pict("legacy")), "before after\n\nlegacy"),
+        // A choice with nothing readable still uses its fallback.
+        (
+            anchored(&alternate("<w:drawing/>", &pict("spare"))),
+            "before after\n\nspare",
+        ),
+        (
+            format!(
+                "<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>",
+                anchored(&drawing("cell"))
+            ),
+            "|  |\n| --- |\n| before after cell |",
+        ),
+    ];
+
+    for (body, expected) in cases {
+        let doc_xml = format!("<w:document><w:body>{body}</w:body></w:document>");
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), expected, "{body}");
+    }
+}
+
+#[test]
 fn docx_field_code_hyperlinks_keep_their_destination() {
     let fld = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
     let instr = |s: &str| format!("<w:r><w:instrText>{s}</w:instrText></w:r>");

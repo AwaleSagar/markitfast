@@ -171,6 +171,8 @@ impl Converter for DocxConverter {
             comments_index: HashMap::new(),
             fields: Vec::new(),
             field_link: None,
+            text_boxes: Vec::new(),
+            in_text_box: false,
         };
 
         let mut out = String::with_capacity(doc_bytes.len() / 4);
@@ -675,6 +677,9 @@ struct RenderState<'a> {
     /// Open complex fields: the instructions read so far, until `separate`.
     fields: Vec<Option<String>>,
     field_link: Option<FieldLink>,
+    /// Rendered text boxes waiting for their anchoring paragraph to end.
+    text_boxes: Vec<String>,
+    in_text_box: bool,
 }
 
 impl<'a> RenderState<'a> {
@@ -1032,6 +1037,12 @@ fn render_block_container(
                     b"p" => {
                         let para = read_paragraph(reader, state, 0)?;
                         emit_paragraph(&para, state, out);
+                        for text_box in std::mem::take(&mut state.text_boxes) {
+                            state.list_tracker.end_list();
+                            ensure_blank_line(out);
+                            out.push_str(&text_box);
+                            out.push('\n');
+                        }
                     }
                     b"tbl" => {
                         state.list_tracker.end_list();
@@ -1335,12 +1346,23 @@ fn read_run(
 ) -> Result<()> {
     let mut style = RunStyle::default();
     let mut in_t = false;
+    // Output counts at `<mc:Choice>`, to tell whether it produced anything.
+    let mut choice_start: Option<(usize, usize)> = None;
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
+                    b"Choice" => choice_start = Some((pieces.len(), state.text_boxes.len())),
+                    // The fallback repeats the choice, so read it only if that gave nothing.
+                    b"Fallback"
+                        if choice_start.is_some_and(|start| {
+                            start != (pieces.len(), state.text_boxes.len())
+                        }) =>
+                    {
+                        skip_element(reader, b"Fallback")?;
+                    }
                     b"rPr" => read_run_props(reader, state, &mut style)?,
                     b"t" => in_t = true,
                     b"tab" => push_inline_text(pieces, style, " "),
@@ -1691,7 +1713,7 @@ fn read_hyperlink(
 fn read_drawing_image(
     reader: &mut XmlReader<&[u8]>,
     end_tag: &[u8],
-    state: &RenderState<'_>,
+    state: &mut RenderState<'_>,
 ) -> Result<Option<String>> {
     let mut descr = String::new();
     let mut title = String::new();
@@ -1699,6 +1721,9 @@ fn read_drawing_image(
 
     loop {
         match reader.read_event() {
+            Ok(Event::Start(ref e)) if e.local_name().as_ref() == b"txbxContent" => {
+                read_text_box(reader, state)?;
+            }
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1772,6 +1797,33 @@ fn read_drawing_image(
         title.trim()
     };
     Ok(Some(markdown::format_image(alt, &uri, None)))
+}
+
+/// Render `<w:txbxContent>` apart from the surrounding list and field state.
+fn read_text_box(reader: &mut XmlReader<&[u8]>, state: &mut RenderState<'_>) -> Result<()> {
+    // Word does not nest text boxes; refusing to also bounds the recursion.
+    if state.in_text_box {
+        return skip_element(reader, b"txbxContent");
+    }
+    state.in_text_box = true;
+    let pending = std::mem::take(&mut state.text_boxes);
+    let list_tracker = std::mem::take(&mut state.list_tracker);
+    let fields = std::mem::take(&mut state.fields);
+    let field_link = state.field_link.take();
+
+    let mut text = String::new();
+    let result = render_block_container(reader, b"txbxContent", state, &mut text, 0);
+
+    state.in_text_box = false;
+    state.text_boxes = pending;
+    state.list_tracker = list_tracker;
+    state.fields = fields;
+    state.field_link = field_link;
+    let text = text.trim();
+    if !text.is_empty() {
+        state.text_boxes.push(text.to_string());
+    }
+    result
 }
 
 fn emit_paragraph(para: &ParsedParagraph, state: &mut RenderState<'_>, out: &mut String) {
@@ -1985,6 +2037,7 @@ fn read_table_cell(
                         if !t.is_empty() {
                             parts.push(t.to_string());
                         }
+                        parts.append(&mut state.text_boxes);
                     }
                     b"tbl" => {
                         if table_depth < MAX_TABLE_DEPTH {
