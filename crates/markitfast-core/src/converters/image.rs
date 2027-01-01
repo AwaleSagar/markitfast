@@ -15,6 +15,7 @@ use flate2::read::ZlibDecoder;
 use quick_xml::Reader as XmlReader;
 use quick_xml::events::Event as XmlEvent;
 
+use super::media::{clean_text, read_array, read_u16_le, read_u32_le, set_if_none};
 use crate::{
     ConversionOptions, Converter, DocumentConverterResult, Error, PRIORITY_SPECIFIC_FILE_FORMAT,
     Result, StreamInfo,
@@ -1275,51 +1276,20 @@ fn decode_latin1(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| char::from(b)).collect()
 }
 
-fn clean_text(raw: &str) -> String {
-    raw.trim_matches('\0').trim().to_string()
-}
-
-fn set_if_none(slot: &mut Option<String>, val: String) {
-    if slot.is_none() && !val.is_empty() {
-        *slot = Some(val);
-    }
-}
-
 fn read_u16_be(bytes: &[u8], offset: usize) -> Option<u16> {
-    let slice = bytes.get(offset..offset + 2)?;
-    let arr: [u8; 2] = slice.try_into().ok()?;
-    Some(u16::from_be_bytes(arr))
-}
-
-fn read_u16_le(bytes: &[u8], offset: usize) -> Option<u16> {
-    let slice = bytes.get(offset..offset + 2)?;
-    let arr: [u8; 2] = slice.try_into().ok()?;
-    Some(u16::from_le_bytes(arr))
+    read_array(bytes, offset).map(u16::from_be_bytes)
 }
 
 fn read_u24_le(bytes: &[u8], offset: usize) -> Option<u32> {
-    let b0 = u32::from(*bytes.get(offset)?);
-    let b1 = u32::from(*bytes.get(offset + 1)?);
-    let b2 = u32::from(*bytes.get(offset + 2)?);
-    Some(b0 | (b1 << 8) | (b2 << 16))
+    read_array(bytes, offset).map(|[b0, b1, b2]| u32::from_le_bytes([b0, b1, b2, 0]))
 }
 
 fn read_u32_be(bytes: &[u8], offset: usize) -> Option<u32> {
-    let slice = bytes.get(offset..offset + 4)?;
-    let arr: [u8; 4] = slice.try_into().ok()?;
-    Some(u32::from_be_bytes(arr))
-}
-
-fn read_u32_le(bytes: &[u8], offset: usize) -> Option<u32> {
-    let slice = bytes.get(offset..offset + 4)?;
-    let arr: [u8; 4] = slice.try_into().ok()?;
-    Some(u32::from_le_bytes(arr))
+    read_array(bytes, offset).map(u32::from_be_bytes)
 }
 
 fn read_i32_le(bytes: &[u8], offset: usize) -> Option<i32> {
-    let slice = bytes.get(offset..offset + 4)?;
-    let arr: [u8; 4] = slice.try_into().ok()?;
-    Some(i32::from_le_bytes(arr))
+    read_array(bytes, offset).map(i32::from_le_bytes)
 }
 
 /// Build a `ureq::Agent` wired to the `rustls` `ring` crypto provider.

@@ -29,6 +29,7 @@ use lofty::probe::Probe;
 use lofty::tag::{Accessor as _, ItemKey, Tag};
 
 use super::decode_windows_codepage;
+use super::media::{clean_text, read_u16_le, read_u32_le, set_if_none};
 use crate::{
     ConversionOptions, Converter, DocumentConverterResult, Error, PRIORITY_SPECIFIC_FILE_FORMAT,
     Result, StreamInfo,
@@ -875,28 +876,6 @@ fn format_duration_secs(secs: f64) -> String {
         let rem_secs = total % 60;
         format!("{hours}:{mins:02}:{rem_secs:02}")
     }
-}
-
-fn clean_text(raw: &str) -> String {
-    raw.trim_matches('\0').trim().to_string()
-}
-
-fn set_if_none(slot: &mut Option<String>, val: String) {
-    if slot.is_none() && !val.is_empty() {
-        *slot = Some(val);
-    }
-}
-
-fn read_u16_le(bytes: &[u8], offset: usize) -> Option<u16> {
-    let slice = bytes.get(offset..offset + 2)?;
-    let arr: [u8; 2] = slice.try_into().ok()?;
-    Some(u16::from_le_bytes(arr))
-}
-
-fn read_u32_le(bytes: &[u8], offset: usize) -> Option<u32> {
-    let slice = bytes.get(offset..offset + 4)?;
-    let arr: [u8; 4] = slice.try_into().ok()?;
-    Some(u32::from_le_bytes(arr))
 }
 
 #[cfg(test)]

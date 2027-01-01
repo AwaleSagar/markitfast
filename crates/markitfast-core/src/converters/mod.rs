@@ -11,6 +11,7 @@ pub mod html;
 pub mod image;
 mod ipynb;
 mod json;
+mod media;
 mod msg;
 mod ooxml;
 #[cfg(feature = "pdf")]
