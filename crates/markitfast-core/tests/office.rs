@@ -926,6 +926,35 @@ fn ragged_office_tables_are_limited_before_allocation() {
 }
 
 #[test]
+fn docx_omml_accents_are_not_mistaken_for_hats() {
+    let cases = [
+        ('\u{0305}', "overbar"),
+        ('\u{0306}', "breve"),
+        ('\u{20D0}', "leftharpoonaccent"),
+        ('\u{20D1}', "rightharpoonaccent"),
+        ('\u{20DB}', "dddot"),
+        ('\u{20DC}', "ddddot"),
+        ('\u{20E1}', "overleftrightarrow"),
+    ];
+
+    for (chr, command) in cases {
+        let doc_xml = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p><m:oMath><m:acc><m:accPr><m:chr m:val="{chr}"/></m:accPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc></m:oMath></w:p></w:body></w:document>"#
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), format!("$\\{command}{{x}}$"));
+    }
+}
+
+#[test]
 fn docx_omml_hidden_degree_bar_position_and_group_characters() {
     let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
     let rad = |val: &str| {
