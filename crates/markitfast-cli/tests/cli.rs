@@ -109,6 +109,28 @@ fn help_lists_every_option_and_docintel_charges() {
 }
 
 #[test]
+fn file_errors_name_the_path() {
+    let missing = scratch("no-such-dir").join("file.csv");
+    let missing = missing.to_str().unwrap();
+    let input = fixture("people.csv");
+    let input = input.to_str().unwrap();
+    let dir = fixture("");
+    let dir = dir.to_str().unwrap();
+    for (args, action, path) in [
+        (vec![missing], "read", missing),
+        (vec![dir], "read", dir),
+        (vec![input, "-o", missing], "write", missing),
+    ] {
+        let o = run(&args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        assert_eq!(out(&o), "");
+        let e = err(&o);
+        let prefix = format!("markitfast: cannot {action} '{path}': ");
+        assert!(e.starts_with(&prefix), "{e}");
+    }
+}
+
+#[test]
 fn invalid_flag_reports_usage_on_stderr_with_status_2() {
     let o = run(&["--foobar"]);
     assert_eq!(o.status.code(), Some(2));

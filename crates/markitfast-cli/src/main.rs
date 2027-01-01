@@ -189,7 +189,7 @@ fn convert_source(
     };
 
     let max = md.options().max_input_bytes;
-    let file = File::open(&path)?;
+    let file = File::open(&path).map_err(|e| file_error("read", &path, &e))?;
     let size_hint = file
         .metadata()
         .ok()
@@ -201,7 +201,9 @@ fn convert_source(
     let capacity = size_hint.map_or(0, |len| usize::try_from(len).unwrap_or(0));
     let mut bytes = Vec::with_capacity(capacity);
     let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
-    file.take(limit).read_to_end(&mut bytes)?;
+    file.take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|e| file_error("read", &path, &e))?;
     if bytes.len() > max {
         return Err(Error::InputTooLarge { limit: max }.into());
     }
@@ -209,10 +211,15 @@ fn convert_source(
     Ok(md.convert_bytes(&bytes, &info)?)
 }
 
+/// An I/O failure on a local file: the OS message alone does not say which one.
+fn file_error(action: &str, path: &str, error: &std::io::Error) -> RunError {
+    RunError::Failed(format!("cannot {action} '{path}': {error}"))
+}
+
 /// `_handle_output`: UTF-8 file without an added newline, or `print()` to stdout.
 fn write_output(args: &Args, markdown: &str) -> Result<(), RunError> {
     if let Some(path) = args.output.as_deref().filter(|p| !p.is_empty()) {
-        std::fs::write(path, markdown.as_bytes())?;
+        std::fs::write(path, markdown.as_bytes()).map_err(|e| file_error("write", path, &e))?;
         return Ok(());
     }
     let stdout = std::io::stdout();
