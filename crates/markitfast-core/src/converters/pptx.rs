@@ -5,7 +5,7 @@
 //! titles, text frames, tables (`<a:tbl>`), embedded charts (`ppt/charts/chart*.xml`),
 //! pictures (including SVG blips) with `keep_data_uris` support, and speaker notes.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::io::Cursor;
 
@@ -362,26 +362,33 @@ fn render_chart_ref(
                 headers.push(ser.name.clone());
             }
 
-            let row_count = chart.categories.len().max(
-                chart
-                    .series
-                    .iter()
-                    .map(|s| s.values.len())
-                    .max()
-                    .unwrap_or(0),
-            );
+            let row_count = chart
+                .categories
+                .len
+                .max(chart.series.iter().map(|s| s.values.len).max().unwrap_or(0));
+            // A few bytes per series can name a far-away row, so charge the empty
+            // cells before materializing the series x row grid.
+            let supplied = chart
+                .series
+                .iter()
+                .map(|s| s.values.points.len())
+                .fold(chart.categories.points.len(), usize::saturating_add);
+            ctx.tracker().table_budget().charge(
+                row_count
+                    .saturating_mul(headers.len())
+                    .saturating_sub(supplied),
+            )?;
             let mut rows = Vec::with_capacity(row_count);
             for r in 0..row_count {
                 let mut row = Vec::with_capacity(headers.len());
-                let cat = chart
-                    .categories
-                    .get(r)
-                    .cloned()
-                    .unwrap_or_else(|| format!("{}", r + 1));
+                let cat = if r < chart.categories.len {
+                    chart.categories.get(r)
+                } else {
+                    format!("{}", r + 1)
+                };
                 row.push(cat);
                 for ser in &chart.series {
-                    let val = ser.values.get(r).cloned().unwrap_or_default();
-                    row.push(val);
+                    row.push(ser.values.get(r));
                 }
                 rows.push(row);
             }
@@ -1158,21 +1165,35 @@ fn read_notes_sp_body(reader: &mut XmlReader<&[u8]>) -> Result<Option<String>> {
 #[derive(Debug)]
 struct ParsedChart {
     title: String,
-    categories: Vec<String>,
+    categories: ChartPoints,
     series: Vec<ChartSeries>,
 }
 
 #[derive(Debug)]
 struct ChartSeries {
     name: String,
-    values: Vec<String>,
+    values: ChartPoints,
+}
+
+/// Cached chart points by index. Gaps stay unallocated because the index comes from the file.
+#[derive(Debug, Default)]
+struct ChartPoints {
+    /// Number of rows spanned, including gaps.
+    len: usize,
+    points: BTreeMap<usize, String>,
+}
+
+impl ChartPoints {
+    fn get(&self, idx: usize) -> String {
+        self.points.get(&idx).cloned().unwrap_or_default()
+    }
 }
 
 fn parse_chart_xml(bytes: &[u8]) -> Result<Option<ParsedChart>> {
     let mut reader = XmlReader::from_reader(bytes);
 
     let mut title = String::new();
-    let mut categories: Vec<String> = Vec::new();
+    let mut categories = ChartPoints::default();
     let mut series_list: Vec<ChartSeries> = Vec::new();
 
     let mut in_chart = false;
@@ -1193,7 +1214,7 @@ fn parse_chart_xml(bytes: &[u8]) -> Result<Option<ParsedChart>> {
                     b"ser" if in_plot_area => {
                         let ser_idx = series_list.len() + 1;
                         let (ser, ser_cats) = read_chart_series(&mut reader, ser_idx)?;
-                        if categories.is_empty() && !ser_cats.is_empty() {
+                        if categories.len == 0 && ser_cats.len > 0 {
                             categories = ser_cats;
                         }
                         series_list.push(ser);
@@ -1261,10 +1282,10 @@ fn read_chart_title(reader: &mut XmlReader<&[u8]>) -> Result<String> {
 fn read_chart_series(
     reader: &mut XmlReader<&[u8]>,
     fallback_idx: usize,
-) -> Result<(ChartSeries, Vec<String>)> {
+) -> Result<(ChartSeries, ChartPoints)> {
     let mut name = String::new();
-    let mut cats: Vec<String> = Vec::new();
-    let mut vals: Vec<String> = Vec::new();
+    let mut cats = ChartPoints::default();
+    let mut vals = ChartPoints::default();
 
     loop {
         match reader.read_event() {
@@ -1273,7 +1294,7 @@ fn read_chart_series(
                 match local.as_ref() {
                     b"tx" => {
                         let tx_vals = read_chart_points(reader, b"tx", false)?;
-                        if let Some(first) = tx_vals.into_iter().find(|s| !s.is_empty()) {
+                        if let Some(first) = tx_vals.points.into_values().find(|s| !s.is_empty()) {
                             name = first;
                         }
                     }
@@ -1323,7 +1344,7 @@ fn read_chart_points(
     reader: &mut XmlReader<&[u8]>,
     end_tag: &[u8],
     format_as_float: bool,
-) -> Result<Vec<String>> {
+) -> Result<ChartPoints> {
     let mut indexed: Vec<(usize, String)> = Vec::new();
     let mut direct_val = String::new();
     let mut current_pt_idx: Option<usize> = None;
@@ -1373,9 +1394,12 @@ fn read_chart_points(
 
     if indexed.is_empty() {
         if direct_val.is_empty() {
-            return Ok(Vec::new());
+            return Ok(ChartPoints::default());
         }
-        return Ok(vec![direct_val]);
+        return Ok(ChartPoints {
+            len: 1,
+            points: BTreeMap::from([(0, direct_val)]),
+        });
     }
 
     let max_idx = indexed
@@ -1384,9 +1408,10 @@ fn read_chart_points(
         .max()
         .unwrap_or(0)
         .min(100_000);
-    let mut out = vec![String::new(); max_idx + 1];
+    let mut points: BTreeMap<usize, String> = BTreeMap::new();
     for (idx, val) in indexed {
-        if let Some(slot) = out.get_mut(idx) {
+        if idx <= max_idx {
+            let slot = points.entry(idx).or_default();
             if slot.is_empty() {
                 *slot = val;
             } else if !val.is_empty() {
@@ -1396,7 +1421,10 @@ fn read_chart_points(
             }
         }
     }
-    Ok(out)
+    Ok(ChartPoints {
+        len: max_idx + 1,
+        points,
+    })
 }
 
 /// Format chart series numeric values matching python-pptx / MarkItDown (`120` -> `120.0`).
@@ -1518,5 +1546,54 @@ mod tests {
             })
             .collect();
         assert_eq!(texts, vec!["title", "neg", "bottom"]);
+    }
+
+    #[test]
+    fn sparse_chart_points_are_limited_before_allocation() {
+        // Each tiny series names one far-away point, so every series would grow to 100,001 rows.
+        let series =
+            r#"<c:ser><c:val><c:pt idx="100000"><c:v>1</c:v></c:pt></c:val></c:ser>"#.repeat(100);
+        let chart = format!(
+            "<c:chartSpace><c:chart><c:plotArea><c:barChart>{series}</c:barChart></c:plotArea></c:chart></c:chartSpace>"
+        );
+        let parts = [
+            (
+                "ppt/presentation.xml",
+                r#"<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>"#,
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="slide" Target="slides/slide1.xml"/></Relationships>"#,
+            ),
+            (
+                "ppt/slides/slide1.xml",
+                r#"<p:sld><p:cSld><p:spTree><p:graphicFrame><a:graphic><a:graphicData><c:chart r:id="rId1"/></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:cSld></p:sld>"#,
+            ),
+            (
+                "ppt/slides/_rels/slide1.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="chart" Target="../charts/chart1.xml"/></Relationships>"#,
+            ),
+            ("ppt/charts/chart1.xml", chart.as_str()),
+        ];
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, body) in parts {
+            zip.start_file(name, stored).unwrap();
+            std::io::Write::write_all(&mut zip, body.as_bytes()).unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+
+        let result = PptxConverter.convert(
+            &bytes,
+            &StreamInfo::with_extension(".pptx"),
+            &ConversionOptions::default(),
+        );
+        // Report only the size on failure: the unbounded output is tens of megabytes.
+        match result {
+            Err(err @ Error::TablePaddingLimitExceeded { .. }) => assert!(err.is_terminal()),
+            Err(err) => panic!("unexpected error: {err:?}"),
+            Ok(res) => panic!("produced {} bytes of Markdown", res.markdown.len()),
+        }
     }
 }
