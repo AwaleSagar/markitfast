@@ -11,8 +11,8 @@ use std::fmt::Write as _;
 use std::io::Cursor;
 
 use calamine::{
-    Cell, Data, DataRef, ExcelDateTime, ExcelDateTimeType, Ods, Range, Reader, SheetType, Sheets,
-    Xls, Xlsb, Xlsx, XlsxError, open_workbook_auto_from_rs,
+    Cell, CellType, Data, DataRef, ExcelDateTime, ExcelDateTimeType, Ods, Range, Reader, SheetType,
+    Sheets, Xls, Xlsb, Xlsx, XlsxError, open_workbook_auto_from_rs,
 };
 
 use crate::archive::open_zip_archive;
@@ -108,13 +108,13 @@ impl Converter for XlsxConverter {
         {
             let mut wb: Xlsb<Cursor<&[u8]>> = Xlsb::new(Cursor::new(bytes))
                 .map_err(|e| Error::Conversion(format!("invalid xlsb workbook: {e}")))?;
-            render_workbook(&mut wb, ctx, read_range)?
+            render_workbook(&mut wb, ctx, render_sheet)?
         } else if ext == Some(".ods")
             || mime == Some("application/vnd.oasis.opendocument.spreadsheet")
         {
             let mut wb: Ods<Cursor<&[u8]>> = Ods::new(Cursor::new(bytes))
                 .map_err(|e| Error::Conversion(format!("invalid ods workbook: {e}")))?;
-            render_workbook(&mut wb, ctx, read_range)?
+            render_workbook(&mut wb, ctx, render_sheet)?
         } else if matches!(ext, Some(".xlsx" | ".xlsm"))
             || matches!(
                 mime,
@@ -126,13 +126,13 @@ impl Converter for XlsxConverter {
         {
             let mut wb: Xlsx<Cursor<&[u8]>> = Xlsx::new(Cursor::new(bytes))
                 .map_err(|e| Error::Conversion(format!("invalid xlsx workbook: {e}")))?;
-            render_workbook(&mut wb, ctx, read_xlsx_range)?
+            render_workbook(&mut wb, ctx, render_xlsx_sheet)?
         } else {
             let wb = open_workbook_auto_from_rs(Cursor::new(bytes))
                 .map_err(|e| Error::Conversion(format!("invalid spreadsheet workbook: {e}")))?;
             match wb {
-                Sheets::Xlsx(mut wb) => render_workbook(&mut wb, ctx, read_xlsx_range)?,
-                mut wb => render_workbook(&mut wb, ctx, read_range)?,
+                Sheets::Xlsx(mut wb) => render_workbook(&mut wb, ctx, render_xlsx_sheet)?,
+                mut wb => render_workbook(&mut wb, ctx, render_sheet)?,
             }
         };
 
@@ -183,7 +183,7 @@ impl Converter for XlsConverter {
 
         let mut wb: Xls<Cursor<&[u8]>> = Xls::new(Cursor::new(bytes))
             .map_err(|e| Error::Conversion(format!("invalid xls workbook: {e}")))?;
-        let markdown = render_workbook(&mut wb, ctx, read_range)?;
+        let markdown = render_workbook(&mut wb, ctx, render_sheet)?;
         Ok(DocumentConverterResult::new(markdown))
     }
 }
@@ -252,12 +252,13 @@ where
 
 /// Read an xlsx sheet, checking the size of its grid before allocating it.
 ///
-/// Otherwise the same as `calamine`'s `worksheet_range`.
-fn read_xlsx_range<RS>(
-    workbook: &mut Xlsx<RS>,
+/// Otherwise the same as `calamine`'s `worksheet_range_ref`: shared strings are
+/// borrowed from the workbook, not copied into every cell that uses them.
+fn read_xlsx_range<'a, RS>(
+    workbook: &'a mut Xlsx<RS>,
     name: &str,
     ctx: &ConversionContext<'_>,
-) -> Result<Range<Data>>
+) -> Result<Range<DataRef<'a>>>
 where
     RS: std::io::Read + std::io::Seek,
 {
@@ -267,7 +268,7 @@ where
         Err(e) => return Err(worksheet_error(name, e)),
     };
 
-    let mut cells: Vec<Cell<Data>> = Vec::new();
+    let mut cells: Vec<Cell<DataRef<'a>>> = Vec::new();
     let (mut top, mut left) = (u32::MAX, u32::MAX);
     let (mut bottom, mut right) = (0_u32, 0_u32);
     while let Some(cell) = reader.next_cell().map_err(|e| worksheet_error(name, e))? {
@@ -282,7 +283,7 @@ where
         bottom = bottom.max(row);
         left = left.min(column);
         right = right.max(column);
-        cells.push(Cell::new((row, column), cell.get_value().clone().into()));
+        cells.push(cell);
     }
 
     if !cells.is_empty() {
@@ -296,10 +297,78 @@ where
     Range::from_sparse(cells).map_err(|e| worksheet_error(name, e))
 }
 
+/// A cell of an owned or a borrowing `calamine` grid.
+trait SheetCell: CellType {
+    /// The cell's value without copying its text. Text of any kind is a
+    /// [`DataRef::SharedString`].
+    fn view(&self) -> DataRef<'_>;
+}
+
+impl SheetCell for Data {
+    fn view(&self) -> DataRef<'_> {
+        match self {
+            Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => {
+                DataRef::SharedString(s)
+            }
+            Data::Int(i) => DataRef::Int(*i),
+            Data::Float(v) => DataRef::Float(*v),
+            Data::Bool(b) => DataRef::Bool(*b),
+            Data::DateTime(dt) => DataRef::DateTime(*dt),
+            Data::Error(e) => DataRef::Error(e.clone()),
+            Data::Empty => DataRef::Empty,
+        }
+    }
+}
+
+impl SheetCell for DataRef<'_> {
+    fn view(&self) -> DataRef<'_> {
+        match self {
+            DataRef::String(s) | DataRef::DateTimeIso(s) | DataRef::DurationIso(s) => {
+                DataRef::SharedString(s)
+            }
+            DataRef::SharedString(s) => DataRef::SharedString(s),
+            DataRef::Int(i) => DataRef::Int(*i),
+            DataRef::Float(v) => DataRef::Float(*v),
+            DataRef::Bool(b) => DataRef::Bool(*b),
+            DataRef::DateTime(dt) => DataRef::DateTime(*dt),
+            DataRef::Error(e) => DataRef::Error(e.clone()),
+            DataRef::Empty => DataRef::Empty,
+        }
+    }
+}
+
+/// Render one sheet read through [`read_range`].
+fn render_sheet<RS, R>(
+    workbook: &mut R,
+    name: &str,
+    out: &mut String,
+    ctx: &ConversionContext<'_>,
+) -> Result<()>
+where
+    RS: std::io::Read + std::io::Seek,
+    R: Reader<RS>,
+    R::Error: std::fmt::Display,
+{
+    render_sheet_range(&read_range(workbook, name, ctx)?, out, ctx)
+}
+
+/// Render one sheet read through [`read_xlsx_range`].
+fn render_xlsx_sheet<RS>(
+    workbook: &mut Xlsx<RS>,
+    name: &str,
+    out: &mut String,
+    ctx: &ConversionContext<'_>,
+) -> Result<()>
+where
+    RS: std::io::Read + std::io::Seek,
+{
+    render_sheet_range(&read_xlsx_range(workbook, name, ctx)?, out, ctx)
+}
+
 fn render_workbook<RS, R>(
     workbook: &mut R,
     ctx: &ConversionContext<'_>,
-    read_sheet: impl Fn(&mut R, &str, &ConversionContext<'_>) -> Result<Range<Data>>,
+    render: impl Fn(&mut R, &str, &mut String, &ConversionContext<'_>) -> Result<()>,
 ) -> Result<String>
 where
     RS: std::io::Read + std::io::Seek,
@@ -330,9 +399,7 @@ where
             out.push('\n');
         }
 
-        let range = read_sheet(workbook, name, ctx)?;
-
-        render_sheet_range(&range, &mut out, ctx)?;
+        render(workbook, name, &mut out, ctx)?;
     }
 
     let trimmed_len = out.trim_end().len();
@@ -340,8 +407,8 @@ where
     Ok(out)
 }
 
-fn render_sheet_range(
-    range: &Range<Data>,
+fn render_sheet_range<C: SheetCell>(
+    range: &Range<C>,
     out: &mut String,
     ctx: &ConversionContext<'_>,
 ) -> Result<()> {
@@ -358,7 +425,10 @@ fn render_sheet_range(
         if r_idx % TIMEOUT_CHECK_ROW_INTERVAL == 0 {
             ctx.check_timeout()?;
         }
-        if let Some(last_col) = row.iter().rposition(|cell| !matches!(cell, Data::Empty)) {
+        if let Some(last_col) = row
+            .iter()
+            .rposition(|cell| !matches!(cell.view(), DataRef::Empty))
+        {
             if first_non_empty.is_none() {
                 first_non_empty = Some(r_idx);
             }
@@ -393,13 +463,13 @@ fn render_sheet_range(
         out.push('|');
         for c_idx in 0..effective_width {
             out.push(' ');
-            let cell = row.get(c_idx).unwrap_or(&Data::Empty);
+            let cell = row.get(c_idx).map_or(DataRef::Empty, SheetCell::view);
             let col_fmt = if is_header {
                 ColumnFormat::default()
             } else {
                 col_formats.get(c_idx).copied().unwrap_or_default()
             };
-            write_cell(out, cell, col_fmt);
+            write_cell(out, &cell, col_fmt);
             out.push_str(" |");
         }
         out.push('\n');
@@ -415,8 +485,8 @@ fn render_sheet_range(
     Ok(())
 }
 
-fn analyze_columns(
-    range: &Range<Data>,
+fn analyze_columns<C: SheetCell>(
+    range: &Range<C>,
     start_row: usize,
     last_non_empty: usize,
     width: usize,
@@ -437,22 +507,22 @@ fn analyze_columns(
             if !stat.all_numeric {
                 continue;
             }
-            let cell = row.get(c_idx).unwrap_or(&Data::Empty);
+            let cell = row.get(c_idx).map_or(DataRef::Empty, SheetCell::view);
             match cell {
-                Data::Empty => {}
-                Data::Int(_) => {
+                DataRef::Empty => {}
+                DataRef::Int(_) => {
                     if let Some(seen) = saw_any_value.get_mut(c_idx) {
                         *seen = true;
                     }
                 }
-                Data::Float(v) if v.is_finite() => {
+                DataRef::Float(v) if v.is_finite() => {
                     if let Some(seen) = saw_any_value.get_mut(c_idx) {
                         *seen = true;
                     }
                     if v.fract() != 0.0 {
                         stat.has_fraction = true;
                         if stat.max_decimals < MAX_INFERRED_DECIMALS {
-                            let dec = count_decimal_places(*v);
+                            let dec = count_decimal_places(v);
                             if dec <= MAX_INFERRED_DECIMALS {
                                 stat.max_decimals = stat.max_decimals.max(dec);
                             }
@@ -524,20 +594,21 @@ fn count_decimal_places(v: f64) -> usize {
     }
 }
 
-fn write_cell(out: &mut String, cell: &Data, col_fmt: ColumnFormat) {
+fn write_cell(out: &mut String, cell: &DataRef<'_>, col_fmt: ColumnFormat) {
     match cell {
-        Data::Empty => {}
-        Data::String(s) | Data::DateTimeIso(s) | Data::DurationIso(s) => {
+        DataRef::Empty => {}
+        DataRef::SharedString(s) => markdown::write_escaped_table_cell(out, s),
+        DataRef::String(s) | DataRef::DateTimeIso(s) | DataRef::DurationIso(s) => {
             markdown::write_escaped_table_cell(out, s);
         }
-        Data::Int(i) => {
+        DataRef::Int(i) => {
             let _ = write!(out, "{i}");
         }
-        Data::Float(v) => write_float(out, *v, col_fmt),
-        Data::Bool(b) => out.push_str(if *b { "True" } else { "False" }),
-        Data::DateTime(dt) if dt.is_duration() => write_duration(out, dt.as_f64()),
-        Data::DateTime(dt) => write_excel_serial(out, serial_in_1900_system(dt)),
-        Data::Error(e) => {
+        DataRef::Float(v) => write_float(out, *v, col_fmt),
+        DataRef::Bool(b) => out.push_str(if *b { "True" } else { "False" }),
+        DataRef::DateTime(dt) if dt.is_duration() => write_duration(out, dt.as_f64()),
+        DataRef::DateTime(dt) => write_excel_serial(out, serial_in_1900_system(dt)),
+        DataRef::Error(e) => {
             let s = e.to_string();
             markdown::write_escaped_table_cell(out, &s);
         }
@@ -834,6 +905,8 @@ mod tests {
         cursor.into_inner()
     }
 
+    const ROOT_RELS: &str = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#;
+
     /// An xlsx whose `sheets` entries all point at one sheet with two far-apart cells.
     fn sparse_xlsx(sheets: usize, far_cell: &str) -> Vec<u8> {
         let entries: String = (1..=sheets)
@@ -857,6 +930,45 @@ mod tests {
             ),
             ("xl/worksheets/sheet1.xml", &sheet),
         ])
+    }
+
+    #[test]
+    fn renders_every_kind_of_text_cell() {
+        let bytes = zip_parts(&[
+            ("_rels/.rels", ROOT_RELS),
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="r"><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/sharedStrings.xml",
+                "<sst><si><t>shared | pipe</t></si></sst>",
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>inline</t></is></c><c r="C1" t="str"><v>formula</v></c><c r="D1" t="d"><v>2024-01-02</v></c></row><row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2" t="b"><v>1</v></c><c r="C2" t="e"><v>#N/A</v></c><c r="D2"><v>1.5</v></c></row></sheetData></worksheet>"#,
+            ),
+        ]);
+
+        let res = XlsxConverter
+            .convert(
+                &bytes,
+                &StreamInfo::with_extension(".xlsx"),
+                &ConversionOptions::default(),
+            )
+            .unwrap();
+
+        assert_eq!(
+            res.markdown,
+            "## S\n\
+             | shared \\| pipe | inline | formula | 2024-01-02 |\n\
+             | --- | --- | --- | --- |\n\
+             | shared \\| pipe | True | #N/A | 1.5 |"
+        );
     }
 
     #[test]
