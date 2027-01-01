@@ -1194,6 +1194,46 @@ fn docx_text_box_content_follows_its_anchor_paragraph_once() {
 }
 
 #[test]
+fn docx_deeply_nested_wrappers_do_not_overflow_the_stack() {
+    let nest = |tag: &str, inner: &str| {
+        let open = format!("<w:{tag}>").repeat(50_000);
+        let close = format!("</w:{tag}>").repeat(50_000);
+        format!("{open}{inner}{close}")
+    };
+    let cases = [
+        // Block content is kept at any depth.
+        (
+            nest("sdtContent", "<w:p><w:r><w:t>deep</w:t></w:r></w:p>"),
+            "deep\n\ntail",
+        ),
+        // Links past the inline depth limit are skipped.
+        (
+            format!(
+                "<w:p>{}</w:p>",
+                nest("hyperlink", "<w:r><w:t>deep</w:t></w:r>")
+            ),
+            "tail",
+        ),
+    ];
+
+    for (nested, expected) in cases {
+        let doc_xml = format!(
+            "<w:document><w:body>{nested}<w:p><w:r><w:t>tail</w:t></w:r></w:p></w:body></w:document>"
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Stored,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), expected);
+    }
+}
+
+#[test]
 fn docx_field_code_hyperlinks_keep_their_destination() {
     let fld = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
     let instr = |s: &str| format!("<w:r><w:instrText>{s}</w:instrText></w:r>");

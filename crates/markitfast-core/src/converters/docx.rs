@@ -1056,9 +1056,8 @@ fn render_block_container(
                             skip_element(reader, b"tbl")?;
                         }
                     }
-                    b"sdtContent" => {
-                        render_block_container(reader, b"sdtContent", state, out, table_depth)?;
-                    }
+                    // `<w:sdtContent>` needs no arm: reading on, without
+                    // recursing, picks up its blocks at any nesting depth.
                     b"oMathPara" if e.name().as_ref().contains(&b':') => {
                         state.list_tracker.end_list();
                         let mut math_pieces = Vec::new();
@@ -1229,6 +1228,9 @@ fn read_inline_wrapper(
                     b"Choice" => skip_fallback = true,
                     b"Fallback" if skip_fallback => skip_element(reader, b"Fallback")?,
                     b"r" => read_run(reader, state, pieces)?,
+                    b"hyperlink" if depth >= MAX_INLINE_DEPTH => {
+                        skip_element(reader, b"hyperlink")?;
+                    }
                     b"hyperlink" => {
                         let rid = attr_rel_id(e);
                         let anchor = attr_by_local(e, b"anchor");
