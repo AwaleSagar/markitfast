@@ -12,6 +12,7 @@ pub mod image;
 mod ipynb;
 mod json;
 mod msg;
+mod ooxml;
 #[cfg(feature = "pdf")]
 pub mod pdf;
 mod plain_text;
