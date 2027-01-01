@@ -428,9 +428,34 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Parsed {
     }
 
     if !extras.is_empty() {
+        // `--ocr paddle x.pdf` takes `paddle` as the filename, which would
+        // blame the real input. Report the mistyped backend instead.
+        if let Some(word) = mistyped_backend(&argv, args.filename.as_deref()) {
+            return Parsed::Error(invalid_backend(word));
+        }
         return Parsed::Error(format!("unrecognized arguments: {}", extras.join(" ")));
     }
     Parsed::Run(Box::new(args))
+}
+
+/// The filename, if it directly follows a bare `--ocr` and reads like a
+/// backend name rather than a path (no dot, separator or scheme).
+fn mistyped_backend<'a>(argv: &[String], filename: Option<&'a str>) -> Option<&'a str> {
+    let word = filename?;
+    let follows_ocr = argv
+        .iter()
+        .zip(argv.iter().skip(1))
+        .any(|(flag, next)| next == word && find_exact(flag).is_some_and(|s| s.id == Id::Ocr));
+    let is_word = !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric());
+    (follows_ocr && is_word).then_some(word)
+}
+
+fn invalid_backend(value: &str) -> String {
+    let choices: Vec<String> = OCR_BACKENDS.iter().map(|c| format!("'{c}'")).collect();
+    format!(
+        "argument --ocr: invalid choice: '{value}' (choose from {})",
+        choices.join(", ")
+    )
 }
 
 fn push_positional(args: &mut Args, extras: &mut Vec<String>, arg: &str) {
@@ -539,11 +564,7 @@ fn apply_ocr(
         },
     };
     if !OCR_BACKENDS.contains(&value.as_str()) {
-        let choices: Vec<String> = OCR_BACKENDS.iter().map(|c| format!("'{c}'")).collect();
-        return Some(Parsed::Error(format!(
-            "argument --ocr: invalid choice: '{value}' (choose from {})",
-            choices.join(", ")
-        )));
+        return Some(Parsed::Error(invalid_backend(&value)));
     }
     args.ocr = Some(value);
     None
@@ -659,6 +680,32 @@ mod tests {
             Parsed::Error(
                 "argument --ocr: invalid choice: 'paddle' (choose from 'tesseract', 'builtin', 'llm')".into()
             )
+        );
+    }
+
+    #[test]
+    fn mistyped_ocr_backend_is_not_blamed_on_the_input() {
+        for argv in [
+            ["--ocr", "Tesseract", "scan.pdf"],
+            ["--ocr", "paddle", "scan.pdf"],
+        ] {
+            let Parsed::Error(msg) = run(&argv) else {
+                panic!("expected error")
+            };
+            assert!(
+                msg.starts_with(&format!("argument --ocr: invalid choice: '{}'", argv[1])),
+                "{msg}"
+            );
+        }
+        // A path after `--ocr` is still the input, so the extra one is reported.
+        assert_eq!(
+            run(&["--ocr", "a.pdf", "b.pdf"]),
+            Parsed::Error("unrecognized arguments: b.pdf".into())
+        );
+        // A lone word is still a filename.
+        assert_eq!(
+            parsed(&["--ocr", "README"]).filename.as_deref(),
+            Some("README")
         );
     }
 
