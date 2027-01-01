@@ -381,8 +381,15 @@ pub fn decode_data_uri(uri: &str) -> Result<(Vec<u8>, StreamInfo), RunError> {
             charset = Some(value.to_owned());
         }
     }
+    // A raw `#` starts the URI fragment, which is not part of the data.
+    let payload = payload.split_once('#').map_or(payload, |(data, _)| data);
     let bytes = if is_base64 {
-        let cleaned: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
+        // Base64 may itself be percent-encoded (`%3D` for padding).
+        let cleaned: String = percent_encoding::percent_decode_str(payload)
+            .decode_utf8_lossy()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
         let decode = |engine: &base64::engine::GeneralPurpose, s: &str| engine.decode(s);
         decode(&base64::engine::general_purpose::STANDARD, &cleaned)
             .or_else(|_| {
@@ -565,6 +572,18 @@ mod tests {
         assert_eq!(info.charset.as_deref(), Some("utf-8"));
         let (bytes, _) = decode_data_uri("data:,a%20b").unwrap();
         assert_eq!(bytes, b"a b");
+        // A raw `#` starts the fragment; an escaped one is data.
+        let (bytes, _) = decode_data_uri("data:,a%23b#frag").unwrap();
+        assert_eq!(bytes, b"a#b");
+        for uri in [
+            "data:;base64,aGk=#frag",
+            "data:;base64,aGk%3D",
+            "data:;base64,%61Gk%3d%0A",
+        ] {
+            let (bytes, _) = decode_data_uri(uri).unwrap();
+            assert_eq!(bytes, b"hi", "{uri}");
+        }
+        assert!(decode_data_uri("data:;base64,aGk%FF").is_err());
         assert_eq!(
             file_uri_to_path("file:///tmp/a%20b.csv").unwrap(),
             "/tmp/a b.csv"
