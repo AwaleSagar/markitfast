@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::io::Cursor;
 
 use calamine::{
-    Data, ExcelDateTime, ExcelDateTimeType, Ods, Range, Reader, Xls, Xlsb, Xlsx,
+    Data, ExcelDateTime, ExcelDateTimeType, Ods, Range, Reader, SheetType, Xls, Xlsb, Xlsx,
     open_workbook_auto_from_rs,
 };
 
@@ -216,7 +216,13 @@ where
     R: Reader<RS>,
     R::Error: std::fmt::Display,
 {
-    let sheet_names: Vec<String> = workbook.sheet_names();
+    // Chart sheets and VBA modules have no cells, and MarkItDown does not list them.
+    let sheet_names: Vec<String> = workbook
+        .sheets_metadata()
+        .iter()
+        .filter(|sheet| !matches!(sheet.typ, SheetType::ChartSheet | SheetType::Vba))
+        .map(|sheet| sheet.name.clone())
+        .collect();
     let mut out = String::new();
 
     for (idx, name) in sheet_names.iter().enumerate() {
@@ -665,6 +671,50 @@ mod tests {
             res.markdown,
             "## Mac\n| When |\n| --- |\n| 12:00:00 |\n| 2025-01-15 12:00:00 |\n| 1900-01-01 12:00:00 |"
         );
+    }
+
+    #[test]
+    fn skips_chart_sheets() {
+        let parts = [
+            (
+                "_rels/.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Chart1" sheetId="2" r:id="rId2"/><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chartsheet" Target="chartsheets/sheet1.xml"/></Relationships>"#,
+            ),
+            (
+                "xl/chartsheets/sheet1.xml",
+                r#"<chartsheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"/></sheetViews></chartsheet>"#,
+            ),
+            (
+                "xl/worksheets/sheet1.xml",
+                r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Col</t></is></c></row><row r="2"><c r="A2"><v>42</v></c></row></sheetData></worksheet>"#,
+            ),
+        ];
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut w = zip::ZipWriter::new(&mut cursor);
+            for (name, xml) in parts {
+                w.start_file(name, SimpleFileOptions::default()).unwrap();
+                w.write_all(xml.as_bytes()).unwrap();
+            }
+            w.finish().unwrap();
+        }
+
+        let res = XlsxConverter
+            .convert(
+                &cursor.into_inner(),
+                &StreamInfo::with_extension(".xlsx"),
+                &ConversionOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(res.markdown, "## Data\n| Col |\n| --- |\n| 42 |");
     }
 
     #[test]
