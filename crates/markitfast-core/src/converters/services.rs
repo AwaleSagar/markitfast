@@ -2850,22 +2850,10 @@ fn render_element(
         "a" => {
             let mut inner = String::new();
             render_children(elem, &mut inner, ctx, depth + 1);
-            let label = inner.trim();
             if ctx.in_pre {
-                out.push_str(label);
-            } else if let Some(raw_href) = val.attr("href") {
-                let href = if ctx.decode_bing_redirects {
-                    decode_bing_redirect_url(raw_href)
-                } else {
-                    raw_href.to_string()
-                };
-                if !label.is_empty() && markdown::is_allowed_link_scheme(&href) {
-                    out.push_str(&markdown::format_link(label, &href, val.attr("title")));
-                } else {
-                    out.push_str(label);
-                }
+                out.push_str(&inner);
             } else {
-                out.push_str(label);
+                push_link(val, &inner, out, ctx.decode_bing_redirects);
             }
         }
         "img" => {
@@ -2923,6 +2911,39 @@ fn render_element(
     }
 
     if add_tptt_space && !out.ends_with(' ') {
+        out.push(' ');
+    }
+}
+
+/// Render an `<a>` element, moving the label's outer whitespace outside the link
+/// like markdownify does, so the neighboring words stay apart.
+fn push_link(
+    element: &scraper::node::Element,
+    inner: &str,
+    out: &mut String,
+    decode_bing_redirects: bool,
+) {
+    let label = inner.trim();
+    if inner.starts_with(char::is_whitespace)
+        && !out.is_empty()
+        && !out.ends_with(char::is_whitespace)
+    {
+        out.push(' ');
+    }
+    let href = element.attr("href").map(|raw_href| {
+        if decode_bing_redirects {
+            decode_bing_redirect_url(raw_href)
+        } else {
+            raw_href.to_string()
+        }
+    });
+    match href {
+        Some(href) if !label.is_empty() && markdown::is_allowed_link_scheme(&href) => {
+            out.push_str(&markdown::format_link(label, &href, element.attr("title")));
+        }
+        _ => out.push_str(label),
+    }
+    if inner.ends_with(char::is_whitespace) && !out.ends_with(char::is_whitespace) {
         out.push(' ');
     }
 }
@@ -3039,6 +3060,28 @@ fn decode_basic_html_entities(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn html_fallback_keeps_the_spaces_around_link_labels() {
+        let cases = [
+            (
+                r#"see<a href="https://e.org"> this </a>now"#,
+                "see [this](https://e.org) now",
+            ),
+            (
+                r#"see <a href="https://e.org"> this </a> now"#,
+                "see [this](https://e.org) now",
+            ),
+            ("Hello<a name=x> big </a>world", "Hello big world"),
+            (r#"Hello<a href="https://e.org"> </a>world"#, "Hello world"),
+            ("<pre><a>  indented</a></pre>", "```\n  indented\n```"),
+        ];
+        for (html, expected) in cases {
+            let document = Html::parse_document(html);
+            let markdown = render_html_document(&document, &ConversionOptions::default()).unwrap();
+            assert_eq!(markdown, expected, "{html}");
+        }
+    }
 
     #[cfg(feature = "llm")]
     #[test]
