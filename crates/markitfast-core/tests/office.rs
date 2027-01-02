@@ -1273,7 +1273,22 @@ fn docx_omml_hidden_degree_bar_position_and_group_characters() {
             run("k")
         )
     };
+    let nary = |pr: &str| {
+        format!(
+            "<m:nary><m:naryPr><m:chr m:val=\"∑\"/>{pr}</m:naryPr><m:sub>{}</m:sub><m:sup>{}</m:sup><m:e>{}</m:e></m:nary>",
+            run("a"),
+            run("b"),
+            run("i")
+        )
+    };
     let cases = [
+        (nary(""), r"\sum_{a}^{b} i"),
+        (nary("<m:subHide/>"), r"\sum^{b} i"),
+        (nary(r#"<m:supHide m:val="1"></m:supHide>"#), r"\sum_{a} i"),
+        (
+            nary(r#"<m:subHide m:val="0"/><m:supHide m:val="off"/>"#),
+            r"\sum_{a}^{b} i",
+        ),
         (frac(""), r"\frac{n}{k}"),
         (
             frac(r#"<m:fPr><m:type m:val="noBar"/></m:fPr>"#),

@@ -2555,6 +2555,8 @@ fn read_omml_nary(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut sub = String::new();
     let mut sup = String::new();
     let mut body = String::new();
+    let mut hide_sub = false;
+    let mut hide_sup = false;
     let mut in_pr = false;
 
     loop {
@@ -2566,18 +2568,23 @@ fn read_omml_nary(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
                         op = v;
                     }
                 }
+                b"subHide" if in_pr => hide_sub = omml_flag_is_on(e),
+                b"supHide" if in_pr => hide_sup = omml_flag_is_on(e),
                 b"sub" => sub = read_omml_element(reader, b"sub", depth + 1)?,
                 b"sup" => sup = read_omml_element(reader, b"sup", depth + 1)?,
                 b"e" => body = read_omml_element(reader, b"e", depth + 1)?,
                 _ => {}
             },
-            Ok(Event::Empty(ref e)) if in_pr => {
-                if e.local_name().as_ref() == b"chr"
-                    && let Some(v) = attr_by_local(e, b"val")
-                {
-                    op = v;
+            Ok(Event::Empty(ref e)) if in_pr => match e.local_name().as_ref() {
+                b"chr" => {
+                    if let Some(v) = attr_by_local(e, b"val") {
+                        op = v;
+                    }
                 }
-            }
+                b"subHide" => hide_sub = omml_flag_is_on(e),
+                b"supHide" => hide_sup = omml_flag_is_on(e),
+                _ => {}
+            },
             Ok(Event::End(ref e)) => {
                 let local = e.local_name();
                 if local.as_ref() == b"naryPr" {
@@ -2604,10 +2611,10 @@ fn read_omml_nary(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     };
 
     let mut out = op_latex.to_string();
-    if !sub.is_empty() {
+    if !hide_sub && !sub.is_empty() {
         let _ = write!(out, "_{{{sub}}}");
     }
-    if !sup.is_empty() {
+    if !hide_sup && !sup.is_empty() {
         let _ = write!(out, "^{{{sup}}}");
     }
     if !body.is_empty() {
