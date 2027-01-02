@@ -6,6 +6,7 @@
 //!
 //! A worksheet is a dense grid spanning its outermost cells, so two far-apart cells
 //! imply millions of empty ones. Those are charged to the shared table padding budget.
+//! A shared string can fill any number of cells, so the rendered text is bounded too.
 
 use std::fmt::Write as _;
 use std::io::Cursor;
@@ -464,6 +465,9 @@ fn render_sheet_range<C: SheetCell>(
         for c_idx in 0..effective_width {
             out.push(' ');
             let cell = row.get(c_idx).map_or(DataRef::Empty, SheetCell::view);
+            if let DataRef::SharedString(text) = cell {
+                ctx.tracker().record_cell_text_bytes(text.len())?;
+            }
             let col_fmt = if is_header {
                 ColumnFormat::default()
             } else {
@@ -1005,6 +1009,44 @@ mod tests {
                 "{ext}: {err}"
             );
         }
+    }
+
+    #[test]
+    fn bounds_the_text_repeated_by_shared_strings() {
+        let shared = format!("<sst><si><t>{}</t></si></sst>", "x".repeat(1000));
+        let cells = r#"<c t="s"><v>0</v></c>"#.repeat(30);
+        let sheet = format!("<worksheet><sheetData><row>{cells}</row></sheetData></worksheet>");
+        // Both sheets share one part: each renders 30,000 bytes of text.
+        let bytes = zip_parts(&[
+            ("_rels/.rels", ROOT_RELS),
+            (
+                "xl/workbook.xml",
+                r#"<workbook xmlns:r="r"><sheets><sheet name="A" sheetId="1" r:id="rId1"/><sheet name="B" sheetId="2" r:id="rId1"/></sheets></workbook>"#,
+            ),
+            (
+                "xl/_rels/workbook.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>"#,
+            ),
+            ("xl/sharedStrings.xml", &shared),
+            ("xl/worksheets/sheet1.xml", &sheet),
+        ]);
+        let convert = |max_unpacked_bytes| {
+            XlsxConverter.convert(
+                &bytes,
+                &StreamInfo::with_extension(".xlsx"),
+                &ConversionOptions {
+                    max_unpacked_bytes,
+                    ..ConversionOptions::default()
+                },
+            )
+        };
+
+        assert!(convert(60_000).is_ok());
+        let err = convert(50_000).unwrap_err();
+        assert!(
+            matches!(err, Error::UnpackedLimitExceeded { limit: 50_000 }),
+            "{err}"
+        );
     }
 
     #[test]
