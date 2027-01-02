@@ -1311,6 +1311,8 @@ fn read_paragraph_props(
                         *ilvl = attr_by_local(e, b"val").and_then(|v| v.parse::<usize>().ok());
                     }
                     b"rPr" => skip_element(reader, b"rPr")?,
+                    // Holds the properties from before a tracked change.
+                    b"pPrChange" => skip_element(reader, b"pPrChange")?,
                     _ => {}
                 }
             }
@@ -1663,6 +1665,10 @@ fn read_run_props(
 ) -> Result<()> {
     loop {
         match reader.read_event() {
+            // Holds the properties from before a tracked change.
+            Ok(Event::Start(ref e)) if e.local_name().as_ref() == b"rPrChange" => {
+                skip_element(reader, b"rPrChange")?;
+            }
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 apply_run_prop_tag(e, state, style);
             }
@@ -2020,6 +2026,7 @@ fn read_table_row(
                 let local = e.local_name();
                 match local.as_ref() {
                     b"trPr" => in_tr_pr = true,
+                    b"trPrChange" => skip_element(reader, b"trPrChange")?,
                     b"del" if in_tr_pr => return skip_deleted_row(reader),
                     b"tblHeader" if in_tr_pr => {
                         if toggle_val_enabled(e) {
@@ -2085,6 +2092,7 @@ fn read_table_cell(
                 let local = e.local_name();
                 match local.as_ref() {
                     b"tcPr" => in_tc_pr = true,
+                    b"tcPrChange" => skip_element(reader, b"tcPrChange")?,
                     b"gridSpan" if in_tc_pr => {
                         if let Some(n) =
                             attr_by_local(e, b"val").and_then(|v| v.parse::<usize>().ok())
@@ -3102,6 +3110,9 @@ fn read_style_def(reader: &mut XmlReader<&[u8]>) -> Result<StyleDef> {
                     def.ilvl = attr_by_local(e, b"val").and_then(|v| v.parse::<usize>().ok());
                 }
                 b"rPr" => in_r_pr = true,
+                // Hold the properties from before a tracked change.
+                b"pPrChange" => skip_element(reader, b"pPrChange")?,
+                b"rPrChange" => skip_element(reader, b"rPrChange")?,
                 b"b" if in_r_pr => def.bold = Some(toggle_val_enabled(e)),
                 b"i" if in_r_pr => def.italic = Some(toggle_val_enabled(e)),
                 b"strike" | b"dstrike" if in_r_pr => def.strike = Some(toggle_val_enabled(e)),

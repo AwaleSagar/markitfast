@@ -1126,6 +1126,42 @@ fn docx_drops_table_rows_deleted_by_tracked_changes() {
 }
 
 #[test]
+fn docx_ignores_the_old_properties_of_tracked_formatting_changes() {
+    // Each `*PrChange` holds the properties from before a tracked change.
+    let restyled = r#"<w:p><w:pPr><w:pStyle w:val="Normal"/><w:pPrChange w:id="1"><w:pPr><w:pStyle w:val="Heading1"/></w:pPr></w:pPrChange></w:pPr><w:r><w:t>was a heading</w:t></w:r></w:p>"#;
+    let unlisted = r#"<w:p><w:pPr><w:pPrChange w:id="2"><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr></w:pPrChange></w:pPr><w:r><w:t>was a list item</w:t></w:r></w:p>"#;
+    let unbolded = r#"<w:p><w:r><w:rPr><w:rPrChange w:id="3"><w:rPr><w:b/><w:i/></w:rPr></w:rPrChange></w:rPr><w:t>was bold</w:t></w:r></w:p>"#;
+    let table = r#"<w:tbl><w:tr><w:trPr><w:trPrChange w:id="4"><w:trPr><w:tblHeader/></w:trPr></w:trPrChange></w:trPr><w:tc><w:tcPr><w:tcPrChange w:id="5"><w:tcPr><w:gridSpan w:val="2"/></w:tcPr></w:tcPrChange></w:tcPr><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#;
+    let doc_xml = format!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{restyled}{unlisted}{unbolded}<w:p><w:pPr><w:pStyle w:val="Plain"/></w:pPr><w:r><w:t>plain style</w:t></w:r></w:p>{table}</w:body></w:document>"#
+    );
+    // A style definition records its own tracked changes the same way.
+    let styles_xml = r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="Plain"><w:name w:val="Plain"/><w:pPr><w:pPrChange w:id="6"><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:pPrChange></w:pPr></w:style></w:styles>"#;
+    let docx = build_zip(&[
+        (
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        ),
+        (
+            "word/styles.xml",
+            styles_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        ),
+    ])
+    .unwrap();
+
+    let result = MarkItFast::new()
+        .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+        .unwrap();
+
+    assert_eq!(
+        result.markdown.trim(),
+        "was a heading\n\nwas a list item\n\nwas bold\n\nplain style\n\n|  |\n| --- |\n| cell |"
+    );
+}
+
+#[test]
 fn docx_keeps_symbol_font_characters() {
     // Word stores characters from Insert > Symbol as `w:sym`, often offset by 0xF000.
     let sym =
