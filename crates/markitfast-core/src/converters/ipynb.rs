@@ -3,6 +3,7 @@
 //! Parses notebook JSON with `serde_json` and renders Markdown, code, and raw
 //! cells into Markdown matching Microsoft MarkItDown `v0.1.10`.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use serde::Deserialize;
@@ -57,6 +58,13 @@ struct NotebookCell {
 }
 
 impl NotebookCell {
+    fn source_len(&self) -> usize {
+        self.source
+            .as_ref()
+            .or(self.input.as_ref())
+            .map_or(0, String::len)
+    }
+
     fn into_source(self) -> String {
         self.source.or(self.input).unwrap_or_default()
     }
@@ -870,7 +878,13 @@ impl Converter for IpynbConverter {
             });
         }
 
-        let text = decode_text(bytes, normalize_ipynb_charset(info.charset.as_deref()))?;
+        // Borrow UTF-8 input: saved outputs can make a notebook large, and
+        // `decode_text` would copy all of it.
+        let charset = normalize_ipynb_charset(info.charset.as_deref());
+        let text = match std::str::from_utf8(bytes) {
+            Ok(text) if matches!(charset, None | Some("utf-8")) => Cow::Borrowed(text),
+            _ => Cow::Owned(decode_text(bytes, charset)?),
+        };
         let text = text.trim_start_matches('\u{feff}');
         if text.trim().is_empty() {
             return Ok(DocumentConverterResult::new(""));
@@ -882,7 +896,10 @@ impl Converter for IpynbConverter {
         let language = extract_notebook_language(&notebook.metadata);
         let cells = extract_notebook_cells(notebook.cells, notebook.worksheets)?;
 
-        let mut out = String::with_capacity(text.len() / 4);
+        // Size the output from the cell sources, not the input: outputs are
+        // skipped, and the caller keeps whatever is reserved here.
+        let capacity = cells.iter().map(|cell| cell.source_len() + 16).sum();
+        let mut out = String::with_capacity(capacity);
         let mut wrote_any = false;
         let mut title: Option<String> = None;
 
@@ -1081,6 +1098,24 @@ fn first_h1_title(markdown: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_buffer_is_not_sized_by_skipped_cell_outputs() {
+        let image = "A".repeat(1_000_000);
+        let raw = format!(
+            r#"{{"nbformat":4,"nbformat_minor":5,"cells":[{{"cell_type":"code","source":"x = 1","outputs":[{{"data":{{"image/png":"{image}"}}}}]}}]}}"#
+        );
+        let res = IpynbConverter
+            .convert(
+                raw.as_bytes(),
+                &StreamInfo::with_extension("ipynb"),
+                &ConversionOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(res.markdown, "```python\nx = 1\n```");
+        let capacity = res.markdown.capacity();
+        assert!(capacity < 1_000, "capacity {capacity}");
+    }
 
     #[test]
     fn converts_markdown_code_and_raw_cells_with_metadata_language() {
