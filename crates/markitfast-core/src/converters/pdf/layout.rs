@@ -1117,9 +1117,14 @@ fn is_partial_numbering_token(s: &str) -> bool {
     !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Returns `true` if the trimmed line `s` is a Markdown table row.
+fn is_table_row(s: &str) -> bool {
+    s.len() > 1 && s.starts_with('|') && s.ends_with('|')
+}
+
 /// Merge standalone MasterFormat partial numbering lines (`.1\nText` -> `.1 Text`),
 /// following Microsoft MarkItDown `v0.1.10` except that a number is never merged
-/// with another number.
+/// with another number or a table row.
 pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
@@ -1134,11 +1139,12 @@ pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
                 j += 1;
             }
             // Another number is not this one's clause. MarkItDown joins them
-            // (`.1 .2`), which strips `.2` from the text it numbers.
+            // (`.1 .2`), which strips `.2` from the text it numbers. Nor is
+            // a table row: text before its first `|` breaks the table.
             if let Some(next_line) = lines
                 .get(j)
                 .map(|next| next.trim())
-                .filter(|next| !is_partial_numbering_token(next))
+                .filter(|next| !is_partial_numbering_token(next) && !is_table_row(next))
             {
                 out.push(format!("{stripped} {next_line}"));
                 i = j + 1;
@@ -1247,6 +1253,12 @@ mod tests {
             merge_partial_numbering_lines(input),
             ".1\n\n.2 Text\n.3\n.4"
         );
+    }
+
+    #[test]
+    fn partial_numbering_merge_keeps_table_header_intact() {
+        let input = ".1\n\n| Item | Qty |\n| --- | --- |\n| Bolt | 4 |";
+        assert_eq!(merge_partial_numbering_lines(input), input);
     }
 
     #[test]
