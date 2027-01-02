@@ -2249,14 +2249,12 @@ fn normalize_math_char(ch: char) -> char {
 fn read_omml_fraction(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut num = String::new();
     let mut den = String::new();
-    let mut is_linear = false;
+    let mut kind = None;
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
-                b"type" => {
-                    is_linear = attr_by_local(e, b"val").as_deref() == Some("lin");
-                }
+                b"type" => kind = attr_by_local(e, b"val"),
                 b"num" => num = read_omml_element(reader, b"num", depth + 1)?,
                 b"den" => den = read_omml_element(reader, b"den", depth + 1)?,
                 b"fPr" => {}
@@ -2264,7 +2262,7 @@ fn read_omml_fraction(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<Strin
             },
             Ok(Event::Empty(ref e)) => {
                 if e.local_name().as_ref() == b"type" {
-                    is_linear = attr_by_local(e, b"val").as_deref() == Some("lin");
+                    kind = attr_by_local(e, b"val");
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -2277,10 +2275,11 @@ fn read_omml_fraction(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<Strin
         }
     }
 
-    if is_linear {
-        Ok(format!("{num}/{den}"))
-    } else {
-        Ok(format!("\\frac{{{num}}}{{{den}}}"))
+    match kind.as_deref() {
+        Some("lin") => Ok(format!("{num}/{den}")),
+        // No fraction line, as in binomial coefficients; markitdown's command.
+        Some("noBar") => Ok(format!("\\genfrac{{}}{{}}{{0pt}}{{}}{{{num}}}{{{den}}}")),
+        _ => Ok(format!("\\frac{{{num}}}{{{den}}}")),
     }
 }
 

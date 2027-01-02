@@ -1086,7 +1086,23 @@ fn docx_omml_hidden_degree_bar_position_and_group_characters() {
             run("z")
         )
     };
+    let frac = |pr: &str| {
+        format!(
+            "<m:f>{pr}<m:num>{}</m:num><m:den>{}</m:den></m:f>",
+            run("n"),
+            run("k")
+        )
+    };
     let cases = [
+        (frac(""), r"\frac{n}{k}"),
+        (
+            frac(r#"<m:fPr><m:type m:val="noBar"/></m:fPr>"#),
+            r"\genfrac{}{}{0pt}{}{n}{k}",
+        ),
+        (
+            frac(r#"<m:fPr><m:type m:val="noBar"></m:type></m:fPr>"#),
+            r"\genfrac{}{}{0pt}{}{n}{k}",
+        ),
         (rad(""), r"\sqrt{x}"),
         (rad(r#" m:val="on""#), r"\sqrt{x}"),
         (rad(r#" m:val="0""#), r"\sqrt[3]{x}"),
