@@ -1084,8 +1084,10 @@ fn render_block_container(
                         let tag = local.as_ref().to_vec();
                         skip_element(reader, &tag)?;
                     }
-                    b"del" => {
-                        skip_element(reader, b"del")?;
+                    // `moveFrom` holds the old copy of a tracked move.
+                    b"del" | b"moveFrom" => {
+                        let tag = local.as_ref().to_vec();
+                        skip_element(reader, &tag)?;
                     }
                     _ => {}
                 }
@@ -1177,8 +1179,9 @@ fn read_paragraph(
                             skip_element(reader, &tag)?;
                         }
                     }
-                    b"del" => {
-                        skip_element(reader, b"del")?;
+                    b"del" | b"moveFrom" => {
+                        let tag = local.as_ref().to_vec();
+                        skip_element(reader, &tag)?;
                     }
                     _ => {}
                 }
@@ -1253,7 +1256,7 @@ fn read_inline_wrapper(
                             pieces.push(InlinePiece::Raw(format!("${trimmed}$")));
                         }
                     }
-                    b"del" | b"sdtPr" => {
+                    b"del" | b"moveFrom" | b"sdtPr" => {
                         let tag = local.as_ref().to_vec();
                         skip_element(reader, &tag)?;
                     }

@@ -168,6 +168,9 @@ fn docx_rich_features_lists_tables_notes_comments_math_and_style_map() {
       <w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>emph</w:t></w:r>
       <w:del><w:r><w:delText>DELETED</w:delText></w:r></w:del>
       <w:ins><w:r><w:t xml:space="preserve"> inserted</w:t></w:r></w:ins>
+      <w:moveFrom><w:r><w:t>MOVED-INLINE</w:t></w:r></w:moveFrom>
+      <w:ins><w:moveFrom><w:r><w:t>MOVED-NESTED</w:t></w:r></w:moveFrom></w:ins>
+      <w:moveTo><w:r><w:t xml:space="preserve"> moved-new</w:t></w:r></w:moveTo>
       <w:r><w:footnoteReference w:id="1"/></w:r>
       <w:r><w:endnoteReference w:id="1"/></w:r>
       <w:r><w:commentReference w:id="0"/></w:r>
@@ -175,6 +178,7 @@ fn docx_rich_features_lists_tables_notes_comments_math_and_style_map() {
     <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Top bullet</w:t></w:r></w:p>
     <w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Nested first</w:t></w:r></w:p>
     <w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Nested second</w:t></w:r></w:p>
+    <w:moveFrom><w:p><w:r><w:t>MOVED-BLOCK</w:t></w:r></w:p></w:moveFrom>
     <w:tbl>
       <w:tr>
         <w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Span | Pipe</w:t></w:r></w:p><w:p><w:r><w:t>Line2</w:t></w:r></w:p></w:tc>
@@ -226,6 +230,13 @@ fn docx_rich_features_lists_tables_notes_comments_math_and_style_map() {
     assert!(default_res.markdown.contains("<u>emph</u>"));
     assert!(default_res.markdown.contains("inserted"));
     assert!(!default_res.markdown.contains("DELETED"));
+    // A tracked move keeps only the destination.
+    assert!(default_res.markdown.contains("moved-new"));
+    assert!(
+        !default_res.markdown.contains("MOVED-"),
+        "{}",
+        default_res.markdown
+    );
     assert!(default_res.markdown.contains("* Top bullet"));
     assert!(default_res.markdown.contains("  1. Nested first"));
     assert!(default_res.markdown.contains("  2. Nested second"));
