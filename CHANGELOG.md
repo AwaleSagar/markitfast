@@ -15,6 +15,7 @@ breaking changes.
   syntax (#24).
 - With the same option, Exchange senders show their SMTP address, when the file has one,
   instead of an internal `/O=...` name (#24).
+- With the same option, hidden attachments, such as signature logos, are marked `(hidden)` (#24).
 
 ### Fixed
 

@@ -7,7 +7,7 @@
 //!
 //! [`ConversionOptions::email_details`] adds Cc, Bcc, the date and attachment
 //! names, which `markitdown` does not print, and shows Exchange senders by SMTP
-//! address.
+//! address. Hidden attachments, such as signature logos, are marked `(hidden)`.
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -27,10 +27,16 @@ const MAX_DIR_ENTRIES: usize = 4096;
 const PROPERTIES_STREAM: &str = "__properties_version1.0";
 /// Top-level `__properties_version1.0` header length in bytes.
 const PROPERTIES_HEADER_SIZE: usize = 32;
+/// `__properties_version1.0` header length in attachment storages.
+const ATTACHMENT_PROPERTIES_HEADER_SIZE: usize = 8;
 /// Fixed-width property table record size in bytes.
 const PROPERTY_ENTRY_SIZE: usize = 16;
 /// MAPI property type `PT_LONG` (32-bit integer).
 const PT_LONG: u32 = 0x0003;
+/// MAPI property type `PT_BOOLEAN`.
+const PT_BOOLEAN: u32 = 0x000B;
+/// `PidTagAttachmentHidden`, set on inline images such as signature logos.
+const PR_ATTACHMENT_HIDDEN: u32 = 0x7FFE;
 /// MAPI property type `PT_SYSTIME` (64-bit `FILETIME`).
 const PT_SYSTIME: u32 = 0x0040;
 /// `PidTagClientSubmitTime`
@@ -151,7 +157,13 @@ impl Converter for OutlookMsgConverter {
         // recipient storages never shadow top-level message properties.
         let root_streams = index_streams(&comp, "/", u64::MAX)?;
 
-        let fixed = read_fixed_properties(&mut comp, &root_streams, max_stream_bytes, ctx)?;
+        let fixed = read_fixed_properties(
+            &mut comp,
+            &root_streams,
+            PROPERTIES_HEADER_SIZE,
+            max_stream_bytes,
+            ctx,
+        )?;
         // A `PT_LONG` occupies the low 32 bits of the 8-byte value.
         let long = |id: u32| {
             fixed
@@ -347,7 +359,22 @@ fn read_attachment_names(
                 break;
             }
         }
-        names.push(name.unwrap_or_else(|| "(unnamed attachment)".to_string()));
+        let mut name = name.unwrap_or_else(|| "(unnamed attachment)".to_string());
+        let fixed = read_fixed_properties(
+            comp,
+            &streams,
+            ATTACHMENT_PROPERTIES_HEADER_SIZE,
+            max_stream_bytes,
+            ctx,
+        )?;
+        // A `PT_BOOLEAN` occupies the low 16 bits of the 8-byte value.
+        if fixed
+            .get(&((PR_ATTACHMENT_HIDDEN << 16) | PT_BOOLEAN))
+            .is_some_and(|&v| v & 0xFFFF != 0)
+        {
+            name.push_str(" (hidden)");
+        }
+        names.push(name);
     }
     Ok(names)
 }
@@ -410,6 +437,7 @@ fn read_stream_bytes(
 fn read_fixed_properties(
     comp: &mut cfb::CompoundFile<Cursor<&[u8]>>,
     root_streams: &HashMap<String, String>,
+    header_size: usize,
     max_stream_bytes: usize,
     ctx: &ConversionContext<'_>,
 ) -> Result<HashMap<u32, u64>> {
@@ -420,7 +448,7 @@ fn read_fixed_properties(
         return Ok(props);
     };
 
-    let mut offset = PROPERTIES_HEADER_SIZE;
+    let mut offset = header_size;
     while let Some(entry) = data.get(offset..offset + PROPERTY_ENTRY_SIZE) {
         offset += PROPERTY_ENTRY_SIZE;
         let Some(tag_bytes) = entry.get(0..4).and_then(|s| <[u8; 4]>::try_from(s).ok()) else {
@@ -819,8 +847,24 @@ mod tests {
             comp.create_storage(format!("/__attach_version1.0_#0000000{i}"))
                 .unwrap();
         }
+        // Attachment property tables have an 8-byte header.
+        let hidden = |flag: u64| {
+            let mut buf = vec![0u8; ATTACHMENT_PROPERTIES_HEADER_SIZE];
+            buf.extend_from_slice(&((PR_ATTACHMENT_HIDDEN << 16) | PT_BOOLEAN).to_le_bytes());
+            buf.extend_from_slice(&6u32.to_le_bytes());
+            buf.extend_from_slice(&flag.to_le_bytes());
+            buf
+        };
         for (path, data) in [
             ("/__properties_version1.0", props),
+            (
+                "/__attach_version1.0_#00000000/__properties_version1.0",
+                hidden(0),
+            ),
+            (
+                "/__attach_version1.0_#00000001/__properties_version1.0",
+                hidden(1),
+            ),
             ("/__substg1.0_0E03001F", utf16le("carol@example.com")),
             ("/__substg1.0_0E02001F", utf16le("dan@example.com")),
             ("/__substg1.0_0037001F", utf16le("Report")),
@@ -866,7 +910,7 @@ mod tests {
             "# Email Message\n\n**Cc:** carol@example.com\n**Bcc:** dan@example.com\n\
              **Subject:** Report\n\
              **Date:** 2024-02-29 23:59:58 UTC\n\n## Attachments\n\n\
-             - quarterly report.pdf\n- notes.txt\n- Fwd: minutes\n- (unnamed attachment)\n\n\
+             - quarterly report.pdf\n- notes.txt (hidden)\n- Fwd: minutes\n- (unnamed attachment)\n\n\
              ## Content\n\nBody"
         );
     }

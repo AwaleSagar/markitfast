@@ -123,7 +123,7 @@ print(result.markdown)
 | HTML, RSS, Atom | Page content or feed entries. Supply the page URL for Wikipedia extraction. |
 | Text, Markdown, JSON, JSONL, XML | Normalized whitespace. JSON and generic XML keep their original syntax. |
 | EPUB, Jupyter (`.ipynb`) | Chapters in reading order or notebook text and code cells. |
-| Outlook (`.msg`) | Message headers and body. Cc, Bcc, date, attachment names and Exchange sender addresses with `--email-details`. |
+| Outlook (`.msg`) | Message headers and body. Cc, Bcc, date, attachment names (hidden ones marked) and Exchange sender addresses with `--email-details`. |
 | ZIP | Supported files converted recursively under file headings, subject to [archive limits](docs/USAGE.md#input-limits). |
 | Images | EXIF, XMP and dimensions for JPEG, PNG, GIF, WebP, BMP and TIFF. Optional LLM captions. |
 | Audio | Metadata for WAV, MP3, M4A, MP4, FLAC, OGG and AAC. Optional transcription. |
