@@ -14,7 +14,7 @@ use quick_xml::Reader as XmlReader;
 use quick_xml::events::{BytesStart, Event};
 
 use super::ooxml::{
-    ContentTypes, Relationship, attr_by_local, attr_str, decode_attr_value, parse_content_types,
+    ContentTypes, Relationship, attr_by_local, attr_rel_id, attr_str, parse_content_types,
     parse_relationships, rels_path_for, resolve_ooxml_target, skip_element, trim_string_in_place,
 };
 use crate::archive::{open_zip_archive, sanitize_archive_path};
@@ -3281,16 +3281,6 @@ fn ensure_blank_line(out: &mut String) {
     } else {
         out.push_str("\n\n");
     }
-}
-
-fn attr_rel_id(e: &BytesStart<'_>) -> Option<String> {
-    for attr in e.attributes().flatten() {
-        let key = attr.key.as_ref();
-        if key == b"r:id" || (key.contains(&b':') && attr.key.local_name().as_ref() == b"id") {
-            return Some(decode_attr_value(attr.value.as_ref()));
-        }
-    }
-    None
 }
 
 #[cfg(test)]

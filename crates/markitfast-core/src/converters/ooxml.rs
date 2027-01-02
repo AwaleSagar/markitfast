@@ -196,7 +196,7 @@ pub(super) fn skip_element(reader: &mut XmlReader<&[u8]>, target_local: &[u8]) -
 }
 
 /// Unescape a raw attribute value, keeping it as written if it is malformed.
-pub(super) fn decode_attr_value(raw: &[u8]) -> String {
+fn decode_attr_value(raw: &[u8]) -> String {
     let text = String::from_utf8_lossy(raw);
     quick_xml::escape::unescape(&text)
         .map(std::borrow::Cow::into_owned)
@@ -223,9 +223,30 @@ pub(super) fn attr_by_local(e: &BytesStart<'_>, local: &[u8]) -> Option<String> 
     None
 }
 
+/// Value of the relationship id attribute: `r:id`, or `id` under any other prefix.
+pub(super) fn attr_rel_id(e: &BytesStart<'_>) -> Option<String> {
+    for attr in e.attributes().flatten() {
+        let key = attr.key.as_ref();
+        if key == b"r:id" || (key.contains(&b':') && attr.key.local_name().as_ref() == b"id") {
+            return Some(decode_attr_value(attr.value.as_ref()));
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relationship_id_needs_a_prefix() {
+        let element = |xml| BytesStart::from_content(xml, 1);
+        let both = element(r#"p id="256" r:id="rId&amp;2""#);
+        assert_eq!(attr_rel_id(&both).as_deref(), Some("rId&2"));
+        let other_prefix = element(r#"p rel:id="rId3""#);
+        assert_eq!(attr_rel_id(&other_prefix).as_deref(), Some("rId3"));
+        assert_eq!(attr_rel_id(&element(r#"p id="256""#)), None);
+    }
 
     #[test]
     fn reads_relationships_and_content_types() {

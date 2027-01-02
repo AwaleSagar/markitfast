@@ -14,7 +14,7 @@ use quick_xml::Reader as XmlReader;
 use quick_xml::events::{BytesStart, Event};
 
 use super::ooxml::{
-    ContentTypes, Relationship, attr_by_local, attr_str, decode_attr_value, parse_content_types,
+    ContentTypes, Relationship, attr_by_local, attr_rel_id, attr_str, parse_content_types,
     parse_relationships, rels_path_for, resolve_ooxml_target, skip_element, trim_string_in_place,
 };
 use crate::archive::{BoundedZipArchive, open_zip_archive, sanitize_archive_path};
@@ -620,7 +620,7 @@ fn parse_presentation_slide_rids(bytes: &[u8]) -> Result<Vec<String>> {
                     in_sld_id_lst = true;
                 } else if in_sld_id_lst
                     && local.as_ref() == b"sldId"
-                    && let Some(rid) = attr_rel_id(e)
+                    && let Some(rid) = rel_id_or_bare_id(e)
                 {
                     rids.push(rid);
                 }
@@ -628,7 +628,7 @@ fn parse_presentation_slide_rids(bytes: &[u8]) -> Result<Vec<String>> {
             Ok(Event::Empty(ref e)) => {
                 if in_sld_id_lst
                     && e.local_name().as_ref() == b"sldId"
-                    && let Some(rid) = attr_rel_id(e)
+                    && let Some(rid) = rel_id_or_bare_id(e)
                 {
                     rids.push(rid);
                 }
@@ -1037,7 +1037,7 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
                         table_rows = Some(read_drawingml_table(reader)?);
                     }
                     b"chart" if chart_rid.is_none() => {
-                        chart_rid = attr_rel_id(e);
+                        chart_rid = rel_id_or_bare_id(e);
                     }
                     _ => {}
                 }
@@ -1049,7 +1049,7 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
                         (top, left) = attr_offset(e);
                     }
                     b"chart" if chart_rid.is_none() => {
-                        chart_rid = attr_rel_id(e);
+                        chart_rid = rel_id_or_bare_id(e);
                     }
                     _ => {}
                 }
@@ -1612,18 +1612,9 @@ fn format_chart_number(raw: &str) -> String {
     trimmed.to_string()
 }
 
-fn attr_rel_id(e: &BytesStart<'_>) -> Option<String> {
-    let mut fallback: Option<String> = None;
-    for attr in e.attributes().flatten() {
-        let key = attr.key.as_ref();
-        if key == b"r:id" || (key.contains(&b':') && attr.key.local_name().as_ref() == b"id") {
-            return Some(decode_attr_value(attr.value.as_ref()));
-        }
-        if key == b"id" && fallback.is_none() {
-            fallback = Some(decode_attr_value(attr.value.as_ref()));
-        }
-    }
-    fallback
+/// The prefixed relationship id, else a bare `id`.
+fn rel_id_or_bare_id(e: &BytesStart<'_>) -> Option<String> {
+    attr_rel_id(e).or_else(|| attr_str(e, b"id"))
 }
 
 /// Copy a `<p:cNvPr>` element's `name` and `descr`, where present.
