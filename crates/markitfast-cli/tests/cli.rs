@@ -478,7 +478,11 @@ fn data_and_file_uris_are_sources() {
 #[test]
 fn uri_sources_are_parsed_like_markitdown() {
     let path = fixture("people.csv").canonicalize().unwrap();
-    let path = path.display();
+    let mut path = path.to_str().unwrap().to_owned();
+    // `\\?\C:\dir` is not a URI path; the URI form is `/C:/dir`.
+    if let Some(local) = path.strip_prefix(r"\\?\") {
+        path = format!("/{}", local.replace('\\', "/"));
+    }
     for uri in [
         format!("FILE://{path}"),
         format!("file://{path}?version=2"),
