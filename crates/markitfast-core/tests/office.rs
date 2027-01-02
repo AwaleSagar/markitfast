@@ -1081,6 +1081,41 @@ fn docx_omml_function_names_with_limits_and_scripts() {
 }
 
 #[test]
+fn docx_drops_table_rows_deleted_by_tracked_changes() {
+    let row = |pr: &str, text: &str| format!("<w:tr>{pr}<w:tc><w:p>{text}</w:p></w:tc></w:tr>");
+    let kept = |t: &str| format!("<w:r><w:t>{t}</w:t></w:r>");
+    let gone = |t: &str| format!("<w:del><w:r><w:delText>{t}</w:delText></w:r></w:del>");
+    let rows = [
+        row("<w:trPr><w:tblHeader/></w:trPr>", &kept("Head")),
+        row(r#"<w:trPr><w:del w:id="1"/></w:trPr>"#, &gone("old")),
+        row(
+            r#"<w:trPr><w:del w:id="2"></w:del></w:trPr>"#,
+            &gone("older"),
+        ),
+        row(r#"<w:trPr><w:ins w:id="3"/></w:trPr>"#, &kept("new")),
+    ]
+    .concat();
+    let doc_xml = format!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>{rows}</w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let docx = build_zip(&[(
+        "word/document.xml",
+        doc_xml.as_bytes(),
+        CompressionMethod::Deflated,
+    )])
+    .unwrap();
+
+    let result = MarkItFast::new()
+        .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+        .unwrap();
+
+    assert_eq!(
+        result.markdown.trim(),
+        "| Head |\n| --- |\n| new |\n\nAfter"
+    );
+}
+
+#[test]
 fn docx_omml_hidden_degree_bar_position_and_group_characters() {
     let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
     let rad = |val: &str| {

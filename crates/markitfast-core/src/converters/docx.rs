@@ -1972,6 +1972,7 @@ fn read_table_row(
                 let local = e.local_name();
                 match local.as_ref() {
                     b"trPr" => in_tr_pr = true,
+                    b"del" if in_tr_pr => return skip_deleted_row(reader),
                     b"tblHeader" if in_tr_pr => {
                         if toggle_val_enabled(e) {
                             is_header = true;
@@ -1988,8 +1989,12 @@ fn read_table_row(
                 }
             }
             Ok(Event::Empty(ref e)) => {
-                if in_tr_pr && e.local_name().as_ref() == b"tblHeader" && toggle_val_enabled(e) {
-                    is_header = true;
+                if in_tr_pr {
+                    match e.local_name().as_ref() {
+                        b"del" => return skip_deleted_row(reader),
+                        b"tblHeader" if toggle_val_enabled(e) => is_header = true,
+                        _ => {}
+                    }
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -2007,6 +2012,13 @@ fn read_table_row(
     }
 
     Ok((is_header, cells))
+}
+
+/// Drop the rest of a row that a tracked change deleted, as mammoth does.
+/// A row without cells is left out of the table.
+fn skip_deleted_row(reader: &mut XmlReader<&[u8]>) -> Result<(bool, Vec<String>)> {
+    skip_element(reader, b"tr")?;
+    Ok((false, Vec::new()))
 }
 
 fn read_table_cell(
