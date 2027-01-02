@@ -878,7 +878,7 @@ version = "0.3.0"
 dependencies = [
  "fax",
  "rten",
- "rten-tensor",
+ "rten-tensor 0.28.0",
  "serde_json",
  "thiserror",
  "zune-jpeg",
@@ -1316,12 +1316,12 @@ checksum = "43c230fa4ade87c913f61dbd911b7eb0d49460ceff3f1e4fabc837fac191137c"
 dependencies = [
  "num_cpus",
  "rayon",
- "rten-base",
+ "rten-base 0.24.0",
  "rten-gemm",
  "rten-onnx",
  "rten-shape-inference",
  "rten-simd",
- "rten-tensor",
+ "rten-tensor 0.24.0",
  "rten-vecmath",
  "rustc-hash",
  "smallvec",
@@ -1339,15 +1339,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rten-base"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "718b3ecab8cc677a15a978e7a232a35c48a108f09c1c02214c6980a5f2b3e851"
+
+[[package]]
 name = "rten-gemm"
 version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a81a0ca209fb5ce21bd17efa0bd287d5881c6cebfbff0b21c4294a1a14a9e"
 dependencies = [
  "rayon",
- "rten-base",
+ "rten-base 0.24.0",
  "rten-simd",
- "rten-tensor",
+ "rten-tensor 0.24.0",
 ]
 
 [[package]]
@@ -1357,12 +1363,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "23086eef75bfb55278cb0b45cf9f5a877d466d914914aafebee4ffca9b24d20c"
 
 [[package]]
+name = "rten-parallel"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa535561ed1dc9e878aed0ff50280d588a4f91996873978c9f64532450386e08"
+dependencies = [
+ "rayon",
+ "rten-base 0.28.0",
+]
+
+[[package]]
 name = "rten-shape-inference"
 version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8e8a913c7ca40e2bfbb2a0cd447cce56b33ab19435f56693271a2ef37cf58984"
 dependencies = [
- "rten-tensor",
+ "rten-tensor 0.24.0",
  "smallvec",
 ]
 
@@ -1379,7 +1395,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05dc744a270aa32d154f1a3df8e48740ccc1be9dfbcf23295ada66d83aa98de6"
 dependencies = [
  "rayon",
- "rten-base",
+ "rten-base 0.24.0",
+ "smallvec",
+ "typeid",
+]
+
+[[package]]
+name = "rten-tensor"
+version = "0.28.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2fcfdd96084216840a4be918add09f09b6a5c9532dbb8ce4ce70d99c783ab10d"
+dependencies = [
+ "rayon",
+ "rten-base 0.28.0",
+ "rten-parallel",
  "smallvec",
  "typeid",
 ]
@@ -1390,7 +1419,7 @@ version = "0.24.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9574ddebf5671bc08ceb76e2e1638fadc57fdeff318634eab2c29e9a803cff64"
 dependencies = [
- "rten-base",
+ "rten-base 0.24.0",
  "rten-simd",
 ]
 
