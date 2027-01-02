@@ -229,7 +229,7 @@ pub struct Args {
     pub warn_scanned_pages: bool,
     /// `--fail-on-scanned-pages`: like `--warn-scanned-pages`, then exit with status 1.
     pub fail_on_scanned_pages: bool,
-    /// `--email-details`: add Cc, date and attachment names to `.msg` output.
+    /// `--email-details`: add Cc, Bcc, date and attachment names to `.msg` output.
     pub email_details: bool,
     /// The optional positional `filename`.
     pub filename: Option<String>,

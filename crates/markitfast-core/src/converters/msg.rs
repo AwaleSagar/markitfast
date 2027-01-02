@@ -5,8 +5,9 @@
 //! `PR_MESSAGE_CODEPAGE` / `PR_INTERNET_CPID`) encodings, plus HTML body
 //! delegation (`PR_HTML`) through [`ConversionContext::convert_nested`].
 //!
-//! [`ConversionOptions::email_details`] adds Cc, the date and attachment names,
-//! which `markitdown` does not print, and shows Exchange senders by SMTP address.
+//! [`ConversionOptions::email_details`] adds Cc, Bcc, the date and attachment
+//! names, which `markitdown` does not print, and shows Exchange senders by SMTP
+//! address.
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -53,6 +54,8 @@ const TAG_SUBJECT: &str = "0037";
 const TAG_BODY: &str = "1000";
 /// `PR_HTML`
 const TAG_HTML: &str = "1013";
+/// `PR_DISPLAY_BCC`
+const TAG_BCC: &str = "0e02";
 /// `PR_DISPLAY_CC`
 const TAG_CC: &str = "0e03";
 /// `PR_ATTACH_LONG_FILENAME`, `PR_ATTACH_FILENAME` and `PR_DISPLAY_NAME`, best first.
@@ -199,7 +202,7 @@ impl Converter for OutlookMsgConverter {
                 read_html_body_fallback(&mut comp, &root_streams, body_cp, max_stream_bytes, ctx)?;
         }
 
-        let (mut cc, mut date, mut attachments) = (None, None, Vec::new());
+        let (mut cc, mut bcc, mut date, mut attachments) = (None, None, None, Vec::new());
         if ctx.options().email_details {
             // Exchange senders are stored as X.500 names (`/O=.../CN=...`).
             if from.as_deref().is_some_and(|v| v.starts_with('/'))
@@ -218,6 +221,16 @@ impl Converter for OutlookMsgConverter {
                 &mut comp,
                 &root_streams,
                 TAG_CC,
+                header_cp,
+                max_stream_bytes,
+                ctx,
+            )?
+            .map(|v| single_line(&v));
+            // Sent items and drafts keep their blind-copy recipients.
+            bcc = read_string_property(
+                &mut comp,
+                &root_streams,
+                TAG_BCC,
                 header_cp,
                 max_stream_bytes,
                 ctx,
@@ -242,6 +255,11 @@ impl Converter for OutlookMsgConverter {
         }
         if let Some(ref val) = cc {
             out.push_str("**Cc:** ");
+            out.push_str(val);
+            out.push('\n');
+        }
+        if let Some(ref val) = bcc {
+            out.push_str("**Bcc:** ");
             out.push_str(val);
             out.push('\n');
         }
@@ -788,7 +806,7 @@ mod tests {
     }
 
     #[test]
-    fn email_details_adds_cc_date_and_attachment_names() {
+    fn email_details_adds_cc_bcc_date_and_attachment_names() {
         // 2024-02-29 23:59:58 UTC as a FILETIME.
         let sent: u64 = (1_709_251_198 + 11_644_473_600) * 10_000_000;
         let mut props = properties_bytes(&[]);
@@ -804,6 +822,7 @@ mod tests {
         for (path, data) in [
             ("/__properties_version1.0", props),
             ("/__substg1.0_0E03001F", utf16le("carol@example.com")),
+            ("/__substg1.0_0E02001F", utf16le("dan@example.com")),
             ("/__substg1.0_0037001F", utf16le("Report")),
             ("/__substg1.0_1000001F", utf16le("Body")),
             (
@@ -844,7 +863,8 @@ mod tests {
         let detailed = OutlookMsgConverter.convert(&raw, &info, &options).unwrap();
         assert_eq!(
             detailed.markdown,
-            "# Email Message\n\n**Cc:** carol@example.com\n**Subject:** Report\n\
+            "# Email Message\n\n**Cc:** carol@example.com\n**Bcc:** dan@example.com\n\
+             **Subject:** Report\n\
              **Date:** 2024-02-29 23:59:58 UTC\n\n## Attachments\n\n\
              - quarterly report.pdf\n- notes.txt\n- Fwd: minutes\n- (unnamed attachment)\n\n\
              ## Content\n\nBody"

@@ -184,7 +184,7 @@ pub struct ConversionOptions {
     ///
     /// Off by default. It never changes the Markdown output.
     pub warn_on_scanned_pages: bool,
-    /// When `true`, add Cc, the date and attachment names to Outlook `.msg`
+    /// When `true`, add Cc, Bcc, the date and attachment names to Outlook `.msg`
     /// output, and show Exchange senders by SMTP address.
     ///
     /// Off by default, so default output stays identical to MarkItDown.

@@ -9,7 +9,7 @@ breaking changes.
 
 ### Added
 
-- Opt-in Cc, date and attachment names for Outlook `.msg` files: `--email-details` in the
+- Opt-in Cc, Bcc, date and attachment names for Outlook `.msg` files: `--email-details` in the
   CLI and `ConversionOptions::email_details` in Rust. Default output is unchanged. Rust
   struct literals for `ConversionOptions` need the new field unless they use struct update
   syntax (#24).
