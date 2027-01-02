@@ -873,6 +873,21 @@ fn ragged_table(size: usize) -> String {
 }
 
 #[test]
+fn html_colspan_cells_count_toward_the_padding_budget() {
+    // One row is never ragged, yet these spans expand to over 8M empty cells.
+    let html = format!(
+        "<table><tr>{}</tr></table>",
+        "<td colspan=64>".repeat(140_000)
+    );
+    let result =
+        MarkItFast::new().convert_bytes(html.as_bytes(), &StreamInfo::with_extension(".html"));
+    assert!(matches!(
+        result,
+        Err(Error::TablePaddingLimitExceeded { .. })
+    ));
+}
+
+#[test]
 fn ragged_html_tables_share_one_padding_budget() {
     let md = MarkItFast::new();
     let html = StreamInfo::with_extension(".html");

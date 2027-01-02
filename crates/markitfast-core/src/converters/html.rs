@@ -123,7 +123,7 @@ fn title_selector() -> Option<&'static Selector> {
 ///
 /// Returns [`Error::NestingDepthExceeded`] when HTML nesting exceeds the maximum depth
 /// and [`ConversionOptions::strict`] is `true`, or [`Error::TablePaddingLimitExceeded`]
-/// when padding ragged tables needs too many cells.
+/// when `colspan` and ragged tables need too many empty cells.
 pub fn convert_html_str(
     html: &str,
     options: &ConversionOptions,
@@ -1072,6 +1072,10 @@ impl HtmlWalker<'_> {
                 .and_then(|s| s.trim().parse::<usize>().ok())
                 .unwrap_or(1)
                 .clamp(1, MAX_TABLE_COLSPAN);
+            // A few bytes of markup make up to 63 empty cells, so they count as padding.
+            self.budget
+                .charge(colspan - 1)
+                .map_err(|_| WalkError::TableBudgetExceeded)?;
 
             cells.push(collapsed);
             for _ in 1..colspan {
