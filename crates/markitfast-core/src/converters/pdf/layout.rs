@@ -896,8 +896,21 @@ pub(crate) fn reconstruct_prose_blocks(lines: &[VisualLine], body_fs: f64) -> Ve
             continue;
         }
 
+        // A sentence that wraps before a year (`... published in` / `2017. The`)
+        // looks like a numbered item. It is not one if it follows a full,
+        // unfinished line.
+        let wraps_before_year = starts_with_year(text)
+            && !cur_para.is_empty()
+            && prev_line.is_some_and(|prev| {
+                let dy = line.y0 - prev.y0;
+                dy > 0.0
+                    && dy <= median_dy * 1.32
+                    && (prev.x1 - col_left) >= col_width * 0.72
+                    && !prev.full_text().trim_end().ends_with(['.', '?', '!', ':'])
+            });
+
         // Bullet or numbered list item detection.
-        if let Some(normalized_item) = normalize_list_line(text) {
+        if !wraps_before_year && let Some(normalized_item) = normalize_list_line(text) {
             flush_para(&mut cur_para, &mut cur_is_list, &mut blocks);
             cur_para.push_str(&normalized_item);
             cur_is_list = true;
@@ -1109,6 +1122,16 @@ fn normalize_list_line(text: &str) -> Option<String> {
     None
 }
 
+/// Returns `true` if `s` starts with a year from 1900 to 2099 followed by `.` or `)`.
+fn starts_with_year(s: &str) -> bool {
+    s.split_once(['.', ')']).is_some_and(|(year, _)| {
+        year.len() == 4
+            && year
+                .parse::<u16>()
+                .is_ok_and(|y| (1900..=2099).contains(&y))
+    })
+}
+
 /// Returns `true` if `s` is a standalone MasterFormat partial numbering token (`.1`, `.2`, `.10`).
 fn is_partial_numbering_token(s: &str) -> bool {
     let Some(rest) = s.strip_prefix('.') else {
@@ -1250,6 +1273,74 @@ pub(crate) fn render_blocks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Body lines 14 pt apart, each `(text, right edge)`.
+    fn prose_lines(rows: &[(&str, f64)]) -> Vec<VisualLine> {
+        let mut y0 = 100.0;
+        rows.iter()
+            .map(|&(text, x1)| {
+                let y1 = y0 + 10.0;
+                let line = VisualLine {
+                    segments: vec![LineSegment {
+                        text: text.to_string(),
+                        x0: 72.0,
+                        y0,
+                        x1,
+                        y1,
+                        font_size: 10.0,
+                        is_bold: false,
+                    }],
+                    x0: 72.0,
+                    y0,
+                    x1,
+                    y1,
+                    font_size: 10.0,
+                    is_bold: false,
+                };
+                y0 += 14.0;
+                line
+            })
+            .collect()
+    }
+
+    fn render_prose(rows: &[(&str, f64)]) -> Vec<String> {
+        reconstruct_prose_blocks(&prose_lines(rows), 10.0)
+            .into_iter()
+            .map(|block| match block {
+                LayoutBlock::Paragraph(text) => format!("p:{text}"),
+                LayoutBlock::ListItem(text) => format!("li:{text}"),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn year_at_a_line_wrap_does_not_start_a_list() {
+        assert_eq!(
+            render_prose(&[
+                ("The model was first described in", 500.0),
+                ("2017. It has been widely used since.", 300.0),
+            ]),
+            ["p:The model was first described in 2017. It has been widely used since."]
+        );
+    }
+
+    #[test]
+    fn numbered_items_after_a_short_or_finished_line_stay_list_items() {
+        for (first, right) in [
+            ("References", 130.0),
+            ("The sources are listed here.", 500.0),
+        ] {
+            assert_eq!(
+                render_prose(&[(first, right), ("2017. Attention", 500.0)]),
+                [format!("p:{first}"), "li:2017. Attention".to_string()]
+            );
+        }
+        assert_eq!(
+            render_prose(&[("The steps to follow are these", 500.0), ("1. Open", 130.0)]),
+            ["p:The steps to follow are these", "li:1. Open"]
+        );
+    }
 
     #[test]
     fn partial_numbering_merge_matches_markitdown() {
