@@ -418,7 +418,10 @@ impl HtmlWalker<'_> {
                 && is_ignorable_whitespace(prev_kind, kind, || {
                     child.next_sibling().map(|next| classify_node(next.value()))
                 })
-                && parent.value().name() != "u";
+                && parent.value().name() != "u"
+                && !(keeps_blank_content(parent.value().name())
+                    && child.prev_sibling().is_none()
+                    && child.next_sibling().is_none());
             prev_kind = Some(kind);
             if ignorable {
                 continue;
@@ -1261,6 +1264,12 @@ fn is_ignorable_whitespace(
     }
     prev.is_none_or(|k| k == ChildKind::BlockOrStripped)
         || next().is_none_or(|k| k == ChildKind::BlockOrStripped)
+}
+
+/// Whether `markdownify` keeps the text of a `tag` element that holds only whitespace,
+/// as in `a<span> </span>b`. It drops blank links, code spans and quotes, and blocks.
+fn keeps_blank_content(tag: &str) -> bool {
+    !is_block_tag(tag) && !matches!(tag, "a" | "code" | "kbd" | "samp" | "q")
 }
 
 struct TableRow {

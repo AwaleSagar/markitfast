@@ -26,6 +26,29 @@ fn golden_text(rel: &str) -> std::io::Result<String> {
 }
 
 #[test]
+fn html_keeps_the_space_inside_a_whitespace_only_inline_element() {
+    // Word, mail clients and syntax highlighters often wrap a space on its own.
+    for (html, expected) in [
+        ("<p>foo<span> </span>bar</p>", "foo bar"),
+        ("<p>foo<font><span> </span></font>bar</p>", "foo bar"),
+        ("<p>foo <span> </span> bar</p>", "foo bar"),
+        ("<p><b>foo</b><span> </span><i>bar</i></p>", "**foo** *bar*"),
+        (
+            "<p><code><span>let</span><span> </span><span>x</span></code></p>",
+            "`let x`",
+        ),
+        ("<div><p>a</p><span> </span><p>b</p></div>", "a\n\nb"),
+        // markdownify drops blank formatting elements and links entirely.
+        ("<p>foo<b> </b>bar<a href=\"u\"> </a>baz</p>", "foobarbaz"),
+    ] {
+        let markdown = convert_html_str(html, &ConversionOptions::default())
+            .unwrap()
+            .markdown;
+        assert_eq!(markdown, expected, "{html}");
+    }
+}
+
+#[test]
 fn html_keeps_links_and_images_intact_around_brackets_and_backslashes() {
     let html = concat!(
         r#"<p><a href="https://e.com/a">see ] here</a> <a href="https://e.com/b">[ open</a> "#,
