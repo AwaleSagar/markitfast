@@ -589,7 +589,13 @@ fn ocr_needs_the_ocr_feature() {
     assert_eq!(out(&o), "");
     assert_eq!(
         err(&o),
-        "markitfast: format '.pdf' requires the 'ocr' feature to be enabled\n"
+        "markitfast: --ocr=tesseract requires the 'ocr' feature to be enabled\n"
+    );
+    // The flag is blamed, not the input, which need not be a PDF.
+    let o = run(&["--ocr=llm", fixture("people.csv").to_str().unwrap()]);
+    assert_eq!(
+        err(&o),
+        "markitfast: --ocr=llm requires the 'ocr' feature to be enabled\n"
     );
 }
 
@@ -631,7 +637,7 @@ fn ocr_builtin_needs_its_feature() {
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(
         err(&o),
-        "markitfast: format '.pdf' requires the 'ocr-builtin' feature to be enabled\n"
+        "markitfast: --ocr=builtin requires the 'ocr-builtin' feature to be enabled\n"
     );
 }
 
@@ -650,7 +656,7 @@ fn ocr_llm_needs_the_llm_feature() {
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(
         err(&o),
-        "markitfast: format '.pdf' requires the 'llm' feature to be enabled\n"
+        "markitfast: --ocr=llm requires the 'llm' feature to be enabled\n"
     );
 }
 

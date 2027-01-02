@@ -133,7 +133,8 @@ fn run(args: &Args) -> Result<ExitCode, RunError> {
     if let Some(language) = args.ocr_language.as_deref() {
         conversion = conversion.with_language(language);
     }
-    let mut md = options::build_converter(conversion, args.ocr.as_deref())?;
+    let mut md = options::build_converter(conversion, args.ocr.as_deref())
+        .map_err(|e| ocr_setup_error(args.ocr.as_deref(), e))?;
     options::register_service(&mut md, service);
 
     let result = match args.filename.as_deref() {
@@ -159,6 +160,17 @@ fn run(args: &Args) -> Result<ExitCode, RunError> {
 
     write_output(args, &result.markdown)?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// A missing feature found while setting up `--ocr` is the flag's fault: the
+/// library's wording names a `.pdf` format, whatever the input is.
+fn ocr_setup_error(backend: Option<&str>, error: Error) -> RunError {
+    match (backend, error) {
+        (Some(backend), Error::FeatureDisabled { feature, .. }) => RunError::Failed(format!(
+            "--ocr={backend} requires the '{feature}' feature to be enabled"
+        )),
+        (_, error) => error.into(),
+    }
 }
 
 /// `MarkItDown.convert(source)`: URI schemes first, otherwise a local path.
