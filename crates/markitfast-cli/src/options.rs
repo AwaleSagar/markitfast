@@ -379,7 +379,9 @@ pub fn decode_data_uri(uri: &str) -> Result<(Vec<u8>, StreamInfo), RunError> {
     for part in parts {
         if part.eq_ignore_ascii_case("base64") {
             is_base64 = true;
-        } else if let Some(value) = part.strip_prefix("charset=") {
+        } else if let Some((key, value)) = part.split_once('=')
+            && key.eq_ignore_ascii_case("charset")
+        {
             charset = Some(value.to_owned());
         }
     }
@@ -572,6 +574,9 @@ mod tests {
         assert_eq!(bytes, b"hi");
         assert_eq!(info.mimetype.as_deref(), Some("text/plain"));
         assert_eq!(info.charset.as_deref(), Some("utf-8"));
+        // Parameter names are case-insensitive.
+        let (_, info) = decode_data_uri("data:text/plain;CharSet=cp1252,x").unwrap();
+        assert_eq!(info.charset.as_deref(), Some("cp1252"));
         let (bytes, _) = decode_data_uri("data:,a%20b").unwrap();
         assert_eq!(bytes, b"a b");
         // A raw `#` starts the fragment; an escaped one is data.
