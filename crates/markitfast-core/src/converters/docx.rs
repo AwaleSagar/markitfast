@@ -1344,6 +1344,52 @@ fn read_paragraph_props(
     Ok(())
 }
 
+/// Characters of the Symbol font from 0x20 to 0x7E, following Adobe's encoding.
+/// `\0` marks a code without a Unicode character.
+const SYMBOL_FONT_LOW: &str = concat!(
+    " !∀#∃%&∋()∗+,−./0123456789:;<=>?",
+    "≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_",
+    "\0αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼",
+);
+
+/// Characters of the Symbol font from 0xA0, laid out as [`SYMBOL_FONT_LOW`].
+const SYMBOL_FONT_HIGH: &str = concat!(
+    "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓",
+    "°±″≥×∝∂•÷≠≡≈…\0\0↵",
+    "ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉",
+    "∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓",
+    "◊〈®©™∑\0\0\0\0\0\0\0\0\0\0",
+    "\0〉∫⌠\0⌡",
+);
+
+/// Add the character of a `w:sym` element. As in mammoth, one that has no known
+/// Unicode equivalent is dropped. Only the Symbol font is mapped.
+fn push_symbol(e: &BytesStart<'_>, style: RunStyle, pieces: &mut Vec<InlinePiece>) {
+    if attr_by_local(e, b"font").as_deref() != Some("Symbol") {
+        return;
+    }
+    let Some(code) = attr_by_local(e, b"char").and_then(|c| u32::from_str_radix(&c, 16).ok())
+    else {
+        return;
+    };
+    // Word may move symbol font codes into the private use area at U+F000.
+    let code = match code {
+        0xF000..=0xF0FF => code - 0xF000,
+        _ => code,
+    };
+    let (table, first) = match code {
+        0x20..=0x7E => (SYMBOL_FONT_LOW, 0x20),
+        0xA0..=0xFF => (SYMBOL_FONT_HIGH, 0xA0),
+        _ => return,
+    };
+    let symbol = usize::try_from(code - first)
+        .ok()
+        .and_then(|index| table.chars().nth(index));
+    if let Some(symbol) = symbol.filter(|&c| c != '\0') {
+        push_inline_text(pieces, style, symbol.encode_utf8(&mut [0; 4]));
+    }
+}
+
 fn read_run(
     reader: &mut XmlReader<&[u8]>,
     state: &mut RenderState<'_>,
@@ -1373,6 +1419,7 @@ fn read_run(
                     b"tab" => push_inline_text(pieces, style, " "),
                     b"br" | b"cr" => push_inline_text(pieces, style, "\n"),
                     b"noBreakHyphen" => push_inline_text(pieces, style, "-"),
+                    b"sym" => push_symbol(e, style, pieces),
                     b"drawing" => {
                         if let Some(img_md) = read_drawing_image(reader, b"drawing", state)? {
                             pieces.push(InlinePiece::Raw(img_md));
@@ -1404,6 +1451,7 @@ fn read_run(
                     b"tab" => push_inline_text(pieces, style, " "),
                     b"br" | b"cr" => push_inline_text(pieces, style, "\n"),
                     b"noBreakHyphen" => push_inline_text(pieces, style, "-"),
+                    b"sym" => push_symbol(e, style, pieces),
                     b"footnoteReference" => handle_footnote_ref(e, state, pieces),
                     b"endnoteReference" => handle_endnote_ref(e, state, pieces),
                     b"commentReference" => handle_comment_ref(e, state, pieces),

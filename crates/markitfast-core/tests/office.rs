@@ -1126,6 +1126,48 @@ fn docx_drops_table_rows_deleted_by_tracked_changes() {
 }
 
 #[test]
+fn docx_keeps_symbol_font_characters() {
+    // Word stores characters from Insert > Symbol as `w:sym`, often offset by 0xF000.
+    let sym =
+        |font: &str, code: &str| format!(r#"<w:r><w:sym w:font="{font}" w:char="{code}"/></w:r>"#);
+    let text = |t: &str| format!(r#"<w:r><w:t xml:space="preserve">{t}</w:t></w:r>"#);
+    let paragraph = [
+        sym("Symbol", "F061"),
+        text(" "),
+        sym("Symbol", "F0B3"),
+        text(" 5 "),
+        sym("Symbol", "B1"),
+        r#"<w:r><w:sym w:font="Symbol" w:char="F0E5"></w:sym></w:r>"#.to_string(),
+        // Unmapped codes, unknown fonts and bad values are dropped, as mammoth does.
+        sym("Symbol", "F0E6"),
+        sym("Symbol", "F010"),
+        sym("No Such Font", "F061"),
+        sym("Symbol", "nonsense"),
+        text(" "),
+        // The last codes of the table's ranges.
+        sym("Symbol", "F07E"),
+        sym("Symbol", "F0DF"),
+        sym("Symbol", "F0F5"),
+    ]
+    .concat();
+    let doc_xml = format!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>{paragraph}</w:p></w:body></w:document>"#
+    );
+    let docx = build_zip(&[(
+        "word/document.xml",
+        doc_xml.as_bytes(),
+        CompressionMethod::Deflated,
+    )])
+    .unwrap();
+
+    let result = MarkItFast::new()
+        .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+        .unwrap();
+
+    assert_eq!(result.markdown.trim(), "α ≥ 5 ±∑ ∼⇓⌡");
+}
+
+#[test]
 fn docx_omml_hidden_degree_bar_position_and_group_characters() {
     let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
     let rad = |val: &str| {
