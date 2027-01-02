@@ -487,6 +487,13 @@ impl HtmlWalker<'_> {
             } else {
                 "\n\n---\n\n"
             }),
+            // A code span shows markup literally, so keep only the text, as markdownify does.
+            "strong" | "b" | "em" | "i" | "del" | "s" | "strike" | "u" | "code" | "kbd"
+            | "samp"
+                if state.in_code =>
+            {
+                self.render_children(el, base_url, state, out)?;
+            }
             "strong" | "b" => {
                 self.render_children(el, base_url, state, out)?;
                 wrap_inline_chomp(out, start, "**", "**", false);
@@ -1799,6 +1806,20 @@ mod tests {
                 "<a href=\"https://example.org\"><p>https://example.org</p></a>",
                 "<https://example.org>",
             ),
+        ] {
+            let res = convert_html_str(html, &opts).unwrap();
+            assert_eq!(res.markdown, expected, "{html}");
+        }
+    }
+
+    #[test]
+    fn writes_no_formatting_markup_inside_code_spans() {
+        let opts = ConversionOptions::default();
+        for (html, expected) in [
+            ("<code><b>a</b> <em>b</em> <del>c</del></code>", "`a b c`"),
+            ("<code>Vec&lt;<i>T</i>&gt;</code>", "`Vec<T>`"),
+            ("<kbd><kbd>Ctrl</kbd>+<kbd>C</kbd></kbd>", "`Ctrl+C`"),
+            ("<samp><strong><u>ok</u></strong></samp>", "`ok`"),
         ] {
             let res = convert_html_str(html, &opts).unwrap();
             assert_eq!(res.markdown, expected, "{html}");
