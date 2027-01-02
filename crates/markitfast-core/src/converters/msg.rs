@@ -645,11 +645,16 @@ fn try_decode_with_codepage(data: &[u8], cp: u32) -> Option<String> {
         other => {
             let cp16 = u16::try_from(other).ok()?;
             let enc = codepage::to_encoding(cp16)?;
-            let (_probe, had_errors) = enc.decode_without_bom_handling(data);
+            let (decoded, had_errors) = enc.decode_without_bom_handling(data);
             if had_errors {
                 return None;
             }
-            Some(decode_windows_codepage(data, cp16))
+            // A byte-order mark overrides the declared code page. Without one the
+            // first decode is already the result, so do not decode a second time.
+            if encoding_rs::Encoding::for_bom(data).is_some() {
+                return Some(decode_windows_codepage(data, cp16));
+            }
+            Some(decoded.into_owned())
         }
     }
 }
@@ -749,6 +754,14 @@ mod tests {
             res.markdown,
             "# Email Message\n\n**From:** alice@example.com\n**To:** bob@example.com\n**Subject:** Hello World\n\n## Content\n\nLine 1\nLine 2"
         );
+    }
+
+    #[test]
+    fn byte_order_mark_overrides_the_declared_code_page() {
+        let decode = |data: &[u8]| try_decode_with_codepage(data, 1252);
+        assert_eq!(decode(b"\xc3\xa9").as_deref(), Some("\u{00C3}\u{00A9}"));
+        assert_eq!(decode(b"\xef\xbb\xbf\xc3\xa9").as_deref(), Some("\u{00E9}"));
+        assert_eq!(decode(b"\xff\xfe\xe9\x00").as_deref(), Some("\u{00E9}"));
     }
 
     #[test]
