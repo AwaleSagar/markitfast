@@ -7,7 +7,8 @@
 //!
 //! [`ConversionOptions::email_details`] adds Cc, Bcc, the date and attachment
 //! names, which `markitdown` does not print, and shows Exchange senders by SMTP
-//! address. Hidden attachments, such as signature logos, are marked `(hidden)`.
+//! address. A missing sender address is filled from the SMTP address or the sender
+//! name. Hidden attachments, such as signature logos, are marked `(hidden)`.
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -50,6 +51,8 @@ const PR_INTERNET_CPID: u32 = 0x3FDE;
 
 /// `PR_SENDER_EMAIL_ADDRESS`
 const TAG_SENDER: &str = "0c1f";
+/// `PidTagSenderName`
+const TAG_SENDER_NAME: &str = "0c1a";
 /// `PidTagSenderSmtpAddress`
 const TAG_SENDER_SMTP: &str = "5d01";
 /// `PR_DISPLAY_TO`
@@ -216,18 +219,25 @@ impl Converter for OutlookMsgConverter {
 
         let (mut cc, mut bcc, mut date, mut attachments) = (None, None, None, Vec::new());
         if ctx.options().email_details {
-            // Exchange senders are stored as X.500 names (`/O=.../CN=...`).
-            if from.as_deref().is_some_and(|v| v.starts_with('/'))
-                && let Some(smtp) = read_string_property(
+            // Exchange senders are stored as X.500 names (`/O=.../CN=...`), and some
+            // messages have no sender address at all.
+            let tags: &[&str] = match from.as_deref() {
+                None => &[TAG_SENDER_SMTP, TAG_SENDER_NAME],
+                Some(v) if v.starts_with('/') => &[TAG_SENDER_SMTP],
+                Some(_) => &[],
+            };
+            for tag in tags {
+                if let Some(sender) = read_string_property(
                     &mut comp,
                     &root_streams,
-                    TAG_SENDER_SMTP,
+                    tag,
                     header_cp,
                     max_stream_bytes,
                     ctx,
-                )?
-            {
-                from = Some(single_line(&smtp));
+                )? {
+                    from = Some(single_line(&sender));
+                    break;
+                }
             }
             cc = read_string_property(
                 &mut comp,
@@ -945,6 +955,29 @@ mod tests {
             ("__substg1.0_5D01001F", &smtp),
         ];
         assert!(convert(&direct, &options).contains("**From:** bob@example.com\n"));
+    }
+
+    #[test]
+    fn email_details_falls_back_when_sender_address_is_missing() {
+        let smtp = utf16le("alice@example.com");
+        let name = utf16le("Alice Example");
+        let info = StreamInfo::with_extension("msg");
+        let options = ConversionOptions::default().with_email_details(true);
+        let convert = |streams: &[(&str, &[u8])], options: &ConversionOptions| {
+            OutlookMsgConverter
+                .convert(&build_msg(streams), &info, options)
+                .unwrap()
+                .markdown
+        };
+        let both: [(&str, &[u8]); 2] = [
+            ("__substg1.0_5D01001F", &smtp),
+            ("__substg1.0_0C1A001F", &name),
+        ];
+
+        assert!(convert(&both, &options).contains("**From:** alice@example.com\n"));
+        assert!(convert(&both[1..], &options).contains("**From:** Alice Example\n"));
+        // The default output stays what `markitdown` prints.
+        assert!(!convert(&both, &ConversionOptions::default()).contains("**From:**"));
     }
 
     #[test]
