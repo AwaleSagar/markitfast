@@ -1127,9 +1127,17 @@ fn is_bullet_item(s: &str) -> bool {
     s.starts_with("* ") || s.starts_with("- ")
 }
 
+/// Returns `true` if the trimmed line `s` opens a Markdown heading or code fence,
+/// as OCR transcriptions can.
+fn is_heading_or_fence(s: &str) -> bool {
+    let level = s.bytes().take_while(|&b| b == b'#').count();
+    let is_heading = (1..=6).contains(&level) && s.as_bytes().get(level) == Some(&b' ');
+    is_heading || s.starts_with("```")
+}
+
 /// Merge standalone MasterFormat partial numbering lines (`.1\nText` -> `.1 Text`),
 /// following Microsoft MarkItDown `v0.1.10` except that a number is never merged
-/// with another number, a table row or a bullet item.
+/// with another number, a table row, a bullet item, a heading or a code fence.
 pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
@@ -1145,9 +1153,13 @@ pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
             }
             // Another number is not this one's clause. MarkItDown joins them
             // (`.1 .2`), which strips `.2` from the text it numbers. Nor is
-            // a table row or bullet item: text before its marker breaks it.
+            // a table row, bullet item, heading or code fence: text before
+            // its marker breaks it.
             if let Some(next_line) = lines.get(j).map(|next| next.trim()).filter(|next| {
-                !is_partial_numbering_token(next) && !is_table_row(next) && !is_bullet_item(next)
+                !is_partial_numbering_token(next)
+                    && !is_table_row(next)
+                    && !is_bullet_item(next)
+                    && !is_heading_or_fence(next)
             }) {
                 out.push(format!("{stripped} {next_line}"));
                 i = j + 1;
@@ -1263,6 +1275,14 @@ mod tests {
         for input in [".1\n\n* Bolts\n* Nuts", ".1\n- Bolts"] {
             assert_eq!(merge_partial_numbering_lines(input), input);
         }
+    }
+
+    #[test]
+    fn partial_numbering_merge_keeps_headings_and_code_fences_intact() {
+        for input in [".1\n\n## Scope", ".1\n# Scope", ".1\n\n```\ncode\n```"] {
+            assert_eq!(merge_partial_numbering_lines(input), input);
+        }
+        assert_eq!(merge_partial_numbering_lines(".1\n#4 rebar"), ".1 #4 rebar");
     }
 
     #[test]
