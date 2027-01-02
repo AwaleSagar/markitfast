@@ -1439,7 +1439,12 @@ fn read_chart_title(reader: &mut XmlReader<&[u8]>) -> Result<String> {
                     in_text = false;
                 } else if local.as_ref() == b"title" {
                     break;
+                } else if matches!(local.as_ref(), b"p" | b"br") {
+                    separate_words(&mut out);
                 }
+            }
+            Ok(Event::Empty(ref e)) if e.local_name().as_ref() == b"br" => {
+                separate_words(&mut out);
             }
             Ok(Event::Eof) => break,
             Err(e) => return Err(Error::Conversion(format!("malformed chart title xml: {e}"))),
@@ -1447,6 +1452,13 @@ fn read_chart_title(reader: &mut XmlReader<&[u8]>) -> Result<String> {
         }
     }
     Ok(out)
+}
+
+/// End a line of a chart title, which has to stay on one Markdown heading line.
+fn separate_words(out: &mut String) {
+    if !out.is_empty() && !out.ends_with(char::is_whitespace) {
+        out.push(' ');
+    }
 }
 
 fn read_chart_series(
@@ -1742,6 +1754,23 @@ mod tests {
                    <a:p><a:r><a:t>two</a:t></a:r></a:p></p:txBody>";
         let mut reader = XmlReader::from_reader(xml.as_bytes());
         assert_eq!(read_tx_body_text(&mut reader).unwrap(), "\none\n\ntwo");
+    }
+
+    #[test]
+    fn chart_title_lines_stay_separate_words() {
+        for xml in [
+            "<c:title><a:p><a:r><a:t>Sales</a:t></a:r></a:p>\
+             <a:p><a:r><a:t>2024</a:t></a:r></a:p></c:title>",
+            "<c:title><a:p><a:r><a:t>Sales</a:t></a:r><a:br/>\
+             <a:r><a:t>2024</a:t></a:r></a:p></c:title>",
+            "<c:title><a:p><a:r><a:t>Sales </a:t></a:r><a:br><a:rPr/></a:br>\
+             <a:r><a:t>20</a:t></a:r><a:r><a:t>24</a:t></a:r></a:p></c:title>",
+        ] {
+            let mut reader = XmlReader::from_reader(xml.as_bytes());
+            reader.read_event().unwrap();
+            let title = read_chart_title(&mut reader).unwrap();
+            assert_eq!(title.trim(), "Sales 2024", "{xml}");
+        }
     }
 
     #[test]
