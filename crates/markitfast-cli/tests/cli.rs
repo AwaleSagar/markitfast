@@ -350,6 +350,31 @@ fn docintel_flags_are_accepted_without_a_service_call() {
     assert_eq!(o.status.code(), Some(0), "{}", out(&o));
 }
 
+#[cfg(not(feature = "llm"))]
+#[test]
+fn cloud_flags_are_blamed_for_the_missing_feature() {
+    let pdf = fixture("pdf/sample_prose.pdf");
+    let pdf = pdf.to_str().unwrap();
+    for (args, flag) in [
+        (
+            ["-d", "-e", "https://fake-di", pdf].as_slice(),
+            "-d/--use-docintel",
+        ),
+        (
+            ["--use-cu", "--cu-endpoint", "https://fake-cu", pdf].as_slice(),
+            "--use-cu",
+        ),
+    ] {
+        let o = run(args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        assert_eq!(out(&o), "");
+        assert_eq!(
+            err(&o),
+            format!("markitfast: {flag} requires the 'llm' feature to be enabled\n")
+        );
+    }
+}
+
 #[test]
 fn use_cu_requires_endpoint_and_valid_file_types() {
     let o = run(&["--use-cu", "fake.pdf"]);

@@ -144,15 +144,23 @@ fn run(args: &Args) -> Result<ExitCode, RunError> {
     }
     let mut md = options::build_converter(conversion, args.ocr.as_deref())
         .map_err(|e| ocr_setup_error(args.ocr.as_deref(), e))?;
-    options::register_service(&mut md, service);
+    let service = options::register_service(&mut md, service);
 
     let result = match args.filename.as_deref() {
         None => {
             let info = hints.to_stream_info().unwrap_or_default();
-            md.convert_reader(std::io::stdin().lock(), &info)?
+            md.convert_reader(std::io::stdin().lock(), &info)
+                .map_err(RunError::from)
         }
-        Some(source) => convert_source(&md, source, &hints)?,
+        Some(source) => convert_source(&md, source, &hints),
     };
+    // Checked first: offline output must not pass for the service's.
+    if let Some(flag) = service.unavailable_flag() {
+        return Err(RunError::Failed(format!(
+            "{flag} requires the 'llm' feature to be enabled"
+        )));
+    }
+    let result = result?;
 
     for warning in &result.warnings {
         eprintln!("{PROG}: warning: {warning}");
