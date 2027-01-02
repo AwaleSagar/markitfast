@@ -128,16 +128,20 @@ impl Converter for EpubConverter {
             sections.push(meta_block);
         }
 
+        // A spine may repeat an `idref`, and an `href` may be megabytes long, so
+        // resolve each one only once.
+        let mut resolutions: HashMap<&str, Option<ResolvedEntry>> = HashMap::new();
         for idref in &opf.spine {
             child_ctx.check_timeout()?;
-            let Some(href) = opf.manifest.get(idref) else {
-                continue;
-            };
-            let Some(resolved) = resolve_manifest_href(base_dir, href, &zip_names, &archive) else {
+            let resolution = resolutions.entry(idref).or_insert_with(|| {
+                let href = opf.manifest.get(idref)?;
+                resolve_manifest_href(base_dir, href, &zip_names, &archive)
+            });
+            let Some(resolved) = resolution else {
                 continue;
             };
 
-            let chapter_bytes = match resolved {
+            let chapter_bytes = match *resolved {
                 ResolvedEntry::Exact(ref name) => {
                     let Some(data) = archive.read_entry_by_name(name, &child_ctx)? else {
                         continue;
@@ -547,6 +551,7 @@ fn normalize_relative_archive_path(base_dir: &str, relative: &str) -> Option<Str
 #[cfg(test)]
 mod tests {
     use std::io::{Cursor, Write as _};
+    use std::time::Duration;
 
     use zip::CompressionMethod;
     use zip::write::SimpleFileOptions;
@@ -701,6 +706,36 @@ mod tests {
             assert_eq!(res.title.as_deref(), Some("Café"));
             assert_eq!(res.markdown, "**Title:** Café\n\nChapter");
         }
+    }
+
+    #[test]
+    fn resolves_a_repeated_spine_itemref_only_once() {
+        // Resolving this href per itemref would process about 10 GB of path text.
+        // Both parts stay under the 1 MiB compression-ratio grace size.
+        let href = "./".repeat(250_000) + "missing.xhtml";
+        let itemrefs = r#"<itemref idref="c"/>"#.repeat(20_000);
+        let opf = format!(
+            r#"<package><manifest><item id="c" href="{href}"/><item id="d" href="d.xhtml"/></manifest>
+<spine>{itemrefs}<itemref idref="d"/><itemref idref="d"/></spine></package>"#
+        );
+        let epub = build_epub(&[
+            (
+                "META-INF/container.xml",
+                br#"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#,
+            ),
+            ("content.opf", opf.as_bytes()),
+            ("d.xhtml", b"<html><body>Chapter</body></html>"),
+        ]);
+
+        let options = ConversionOptions::default().with_timeout(Duration::from_secs(30));
+        let mut md = MarkItFast::with_options(options);
+        md.register(Box::new(MockHtmlConverter));
+        md.register(Box::new(EpubConverter));
+
+        let res = md
+            .convert_bytes(&epub, &StreamInfo::with_extension("epub"))
+            .unwrap();
+        assert_eq!(res.markdown, "Chapter\n\nChapter");
     }
 
     #[test]
