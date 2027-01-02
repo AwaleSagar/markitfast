@@ -1122,9 +1122,14 @@ fn is_table_row(s: &str) -> bool {
     s.len() > 1 && s.starts_with('|') && s.ends_with('|')
 }
 
+/// Returns `true` if the trimmed line `s` is a Markdown bullet item.
+fn is_bullet_item(s: &str) -> bool {
+    s.starts_with("* ") || s.starts_with("- ")
+}
+
 /// Merge standalone MasterFormat partial numbering lines (`.1\nText` -> `.1 Text`),
 /// following Microsoft MarkItDown `v0.1.10` except that a number is never merged
-/// with another number or a table row.
+/// with another number, a table row or a bullet item.
 pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
@@ -1140,12 +1145,10 @@ pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
             }
             // Another number is not this one's clause. MarkItDown joins them
             // (`.1 .2`), which strips `.2` from the text it numbers. Nor is
-            // a table row: text before its first `|` breaks the table.
-            if let Some(next_line) = lines
-                .get(j)
-                .map(|next| next.trim())
-                .filter(|next| !is_partial_numbering_token(next) && !is_table_row(next))
-            {
+            // a table row or bullet item: text before its marker breaks it.
+            if let Some(next_line) = lines.get(j).map(|next| next.trim()).filter(|next| {
+                !is_partial_numbering_token(next) && !is_table_row(next) && !is_bullet_item(next)
+            }) {
                 out.push(format!("{stripped} {next_line}"));
                 i = j + 1;
                 continue;
@@ -1253,6 +1256,13 @@ mod tests {
             merge_partial_numbering_lines(input),
             ".1\n\n.2 Text\n.3\n.4"
         );
+    }
+
+    #[test]
+    fn partial_numbering_merge_keeps_list_items_intact() {
+        for input in [".1\n\n* Bolts\n* Nuts", ".1\n- Bolts"] {
+            assert_eq!(merge_partial_numbering_lines(input), input);
+        }
     }
 
     #[test]
