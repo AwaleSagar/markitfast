@@ -78,7 +78,16 @@ impl From<Exit> for RunError {
 
 impl From<Error> for RunError {
     fn from(value: Error) -> Self {
-        Self::Failed(value.to_string())
+        Self::Failed(match value {
+            // The library's label for input with no extension, which would
+            // otherwise read as a format called "unknown".
+            Error::UnsupportedFormat(label) if label == "unknown" => {
+                "unsupported format: the file type was not recognized; \
+                 if you know it, pass -x/--extension (for example -x pdf)"
+                    .to_owned()
+            }
+            error => error.to_string(),
+        })
     }
 }
 
@@ -128,20 +137,30 @@ fn run(args: &Args) -> Result<ExitCode, RunError> {
     let service = options::parse_service(args)?;
     let mut conversion = ConversionOptions::default()
         .with_keep_data_uris(args.keep_data_uris)
+        .with_email_details(args.email_details)
         .with_warn_on_scanned_pages(args.warn_scanned_pages || args.fail_on_scanned_pages);
     if let Some(language) = args.ocr_language.as_deref() {
         conversion = conversion.with_language(language);
     }
-    let mut md = options::build_converter(conversion, args.ocr.as_deref())?;
-    options::register_service(&mut md, service);
+    let mut md = options::build_converter(conversion, args.ocr.as_deref())
+        .map_err(|e| ocr_setup_error(args.ocr.as_deref(), e))?;
+    let service = options::register_service(&mut md, service);
 
     let result = match args.filename.as_deref() {
         None => {
             let info = hints.to_stream_info().unwrap_or_default();
-            md.convert_reader(std::io::stdin().lock(), &info)?
+            md.convert_reader(std::io::stdin().lock(), &info)
+                .map_err(RunError::from)
         }
-        Some(source) => convert_source(&md, source, &hints)?,
+        Some(source) => convert_source(&md, source, &hints),
     };
+    // Checked first: offline output must not pass for the service's.
+    if let Some(flag) = service.unavailable_flag() {
+        return Err(RunError::Failed(format!(
+            "{flag} requires the 'llm' feature to be enabled"
+        )));
+    }
+    let result = result?;
 
     for warning in &result.warnings {
         eprintln!("{PROG}: warning: {warning}");
@@ -160,6 +179,17 @@ fn run(args: &Args) -> Result<ExitCode, RunError> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// A missing feature found while setting up `--ocr` is the flag's fault: the
+/// library's wording names a `.pdf` format, whatever the input is.
+fn ocr_setup_error(backend: Option<&str>, error: Error) -> RunError {
+    match (backend, error) {
+        (Some(backend), Error::FeatureDisabled { feature, .. }) => RunError::Failed(format!(
+            "--ocr={backend} requires the '{feature}' feature to be enabled"
+        )),
+        (_, error) => error.into(),
+    }
+}
+
 /// `MarkItDown.convert(source)`: URI schemes first, otherwise a local path.
 fn convert_source(
     md: &MarkItFast,
@@ -167,14 +197,17 @@ fn convert_source(
     hints: &Hints,
 ) -> Result<markitfast_core::DocumentConverterResult, RunError> {
     let overlay = hints.to_stream_info().unwrap_or_default();
-    if source.starts_with("data:") {
+    // URI schemes are case-insensitive.
+    let scheme = source
+        .split_once(':')
+        .map(|(scheme, _)| scheme.to_ascii_lowercase());
+    let scheme = scheme.as_deref();
+    if scheme == Some("data") {
         let (bytes, mut info) = options::decode_data_uri(source)?;
         info = info.copy_and_update(&overlay);
         return Ok(md.convert_bytes(&bytes, &info)?);
     }
-    if source.split_once(':').is_some_and(|(scheme, _)| {
-        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
-    }) {
+    if matches!(scheme, Some("http" | "https")) {
         #[cfg(feature = "http")]
         return http::convert(md, source, &overlay);
         #[cfg(not(feature = "http"))]
@@ -182,14 +215,14 @@ fn convert_source(
             "network sources require the http feature".into(),
         ));
     }
-    let path = if source.starts_with("file:") {
+    let path = if scheme == Some("file") {
         options::file_uri_to_path(source)?
     } else {
         source.to_owned()
     };
 
     let max = md.options().max_input_bytes;
-    let file = File::open(&path)?;
+    let file = File::open(&path).map_err(|e| file_error("read", &path, &e))?;
     let size_hint = file
         .metadata()
         .ok()
@@ -201,7 +234,9 @@ fn convert_source(
     let capacity = size_hint.map_or(0, |len| usize::try_from(len).unwrap_or(0));
     let mut bytes = Vec::with_capacity(capacity);
     let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
-    file.take(limit).read_to_end(&mut bytes)?;
+    file.take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|e| file_error("read", &path, &e))?;
     if bytes.len() > max {
         return Err(Error::InputTooLarge { limit: max }.into());
     }
@@ -209,10 +244,15 @@ fn convert_source(
     Ok(md.convert_bytes(&bytes, &info)?)
 }
 
+/// An I/O failure on a local file: the OS message alone does not say which one.
+fn file_error(action: &str, path: &str, error: &std::io::Error) -> RunError {
+    RunError::Failed(format!("cannot {action} '{path}': {error}"))
+}
+
 /// `_handle_output`: UTF-8 file without an added newline, or `print()` to stdout.
 fn write_output(args: &Args, markdown: &str) -> Result<(), RunError> {
     if let Some(path) = args.output.as_deref().filter(|p| !p.is_empty()) {
-        std::fs::write(path, markdown.as_bytes())?;
+        std::fs::write(path, markdown.as_bytes()).map_err(|e| file_error("write", path, &e))?;
         return Ok(());
     }
     let stdout = std::io::stdout();

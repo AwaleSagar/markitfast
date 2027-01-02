@@ -7,6 +7,63 @@ breaking changes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-02
+
+### Added
+
+- Opt-in details for Outlook `.msg` files: `--email-details` in the CLI and
+  `ConversionOptions::email_details` in Rust. It adds Cc, Bcc, the date and attachment
+  names, marks hidden attachments such as signature logos, and shows Exchange senders by
+  SMTP address when the file has one. Default output is unchanged (#24).
+
+### Changed
+
+- **Breaking (Rust):** `ConversionOptions` has the new public field `email_details`. Struct
+  literals need it unless they use struct update syntax.
+- **CLI:** `-d` and `--use-cu` now fail when the build lacks the `llm` feature and the
+  service would have handled the file. Before, the file was converted locally without
+  saying so.
+- Images in HTML headings and table cells now give their alt text only, as in `markitdown`.
+- A truncated EPUB package file is now an error instead of an incomplete book.
+
+### Fixed
+
+- **DOCX:** keep text boxes, Symbol font characters and the links of field codes. Leave out
+  tracked deletions, the old copy of tracked moves, old formatting and text hidden by
+  vertically merged cells.
+- **DOCX equations:** hidden root degrees and limits, underbars, accents, group characters,
+  fractions without a bar, limits and powers on function names, and LaTeX special
+  characters (#33).
+- **Spreadsheets:** 1904 dates, elapsed times and whole numbers in decimal columns. Chart
+  sheets are skipped.
+- **PPTX:** placeholder order, blank lines and multi-line chart titles. Tab stop
+  definitions no longer appear in the text.
+- **PDF:** keep consecutive partial numbers apart (#34), keep the tables, lists and headings
+  after them intact, rejoin words and ranges split at a hyphen (`GPT-4`, `2010-2012`), and
+  keep a wrapped year in its paragraph.
+- **HTML:** brackets and backslashes no longer break links and images (#36). Line breaks in
+  `pre` blocks, spaces in inline tags, blockquote spacing and code spans are correct, and
+  content after self-closing `title`, `script` and `style` tags is kept.
+- **Feeds:** self-closing channels, dates of untitled entries and empty XHTML elements.
+- **Outlook `.msg`:** ISO-2022-JP HTML bodies, and senders without an address.
+- **Encodings:** use the encoding an XML declaration names, read EPUB package files that are
+  not UTF-8, and accept Python codec names as charset hints.
+- **CLI:** `data:` URIs with a fragment or percent-encoded base64 (#31), `file:` URIs parsed
+  like `markitdown`, `filename*` in download headers, and clearer errors for files, unknown
+  file types and mistyped `--ocr` backends.
+
+### Performance
+
+- Less repeated work for DOCX lists, XLSX shared strings, PDF forms, notebooks, feeds and
+  ANSI `.msg` files.
+
+### Security
+
+- Deeply nested DOCX wrappers can no longer overflow the stack.
+- Small files can no longer expand without limit through sparse spreadsheets, repeated
+  shared strings, PPTX chart grids, HTML `colspan`, repeated EPUB chapters or repeated DOCX
+  relationships.
+
 ### Known limitations
 
 - The built-in OCR engine misses small print on very large scans. On 16 real scans it got
@@ -122,7 +179,8 @@ First release: an early, source-only pre-release with no prebuilt binaries or wh
 - Output quality is still being matched to MarkItDown; see the
   [benchmark report](benchmarks/REPORT.md).
 
-[Unreleased]: https://github.com/AwaleSagar/markitfast/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/AwaleSagar/markitfast/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/AwaleSagar/markitfast/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AwaleSagar/markitfast/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AwaleSagar/markitfast/compare/v0.0.1...v0.1.0
 [0.0.1]: https://github.com/AwaleSagar/markitfast/releases/tag/v0.0.1

@@ -21,6 +21,7 @@ use encoding_rs::{MACINTOSH, WINDOWS_1252};
 use flate2::read::{DeflateDecoder, ZlibDecoder};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 
+use super::lazy::{find_subslice, hex_nibble};
 use crate::Error;
 use crate::limits::ResourceTracker;
 
@@ -891,7 +892,7 @@ fn tokenize_cmap(data: &[u8]) -> Vec<CMapToken> {
                 if ch == b'>' {
                     break;
                 }
-                if let Some(n) = hex_val(ch) {
+                if let Some(n) = hex_nibble(ch) {
                     hex_nibbles.push(n);
                 }
             }
@@ -956,15 +957,6 @@ fn tokenize_cmap(data: &[u8]) -> Vec<CMapToken> {
     }
 
     tokens
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
 }
 
 fn bytes_to_u32(bytes: &[u8]) -> u32 {
@@ -1460,13 +1452,6 @@ fn parse_type1_fontfile_encoding(
     }
 
     if found > 0 { Some(table) } else { None }
-}
-
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return None;
-    }
-    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 // ---------------------------------------------------------------------------
@@ -2200,6 +2185,23 @@ endcmap
         assert_eq!(glyph_name_to_unicode("f_f_l").as_deref(), Some("ffl"));
         assert_eq!(glyph_name_to_unicode("A.sc").as_deref(), Some("A"));
         assert_eq!(expand_ligatures("o\u{FB03}ce \u{FB01}le"), "office file");
+    }
+
+    #[test]
+    fn type1_header_supplies_encoding() {
+        let parse = |header: &[u8]| {
+            let mut doc = Document::new();
+            let font_file = doc.add_object(Stream::new(Dictionary::new(), header.to_vec()));
+            let mut descriptor = Dictionary::new();
+            descriptor.set("FontFile", font_file);
+            parse_type1_fontfile_encoding(&doc, Some(&descriptor))
+        };
+
+        let custom = parse(b"/Encoding 256 array\ndup 65 /B put\nreadonly def\n").unwrap();
+        assert_eq!(custom[65].as_deref(), Some("B"));
+        let standard = parse(b"/Encoding StandardEncoding def\n").unwrap();
+        assert_eq!(standard[65].as_deref(), Some("A"));
+        assert!(parse(b"no encoding here").is_none());
     }
 
     #[test]

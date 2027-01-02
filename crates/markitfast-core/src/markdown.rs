@@ -4,6 +4,7 @@
 //! nested lists, links, images, code fences, blockquotes, data URIs, and whitespace
 //! follow one consistent convention matching Microsoft MarkItDown `v0.1.10`.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use base64::Engine as _;
@@ -408,7 +409,68 @@ pub fn escape_inline(text: &str) -> String {
     out
 }
 
-/// Sanitize image alt text by collapsing line breaks and brackets to spaces.
+/// Escape only what would stop rendered Markdown `text` from working as link text:
+/// unbalanced `[` or `]`, and a final backslash that would escape the closing `]`.
+///
+/// Balanced brackets, existing escapes and code spans are left as they are.
+pub(crate) fn escape_link_text(text: &str) -> Cow<'_, str> {
+    let bytes = text.as_bytes();
+    let mut open = Vec::new();
+    let mut unbalanced = Vec::new();
+    let mut dangling_backslash = false;
+    let mut i = 0;
+    while let Some(&byte) = bytes.get(i) {
+        let mut next = i + 1;
+        match byte {
+            b'\\' => {
+                dangling_backslash = next == bytes.len();
+                next += 1;
+            }
+            b'`' => next = skip_code_span(bytes, i),
+            b'[' => open.push(i),
+            b']' if open.pop().is_none() => unbalanced.push(i),
+            _ => {}
+        }
+        i = next;
+    }
+    unbalanced.append(&mut open);
+    if unbalanced.is_empty() && !dangling_backslash {
+        return Cow::Borrowed(text);
+    }
+    unbalanced.sort_unstable();
+
+    let mut out = String::with_capacity(text.len() + unbalanced.len() + 1);
+    let mut copied = 0;
+    for pos in unbalanced {
+        out.push_str(text.get(copied..pos).unwrap_or_default());
+        out.push('\\');
+        copied = pos;
+    }
+    out.push_str(text.get(copied..).unwrap_or_default());
+    if dangling_backslash {
+        out.push('\\');
+    }
+    Cow::Owned(out)
+}
+
+/// Return the index after the code span opened by the backtick run at `start`,
+/// or after the run itself when no run of the same length closes it.
+fn skip_code_span(bytes: &[u8], start: usize) -> usize {
+    let run_len = |from: usize| bytes.iter().skip(from).take_while(|&&b| b == b'`').count();
+    let len = run_len(start);
+    let mut i = start + len;
+    while i < bytes.len() {
+        let closing = run_len(i);
+        if closing == len {
+            return i + closing;
+        }
+        i += closing.max(1);
+    }
+    start + len
+}
+
+/// Sanitize image alt text by collapsing line breaks and brackets to spaces, and
+/// doubling a final backslash so it cannot escape the closing `]`.
 pub fn sanitize_alt_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -423,6 +485,10 @@ pub fn sanitize_alt_text(text: &str) -> String {
             '\n' | '[' | ']' => out.push(' '),
             other => out.push(other),
         }
+    }
+    let trailing_backslashes = out.bytes().rev().take_while(|&b| b == b'\\').count();
+    if trailing_backslashes % 2 == 1 {
+        out.push('\\');
     }
     out
 }
@@ -505,6 +571,7 @@ pub fn format_link(text: &str, href: &str, title: Option<&str>) -> String {
     {
         return format!("<{dest}>");
     }
+    let text = escape_link_text(text);
     match clean_title {
         Some(t) => {
             let escaped = t.replace('\\', "\\\\").replace('"', "\\\"");
@@ -829,6 +896,26 @@ mod tests {
             format_link("https://example.com", "https://example.com", None),
             "<https://example.com>"
         );
+    }
+
+    #[test]
+    fn link_and_alt_text_cannot_close_or_reopen_their_brackets() {
+        for (text, expected) in [
+            ("a]b", r"a\]b"),
+            ("[a", r"\[a"),
+            ("][", r"\]\["),
+            (r"C:\", r"C:\\"),
+            (r"a\]b", r"a\]b"),
+            ("[[1]]", "[[1]]"),
+            ("`]` `` ` ] ``", "`]` `` ` ] ``"),
+            ("` ]", r"` \]"),
+            ("![x](y.png)", "![x](y.png)"),
+        ] {
+            assert_eq!(escape_link_text(text), expected, "input {text:?}");
+        }
+        assert_eq!(format_link("é]", "u", None), r"[é\]](u)");
+        assert_eq!(format_image(r"a\", "u", None), r"![a\\](u)");
+        assert_eq!(format_image(r"a\\", "u", None), r"![a\\](u)");
     }
 
     #[test]

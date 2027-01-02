@@ -93,6 +93,7 @@ fn help_lists_every_option_and_docintel_charges() {
         "--ocr-language OCR_LANGUAGE",
         "--warn-scanned-pages",
         "--fail-on-scanned-pages",
+        "--email-details",
     ] {
         assert!(text.contains(needle), "missing {needle:?}");
     }
@@ -106,6 +107,28 @@ fn help_lists_every_option_and_docintel_charges() {
         assert!(flat.contains(needle), "missing {needle:?}");
     }
     assert_eq!(out(&run(&["-h"])), text);
+}
+
+#[test]
+fn file_errors_name_the_path() {
+    let missing = scratch("no-such-dir").join("file.csv");
+    let missing = missing.to_str().unwrap();
+    let input = fixture("people.csv");
+    let input = input.to_str().unwrap();
+    let dir = fixture("");
+    let dir = dir.to_str().unwrap();
+    for (args, action, path) in [
+        (vec![missing], "read", missing),
+        (vec![dir], "read", dir),
+        (vec![input, "-o", missing], "write", missing),
+    ] {
+        let o = run(&args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        assert_eq!(out(&o), "");
+        let e = err(&o);
+        let prefix = format!("markitfast: cannot {action} '{path}': ");
+        assert!(e.starts_with(&prefix), "{e}");
+    }
 }
 
 #[test]
@@ -327,6 +350,31 @@ fn docintel_flags_are_accepted_without_a_service_call() {
     assert_eq!(o.status.code(), Some(0), "{}", out(&o));
 }
 
+#[cfg(not(feature = "llm"))]
+#[test]
+fn cloud_flags_are_blamed_for_the_missing_feature() {
+    let pdf = fixture("pdf/sample_prose.pdf");
+    let pdf = pdf.to_str().unwrap();
+    for (args, flag) in [
+        (
+            ["-d", "-e", "https://fake-di", pdf].as_slice(),
+            "-d/--use-docintel",
+        ),
+        (
+            ["--use-cu", "--cu-endpoint", "https://fake-cu", pdf].as_slice(),
+            "--use-cu",
+        ),
+    ] {
+        let o = run(args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        assert_eq!(out(&o), "");
+        assert_eq!(
+            err(&o),
+            format!("markitfast: {flag} requires the 'llm' feature to be enabled\n")
+        );
+    }
+}
+
 #[test]
 fn use_cu_requires_endpoint_and_valid_file_types() {
     let o = run(&["--use-cu", "fake.pdf"]);
@@ -392,6 +440,22 @@ fn conversion_errors_go_to_stderr_with_status_one() {
 }
 
 #[test]
+fn unrecognized_input_says_how_to_name_its_type() {
+    let binary = [0, 1, 2, 0xff];
+    let o = run_stdin(&[], &binary);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(out(&o), "");
+    assert_eq!(
+        err(&o),
+        "markitfast: unsupported format: the file type was not recognized; \
+         if you know it, pass -x/--extension (for example -x pdf)\n"
+    );
+    // A known extension is still reported as it is.
+    let o = run_stdin(&["-x", "xyz"], &binary);
+    assert_eq!(err(&o), "markitfast: unsupported format: .xyz\n");
+}
+
+#[test]
 fn data_and_file_uris_are_sources() {
     let o = run(&[
         "-x",
@@ -409,6 +473,22 @@ fn data_and_file_uris_are_sources() {
     );
     let o = run(&[&uri]);
     assert_eq!(out(&o), format!("{PEOPLE_MD}\n"));
+}
+
+#[test]
+fn uri_sources_are_parsed_like_markitdown() {
+    let path = fixture("people.csv").canonicalize().unwrap();
+    let path = path.display();
+    for uri in [
+        format!("FILE://{path}"),
+        format!("file://{path}?version=2"),
+        format!("File://{path}#row-2"),
+        "DATA:text/csv;base64,bmFtZSxjaXR5CkFkYSxMb25kb24KTGludXMsSGVsc2lua2kK".to_owned(),
+    ] {
+        let o = run(&["-x", "csv", &uri]);
+        assert_eq!(o.status.code(), Some(0), "{uri}: {}", err(&o));
+        assert_eq!(out(&o), format!("{PEOPLE_MD}\n"), "{uri}");
+    }
 }
 
 #[cfg(not(feature = "http"))]
@@ -550,7 +630,13 @@ fn ocr_needs_the_ocr_feature() {
     assert_eq!(out(&o), "");
     assert_eq!(
         err(&o),
-        "markitfast: format '.pdf' requires the 'ocr' feature to be enabled\n"
+        "markitfast: --ocr=tesseract requires the 'ocr' feature to be enabled\n"
+    );
+    // The flag is blamed, not the input, which need not be a PDF.
+    let o = run(&["--ocr=llm", fixture("people.csv").to_str().unwrap()]);
+    assert_eq!(
+        err(&o),
+        "markitfast: --ocr=llm requires the 'ocr' feature to be enabled\n"
     );
 }
 
@@ -592,7 +678,7 @@ fn ocr_builtin_needs_its_feature() {
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(
         err(&o),
-        "markitfast: format '.pdf' requires the 'ocr-builtin' feature to be enabled\n"
+        "markitfast: --ocr=builtin requires the 'ocr-builtin' feature to be enabled\n"
     );
 }
 
@@ -611,7 +697,7 @@ fn ocr_llm_needs_the_llm_feature() {
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(
         err(&o),
-        "markitfast: format '.pdf' requires the 'llm' feature to be enabled\n"
+        "markitfast: --ocr=llm requires the 'llm' feature to be enabled\n"
     );
 }
 

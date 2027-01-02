@@ -128,16 +128,20 @@ impl Converter for EpubConverter {
             sections.push(meta_block);
         }
 
+        // A spine may repeat an `idref`, and an `href` may be megabytes long, so
+        // resolve each one only once.
+        let mut resolutions: HashMap<&str, Option<ResolvedEntry>> = HashMap::new();
         for idref in &opf.spine {
             child_ctx.check_timeout()?;
-            let Some(href) = opf.manifest.get(idref) else {
-                continue;
-            };
-            let Some(resolved) = resolve_manifest_href(base_dir, href, &zip_names, &archive) else {
+            let resolution = resolutions.entry(idref).or_insert_with(|| {
+                let href = opf.manifest.get(idref)?;
+                resolve_manifest_href(base_dir, href, &zip_names, &archive)
+            });
+            let Some(resolved) = resolution else {
                 continue;
             };
 
-            let chapter_bytes = match resolved {
+            let chapter_bytes = match *resolved {
                 ResolvedEntry::Exact(ref name) => {
                     let Some(data) = archive.read_entry_by_name(name, &child_ctx)? else {
                         continue;
@@ -193,7 +197,8 @@ enum ResolvedEntry {
 }
 
 fn parse_container_opf_path(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<String> {
-    let mut reader = XmlReader::from_reader(xml_bytes);
+    let xml = super::decode_text(xml_bytes, None)?;
+    let mut reader = XmlReader::from_reader(xml.as_bytes());
     reader.config_mut().trim_text(true);
     let mut buf = Vec::new();
     let mut events = 0usize;
@@ -232,7 +237,9 @@ fn parse_container_opf_path(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Re
 }
 
 fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<OpfPackage> {
-    let mut reader = XmlReader::from_reader(xml_bytes);
+    // EPUB allows UTF-16 here, which the reader cannot parse as bytes.
+    let xml = super::decode_text(xml_bytes, None)?;
+    let mut reader = XmlReader::from_reader(xml.as_bytes());
     // Preserve whitespace inside mixed-content metadata nodes such as
     // `<dc:title><span>Structured</span> Title</dc:title>`.
     reader.config_mut().trim_text(false);
@@ -241,6 +248,8 @@ fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<Op
     let mut buf = Vec::new();
     let mut events = 0usize;
     let mut metadata_depth = 0usize;
+    // The reader reaches `Eof` without an error when elements are still open.
+    let mut open_elements = 0usize;
     let mut active_dc: Option<(DcField, usize, String)> = None;
 
     loop {
@@ -251,6 +260,7 @@ fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<Op
         buf.clear();
         match reader.read_event_into(&mut buf) {
             Ok(XmlEvent::Start(ref e)) => {
+                open_elements += 1;
                 if let Some((_, ref mut nested_depth, _)) = active_dc {
                     *nested_depth += 1;
                     continue;
@@ -287,6 +297,7 @@ fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<Op
                 }
             }
             Ok(XmlEvent::End(ref e)) => {
+                open_elements = open_elements.saturating_sub(1);
                 if let Some((field, nested_depth, text_buf)) = active_dc.take() {
                     if nested_depth == 0 {
                         store_dc_value(&mut pkg.metadata, field, &text_buf);
@@ -305,6 +316,12 @@ fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<Op
             }
             Ok(_) => {}
         }
+    }
+
+    if open_elements != 0 {
+        return Err(Error::Conversion(
+            "invalid epub OPF document: unclosed element".into(),
+        ));
     }
 
     Ok(pkg)
@@ -544,6 +561,7 @@ fn normalize_relative_archive_path(base_dir: &str, relative: &str) -> Option<Str
 #[cfg(test)]
 mod tests {
     use std::io::{Cursor, Write as _};
+    use std::time::Duration;
 
     use zip::CompressionMethod;
     use zip::write::SimpleFileOptions;
@@ -657,6 +675,106 @@ mod tests {
             res.markdown,
             "**Title:** Structured Title\n**Authors:** Author 1, Author 2\n**Language:** en\n\nFirst\n\nShared\n\nLiteral"
         );
+    }
+
+    #[test]
+    fn reads_container_and_package_documents_that_are_not_utf8() {
+        fn utf16le(text: &str) -> Vec<u8> {
+            let mut out = vec![0xFF, 0xFE];
+            out.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+            out
+        }
+        let container = r#"<?xml version="1.0" encoding="UTF-16"?>
+<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#;
+        let opf = |encoding: &str| {
+            format!(
+                r#"<?xml version="1.0" encoding="{encoding}"?>
+<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Café</dc:title></metadata>
+<manifest><item id="c" href="c.xhtml"/></manifest>
+<spine><itemref idref="c"/></spine></package>"#
+            )
+        };
+        // Every character here is below U+0100, so each is one Latin-1 byte.
+        let latin1: Vec<u8> = opf("ISO-8859-1")
+            .chars()
+            .map(|c| u8::try_from(c).unwrap())
+            .collect();
+
+        let mut md = MarkItFast::new();
+        md.register(Box::new(MockHtmlConverter));
+        md.register(Box::new(EpubConverter));
+
+        for package in [utf16le(&opf("UTF-16")), latin1] {
+            let epub = build_epub(&[
+                ("META-INF/container.xml", &utf16le(container)),
+                ("content.opf", &package),
+                ("c.xhtml", b"<html><body>Chapter</body></html>"),
+            ]);
+            let res = md
+                .convert_bytes(&epub, &StreamInfo::with_extension("epub"))
+                .unwrap();
+            assert_eq!(res.title.as_deref(), Some("Café"));
+            assert_eq!(res.markdown, "**Title:** Café\n\nChapter");
+        }
+    }
+
+    #[test]
+    fn resolves_a_repeated_spine_itemref_only_once() {
+        // Resolving this href per itemref would process about 10 GB of path text.
+        // Both parts stay under the 1 MiB compression-ratio grace size.
+        let href = "./".repeat(250_000) + "missing.xhtml";
+        let itemrefs = r#"<itemref idref="c"/>"#.repeat(20_000);
+        let opf = format!(
+            r#"<package><manifest><item id="c" href="{href}"/><item id="d" href="d.xhtml"/></manifest>
+<spine>{itemrefs}<itemref idref="d"/><itemref idref="d"/></spine></package>"#
+        );
+        let epub = build_epub(&[
+            (
+                "META-INF/container.xml",
+                br#"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#,
+            ),
+            ("content.opf", opf.as_bytes()),
+            ("d.xhtml", b"<html><body>Chapter</body></html>"),
+        ]);
+
+        let options = ConversionOptions::default().with_timeout(Duration::from_secs(30));
+        let mut md = MarkItFast::with_options(options);
+        md.register(Box::new(MockHtmlConverter));
+        md.register(Box::new(EpubConverter));
+
+        let res = md
+            .convert_bytes(&epub, &StreamInfo::with_extension("epub"))
+            .unwrap();
+        assert_eq!(res.markdown, "Chapter\n\nChapter");
+    }
+
+    #[test]
+    fn rejects_a_truncated_package_document() {
+        // Cut between tags and inside a metadata value.
+        for opf in [
+            r#"<package><manifest><item id="c" href="c.xhtml"/></manifest><spine>"#,
+            r#"<package><metadata><dc:title>Half a ti"#,
+        ] {
+            let epub = build_epub(&[
+                (
+                    "META-INF/container.xml",
+                    br#"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#,
+                ),
+                ("content.opf", opf.as_bytes()),
+            ]);
+
+            let err = EpubConverter
+                .convert(
+                    &epub,
+                    &StreamInfo::with_extension("epub"),
+                    &ConversionOptions::default(),
+                )
+                .unwrap_err();
+            assert!(
+                matches!(&err, Error::Conversion(msg) if msg.contains("unclosed element")),
+                "{opf}: {err}"
+            );
+        }
     }
 
     #[test]

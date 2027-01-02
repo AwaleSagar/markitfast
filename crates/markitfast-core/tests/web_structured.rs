@@ -25,6 +25,100 @@ fn golden_text(rel: &str) -> std::io::Result<String> {
     std::fs::read_to_string(path)
 }
 
+#[test]
+fn html_keeps_the_space_inside_a_whitespace_only_inline_element() {
+    // Word, mail clients and syntax highlighters often wrap a space on its own.
+    for (html, expected) in [
+        ("<p>foo<span> </span>bar</p>", "foo bar"),
+        ("<p>foo<font><span> </span></font>bar</p>", "foo bar"),
+        ("<p>foo <span> </span> bar</p>", "foo bar"),
+        ("<p><b>foo</b><span> </span><i>bar</i></p>", "**foo** *bar*"),
+        (
+            "<p><code><span>let</span><span> </span><span>x</span></code></p>",
+            "`let x`",
+        ),
+        ("<div><p>a</p><span> </span><p>b</p></div>", "a\n\nb"),
+        // markdownify drops blank formatting elements and links entirely.
+        ("<p>foo<b> </b>bar<a href=\"u\"> </a>baz</p>", "foobarbaz"),
+    ] {
+        let markdown = convert_html_str(html, &ConversionOptions::default())
+            .unwrap()
+            .markdown;
+        assert_eq!(markdown, expected, "{html}");
+    }
+}
+
+#[test]
+fn html_images_in_headings_and_table_cells_become_alt_text() {
+    for (html, expected) in [
+        (
+            "<h2>Logo <img src=\"h.png\" alt=\"Acme\"></h2>",
+            "## Logo Acme",
+        ),
+        (
+            "<table><tr><th><a href=\"/x\"><img src=\"t.png\" alt=\"head\"></a></th></tr>\
+             <tr><td><p><img src=\"c.png\" alt=\"a|b\nc\"></p></td></tr></table>",
+            "| [head](/x) |\n| --- |\n| a\\|b c |",
+        ),
+        ("<p><img src=\"p.png\" alt=\"kept\"></p>", "![kept](p.png)"),
+    ] {
+        let markdown = convert_html_str(html, &ConversionOptions::default())
+            .unwrap()
+            .markdown;
+        assert_eq!(markdown, expected, "{html}");
+    }
+}
+
+#[test]
+fn html_separates_blocks_in_a_blockquote_with_one_blank_line() {
+    for (html, expected) in [
+        ("<blockquote><p>a</p><p>b</p></blockquote>", "> a\n>\n> b"),
+        (
+            "<blockquote>\n <div><p>a</p></div>\n <div><p>b</p></div>\n <ul><li>c</li></ul>\n</blockquote>",
+            "> a\n>\n> b\n>\n> * c",
+        ),
+        (
+            "<blockquote><blockquote><p>a</p><p>b</p></blockquote><hr><p>c</p></blockquote>",
+            "> > a\n> >\n> > b\n>\n> ---\n>\n> c",
+        ),
+        // Blank lines that belong to the code itself stay.
+        (
+            "<blockquote><p>a</p><pre>b\n\n\nc</pre></blockquote>",
+            "> a\n>\n> ```\n> b\n>\n>\n> c\n> ```",
+        ),
+    ] {
+        let markdown = convert_html_str(html, &ConversionOptions::default())
+            .unwrap()
+            .markdown;
+        assert_eq!(markdown, expected, "{html}");
+    }
+}
+
+#[test]
+fn html_keeps_links_and_images_intact_around_brackets_and_backslashes() {
+    let html = concat!(
+        r#"<p><a href="https://e.com/a">see ] here</a> <a href="https://e.com/b">[ open</a> "#,
+        r#"<a href="https://e.com/c">C:\</a> <a href="https://e.com/d">[1]</a> "#,
+        r#"<a href="https://e.com/e"><code>a]b</code></a> <img src="p.png" alt="dir\"></p>"#,
+    );
+    let markdown = convert_html_str(html, &ConversionOptions::default())
+        .unwrap()
+        .markdown;
+    for expected in [
+        r"[see \] here](https://e.com/a)",
+        r"[\[ open](https://e.com/b)",
+        r"[C:\\](https://e.com/c)",
+        "[[1]](https://e.com/d)",
+        "[`a]b`](https://e.com/e)",
+        r"![dir\\](p.png)",
+    ] {
+        assert!(
+            markdown.contains(expected),
+            "missing {expected} in {markdown}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // PlainTextConverter
 // ---------------------------------------------------------------------------
@@ -408,6 +502,33 @@ fn rss_and_atom_fixtures_match_golden_byte_for_byte() {
 }
 
 #[test]
+fn rss_and_atom_untitled_entries_keep_the_date_off_the_previous_body() {
+    let md = MarkItFast::new();
+
+    // Microblog feeds (Mastodon, for one) publish items without a `<title>`.
+    let rss = br#"<rss><channel><title>Feed</title>
+      <item><pubDate>Monday</pubDate><description>&lt;p&gt;First.&lt;/p&gt;</description></item>
+      <item><pubDate>Tuesday</pubDate><description>Second.</description></item>
+    </channel></rss>"#;
+    let res = md
+        .convert_bytes(rss, &StreamInfo::with_extension("rss"))
+        .unwrap();
+    assert_eq!(
+        res.markdown,
+        "# Feed\nPublished on: Monday\nFirst.\n\nPublished on: Tuesday\nSecond."
+    );
+
+    let atom = br#"<feed xmlns="http://www.w3.org/2005/Atom">
+      <entry><content>First.</content></entry>
+      <entry><updated>Tuesday</updated><content>Second.</content></entry>
+    </feed>"#;
+    let res = md
+        .convert_bytes(atom, &StreamInfo::with_extension("atom"))
+        .unwrap();
+    assert_eq!(res.markdown, "First.\n\nUpdated on: Tuesday\nSecond.");
+}
+
+#[test]
 fn rss_and_atom_cover_upstream_namespaces_xml_base_and_edge_cases() {
     let md = MarkItFast::new();
 
@@ -587,6 +708,17 @@ fn html_exported_helpers_and_upstream_edge_cases() {
     assert_eq!(pre_md, "```\nSee here\n```");
 }
 
+#[test]
+fn html_line_breaks_inside_pre_keep_code_lines_apart() {
+    let opts = ConversionOptions::default();
+    let md = convert_html_fragment(
+        "<pre><code>let a = 1;<br><span>let b = 2;<br/></span>let c = 3;<br></code></pre>",
+        &opts,
+    )
+    .unwrap();
+    assert_eq!(md, "```\nlet a = 1;\nlet b = 2;\nlet c = 3;\n```");
+}
+
 // ---------------------------------------------------------------------------
 // WikipediaConverter
 // ---------------------------------------------------------------------------
@@ -700,12 +832,80 @@ fn unhinted_japanese_csv_and_inline_whitespace() {
     assert!(result.markdown.contains("One **two** three"));
 }
 
+#[test]
+fn xml_declared_encoding_decodes_non_utf8_feeds_and_documents() {
+    let md = MarkItFast::new();
+    // "Привет" in windows-1251.
+    let cyrillic: &[u8] = b"\xcf\xf0\xe8\xe2\xe5\xf2";
+    let feed = |declaration: &str, title: &[u8]| {
+        [
+            declaration.as_bytes(),
+            b"<rss version=\"2.0\"><channel><title>",
+            title,
+            b"</title></channel></rss>",
+        ]
+        .concat()
+    };
+    let rss = StreamInfo::with_extension("rss");
+    let declared = "<?xml version=\"1.0\" encoding=\"windows-1251\"?>";
+
+    for info in [&rss, &StreamInfo::default()] {
+        let res = md.convert_bytes(&feed(declared, cyrillic), info).unwrap();
+        assert_eq!(res.title.as_deref(), Some("Привет"), "{info:?}");
+    }
+
+    let document = [
+        b"<?xml version='1.0' encoding = 'KOI8-R' ?><a>".as_slice(),
+        b"\xf0\xd2\xc9\xd7\xc5\xd4</a>",
+    ]
+    .concat();
+    let res = md
+        .convert_bytes(&document, &StreamInfo::with_extension("xml"))
+        .unwrap();
+    assert!(res.markdown.ends_with("<a>Привет</a>"), "{}", res.markdown);
+
+    // A caller's charset still wins over the declaration.
+    let hinted = StreamInfo {
+        charset: Some("windows-1252".into()),
+        ..rss.clone()
+    };
+    let res = md
+        .convert_bytes(&feed(declared, cyrillic), &hinted)
+        .unwrap();
+    assert_eq!(res.title.as_deref(), Some("Ïðèâåò"));
+
+    // Declarations that the bytes contradict, or that name nothing usable,
+    // keep the usual Western fallback.
+    for label in ["UTF-8", "UTF-16", "no-such-encoding"] {
+        let declaration = format!("<?xml version=\"1.0\" encoding=\"{label}\"?>");
+        let res = md
+            .convert_bytes(&feed(&declaration, b"caf\xe9"), &rss)
+            .unwrap();
+        assert_eq!(res.title.as_deref(), Some("café"), "{label}");
+    }
+}
+
 fn ragged_table(size: usize) -> String {
     format!(
         "<table><tr>{}</tr>{}</table>",
         "<td>".repeat(size),
         "<tr><td>".repeat(size)
     )
+}
+
+#[test]
+fn html_colspan_cells_count_toward_the_padding_budget() {
+    // One row is never ragged, yet these spans expand to over 8M empty cells.
+    let html = format!(
+        "<table><tr>{}</tr></table>",
+        "<td colspan=64>".repeat(140_000)
+    );
+    let result =
+        MarkItFast::new().convert_bytes(html.as_bytes(), &StreamInfo::with_extension(".html"));
+    assert!(matches!(
+        result,
+        Err(Error::TablePaddingLimitExceeded { .. })
+    ));
 }
 
 #[test]

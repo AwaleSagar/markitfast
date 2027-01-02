@@ -1,5 +1,7 @@
 //! RSS 2.0, RSS 1.0 (`rdf:RDF`), and Atom 1.0 feed converter matching MarkItDown's `RssConverter`.
 
+use std::rc::Rc;
+
 use quick_xml::NsReader;
 use quick_xml::encoding::Decoder;
 use quick_xml::events::{BytesStart, Event};
@@ -184,7 +186,8 @@ enum FeedKind {
 struct TextConstruct {
     value: String,
     kind: ContentKind,
-    base_url: Option<String>,
+    /// Shared, because one long `xml:base` can apply to every element of a feed.
+    base_url: Option<Rc<str>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,7 +228,7 @@ struct ActiveCapture {
     target: CaptureTarget,
     start_depth: u32,
     kind: ContentKind,
-    base_url: Option<String>,
+    base_url: Option<Rc<str>>,
     buf: String,
 }
 
@@ -246,9 +249,9 @@ fn parse_feed(xml: &str, initial_url: Option<&str>) -> Result<ParsedFeed> {
     let mut capture: Option<ActiveCapture> = None;
 
     // Stack of `(depth, resolved_base_url)` for nested `xml:base` inheritance.
-    let mut base_stack: Vec<(u32, String)> = Vec::new();
+    let mut base_stack: Vec<(u32, Rc<str>)> = Vec::new();
     if let Some(u) = initial_url.map(str::trim).filter(|u| !u.is_empty()) {
-        base_stack.push((0, u.to_string()));
+        base_stack.push((0, u.into()));
     }
 
     loop {
@@ -264,11 +267,11 @@ fn parse_feed(xml: &str, initial_url: Option<&str>) -> Result<ParsedFeed> {
 
                 if let Some(xml_base) = get_attr_value(e, b"xml:base", decoder)
                     && let Some(url) =
-                        resolve_xml_base(&xml_base, base_stack.last().map(|(_, u)| u.as_str()))
+                        resolve_xml_base(&xml_base, base_stack.last().map(|(_, u)| &**u))
                 {
-                    base_stack.push((depth, url));
+                    base_stack.push((depth, url.into()));
                 }
-                let current_base = base_stack.last().map(|(_, u)| u.clone());
+                let current_base = base_stack.last().map(|(_, u)| Rc::clone(u));
                 let ns_bytes = resolve_ns_bytes(&ns);
                 let local = local_name_lower(e);
 
@@ -479,6 +482,9 @@ fn parse_feed(xml: &str, initial_url: Option<&str>) -> Result<ParsedFeed> {
                     kind = Some(FeedKind::Rss);
                 } else if depth == 0 && local == "feed" {
                     kind = Some(FeedKind::Atom);
+                } else if depth == 1 && local == "channel" && ns_bytes == root_ns.as_deref() {
+                    // `<channel/>` is an empty channel, not a missing one.
+                    saw_channel = true;
                 }
             }
             Ok((_, ref event @ (Event::Text(_) | Event::GeneralRef(_)))) => {
@@ -631,14 +637,31 @@ fn handle_capture_start(
                 push_html_escaped_attr(&mut cap.buf, &val);
                 cap.buf.push('"');
             }
-            if self_closing {
+            if !self_closing {
+                cap.buf.push('>');
+            } else if is_void_element(&tag_name) {
                 cap.buf.push_str("/>");
             } else {
+                // HTML5 ignores the slash here, so the element would stay
+                // open and wrap everything after it.
+                cap.buf.push_str("></");
+                cap.buf.push_str(&tag_name);
                 cap.buf.push('>');
             }
         }
         ContentKind::Binary => {}
     }
+}
+
+/// HTML elements that never have content, so `<br/>` is already complete.
+/// Writing `<br></br>` instead would produce two line breaks.
+fn is_void_element(name: &str) -> bool {
+    [
+        "area", "base", "br", "col", "embed", "hr", "img", "input", "keygen", "link", "meta",
+        "param", "source", "track", "wbr",
+    ]
+    .iter()
+    .any(|void| name.eq_ignore_ascii_case(void))
 }
 
 fn handle_capture_end(
@@ -774,6 +797,10 @@ fn render_feed(
         }
 
         if let Some(ref date) = item.date {
+            // Without a title, the date would run into the previous item's body.
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push_str("\n\n");
+            }
             out.push_str(date_label);
             out.push_str(date);
             out.push('\n');
@@ -1061,6 +1088,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn self_closing_channel_is_an_empty_feed() {
+        let info = StreamInfo::with_extension("rss");
+        let options = ConversionOptions::default();
+        let out = RssConverter
+            .convert(br#"<rss version="2.0"><channel/></rss>"#, &info, &options)
+            .unwrap();
+        assert_eq!(out.markdown, "");
+
+        // A `channel` that is not a direct child of `rss` still does not count.
+        assert!(
+            RssConverter
+                .convert(b"<rss><x><channel/></x></rss>", &info, &options)
+                .is_err()
+        );
+    }
+
+    #[test]
     fn sniffs_rss_atom_and_rdf_but_declines_generic_xml() {
         let info = StreamInfo::with_extension("xml");
         assert!(RssConverter.accepts_bytes(
@@ -1127,6 +1171,27 @@ mod tests {
     }
 
     #[test]
+    fn self_closing_xhtml_elements_do_not_wrap_the_following_text() {
+        let atom = br#"<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+            <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">
+              <p><i class="icon"/>Icon text</p>
+              <p><a href="https://example.com/x"/>Plain<br/>next</p>
+            </div></content>
+          </entry></feed>"#;
+        let res = RssConverter
+            .convert(
+                atom,
+                &StreamInfo::with_extension("atom"),
+                &ConversionOptions::default(),
+            )
+            .unwrap();
+        assert!(res.markdown.contains("Icon text"), "{}", res.markdown);
+        assert!(res.markdown.contains("Plain"), "{}", res.markdown);
+        assert!(!res.markdown.contains('*'), "{}", res.markdown);
+        assert!(!res.markdown.contains("]("), "{}", res.markdown);
+    }
+
+    #[test]
     fn handles_deeply_nested_rss_body_and_titles_without_stack_overflow() {
         let open_b = "<b>".repeat(500);
         let close_b = "</b>".repeat(500);
@@ -1163,6 +1228,27 @@ mod tests {
             )
             .unwrap_err();
         assert!(matches!(err, Error::NestingDepthExceeded { .. }));
+    }
+
+    #[test]
+    fn elements_share_their_inherited_xml_base() {
+        let xml = r#"<rss xml:base="https://example.com/a/"><channel>
+            <item><description>one</description></item>
+            <item><description>two</description></item>
+            <item xml:base="b/"><description>three</description></item>
+        </channel></rss>"#;
+        let feed = parse_feed(xml, None).unwrap();
+        let bases: Vec<Rc<str>> = feed
+            .items
+            .into_iter()
+            .map(|item| item.summary.unwrap().base_url.unwrap())
+            .collect();
+        let [one, two, three] = bases.as_slice() else {
+            panic!("expected three items");
+        };
+        // A copy per element would make a long base quadratic in the feed size.
+        assert!(Rc::ptr_eq(one, two));
+        assert_eq!(&**three, "https://example.com/a/b/");
     }
 
     #[test]

@@ -86,6 +86,31 @@ mod tests {
     }
 
     #[test]
+    fn decodes_python_codec_name_hints() {
+        // The CLI and the Python package pass `codecs.lookup(name).name` through.
+        let cases: [(&str, &[u8], &str); 8] = [
+            ("utf-16-le", b"H\x00i\x00", "Hi"),
+            ("utf-16-be", b"\x00H\x00i", "Hi"),
+            ("utf_8", b"caf\xC3\xA9", "caf\u{e9}"),
+            ("utf-8-sig", b"\xEF\xBB\xBFHi", "Hi"),
+            ("latin-1", b"caf\xE9", "caf\u{e9}"),
+            ("euc_kr", b"\xC7\xD1", "\u{d55c}"),
+            ("iso2022_jp", b"\x1b$B$\"\x1b(B", "\u{3042}"),
+            ("mac-roman", b"caf\x8E", "caf\u{e9}"),
+        ];
+        for (charset, bytes, expected) in cases {
+            let info = StreamInfo {
+                charset: Some(charset.into()),
+                ..StreamInfo::with_extension("txt")
+            };
+            let res = PlainTextConverter
+                .convert(bytes, &info, &ConversionOptions::default())
+                .unwrap();
+            assert_eq!(res.markdown, expected, "{charset}");
+        }
+    }
+
+    #[test]
     fn rejects_unknown_charset_hint() {
         let opts = ConversionOptions::default();
         let info = StreamInfo {

@@ -484,7 +484,26 @@ fn sniff_text_charset(bytes: &[u8]) -> Option<Charset> {
     }
 }
 
-/// Prefer strictly decodable Japanese text to the Western single-byte fallback.
+/// The encoding named by a leading XML declaration, if it can describe bytes
+/// that are not UTF-8.
+fn declared_xml_encoding(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+    let rest = bytes.strip_prefix(b"<?xml")?;
+    if !rest.first()?.is_ascii_whitespace() {
+        return None;
+    }
+    let end = rest.iter().take(256).position(|&b| b == b'>')?;
+    let declaration = std::str::from_utf8(rest.get(..end)?).ok()?;
+    let (_, value) = declaration.split_once("encoding")?;
+    let value = value.trim_start().strip_prefix('=')?.trim_start();
+    let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let (label, _) = value.get(1..)?.split_once(quote)?;
+    let encoding = encoding_rs::Encoding::for_label(label.as_bytes())?;
+    // UTF-16 and replacement encodings report UTF-8 as their output encoding.
+    (encoding != encoding_rs::UTF_8 && encoding.output_encoding() == encoding).then_some(encoding)
+}
+
+/// Use the encoding an XML declaration names, otherwise prefer strictly
+/// decodable Japanese text to the Western single-byte fallback.
 pub(crate) fn legacy_charset(bytes: &[u8], valid_up_to: usize) -> Option<Charset> {
     let probe = if valid_up_to >= MAX_TEXT_SNIFF_BYTES {
         bytes.get(valid_up_to..)?
@@ -497,6 +516,9 @@ pub(crate) fn legacy_charset(bytes: &[u8], valid_up_to: usize) -> Option<Charset
         .any(|&b| (b < 32 && !matches!(b, b'\t' | b'\r' | b'\n')) || b == 127)
     {
         return None;
+    }
+    if let Some(encoding) = declared_xml_encoding(bytes) {
+        return Some((encoding.name(), encoding));
     }
     if japanese_sample(sample, sample.len() < probe.len()).is_some() {
         Some(("cp932", encoding_rs::SHIFT_JIS))
@@ -527,7 +549,7 @@ fn japanese_sample(bytes: &[u8], truncated: bool) -> Option<()> {
 
 fn decode_text_sample(bytes: &[u8], charset_hint: Option<&str>) -> Option<(String, &'static str)> {
     let (charset, encoding) = charset_hint
-        .and_then(|hint| encoding_rs::Encoding::for_label(hint.as_bytes()))
+        .and_then(crate::converters::encoding_for_hint)
         .map(|enc| (enc.name(), enc))
         .or_else(|| sniff_text_charset(bytes))?;
     let sample = bytes.get(..MAX_TEXT_SNIFF_BYTES).unwrap_or(bytes);

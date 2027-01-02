@@ -896,8 +896,21 @@ pub(crate) fn reconstruct_prose_blocks(lines: &[VisualLine], body_fs: f64) -> Ve
             continue;
         }
 
+        // A sentence that wraps before a year (`... published in` / `2017. The`)
+        // looks like a numbered item. It is not one if it follows a full,
+        // unfinished line.
+        let wraps_before_year = starts_with_year(text)
+            && !cur_para.is_empty()
+            && prev_line.is_some_and(|prev| {
+                let dy = line.y0 - prev.y0;
+                dy > 0.0
+                    && dy <= median_dy * 1.32
+                    && (prev.x1 - col_left) >= col_width * 0.72
+                    && !prev.full_text().trim_end().ends_with(['.', '?', '!', ':'])
+            });
+
         // Bullet or numbered list item detection.
-        if let Some(normalized_item) = normalize_list_line(text) {
+        if !wraps_before_year && let Some(normalized_item) = normalize_list_line(text) {
             flush_para(&mut cur_para, &mut cur_is_list, &mut blocks);
             cur_para.push_str(&normalized_item);
             cur_is_list = true;
@@ -1053,6 +1066,14 @@ fn append_wrapped_line(para: &mut String, next: &str) {
             para.push_str(next);
             return;
         }
+        // `GPT-` / `4` and `Navier-` / `Stokes`: the hyphen belongs to the word,
+        // so join without a space. A dash set off by a space is left alone.
+        if without_hyphen.ends_with(char::is_alphanumeric)
+            && next.starts_with(|c: char| c.is_uppercase() || c.is_numeric())
+        {
+            para.push_str(next);
+            return;
+        }
     }
 
     if !para.is_empty() && !para.ends_with(' ') {
@@ -1101,6 +1122,16 @@ fn normalize_list_line(text: &str) -> Option<String> {
     None
 }
 
+/// Returns `true` if `s` starts with a year from 1900 to 2099 followed by `.` or `)`.
+fn starts_with_year(s: &str) -> bool {
+    s.split_once(['.', ')']).is_some_and(|(year, _)| {
+        year.len() == 4
+            && year
+                .parse::<u16>()
+                .is_ok_and(|y| (1900..=2099).contains(&y))
+    })
+}
+
 /// Returns `true` if `s` is a standalone MasterFormat partial numbering token (`.1`, `.2`, `.10`).
 fn is_partial_numbering_token(s: &str) -> bool {
     let Some(rest) = s.strip_prefix('.') else {
@@ -1109,8 +1140,27 @@ fn is_partial_numbering_token(s: &str) -> bool {
     !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Returns `true` if the trimmed line `s` is a Markdown table row.
+fn is_table_row(s: &str) -> bool {
+    s.len() > 1 && s.starts_with('|') && s.ends_with('|')
+}
+
+/// Returns `true` if the trimmed line `s` is a Markdown bullet item.
+fn is_bullet_item(s: &str) -> bool {
+    s.starts_with("* ") || s.starts_with("- ")
+}
+
+/// Returns `true` if the trimmed line `s` opens a Markdown heading or code fence,
+/// as OCR transcriptions can.
+fn is_heading_or_fence(s: &str) -> bool {
+    let level = s.bytes().take_while(|&b| b == b'#').count();
+    let is_heading = (1..=6).contains(&level) && s.as_bytes().get(level) == Some(&b' ');
+    is_heading || s.starts_with("```")
+}
+
 /// Merge standalone MasterFormat partial numbering lines (`.1\nText` -> `.1 Text`),
-/// matching Microsoft MarkItDown `v0.1.10`.
+/// following Microsoft MarkItDown `v0.1.10` except that a number is never merged
+/// with another number, a table row, a bullet item, a heading or a code fence.
 pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
     let lines: Vec<&str> = text.split('\n').collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
@@ -1124,8 +1174,17 @@ pub(crate) fn merge_partial_numbering_lines(text: &str) -> String {
             while j < lines.len() && lines.get(j).copied().unwrap_or("").trim().is_empty() {
                 j += 1;
             }
-            if let Some(next_line) = lines.get(j).copied() {
-                out.push(format!("{stripped} {}", next_line.trim()));
+            // Another number is not this one's clause. MarkItDown joins them
+            // (`.1 .2`), which strips `.2` from the text it numbers. Nor is
+            // a table row, bullet item, heading or code fence: text before
+            // its marker breaks it.
+            if let Some(next_line) = lines.get(j).map(|next| next.trim()).filter(|next| {
+                !is_partial_numbering_token(next)
+                    && !is_table_row(next)
+                    && !is_bullet_item(next)
+                    && !is_heading_or_fence(next)
+            }) {
+                out.push(format!("{stripped} {next_line}"));
                 i = j + 1;
                 continue;
             }
@@ -1215,6 +1274,74 @@ pub(crate) fn render_blocks(
 mod tests {
     use super::*;
 
+    /// Body lines 14 pt apart, each `(text, right edge)`.
+    fn prose_lines(rows: &[(&str, f64)]) -> Vec<VisualLine> {
+        let mut y0 = 100.0;
+        rows.iter()
+            .map(|&(text, x1)| {
+                let y1 = y0 + 10.0;
+                let line = VisualLine {
+                    segments: vec![LineSegment {
+                        text: text.to_string(),
+                        x0: 72.0,
+                        y0,
+                        x1,
+                        y1,
+                        font_size: 10.0,
+                        is_bold: false,
+                    }],
+                    x0: 72.0,
+                    y0,
+                    x1,
+                    y1,
+                    font_size: 10.0,
+                    is_bold: false,
+                };
+                y0 += 14.0;
+                line
+            })
+            .collect()
+    }
+
+    fn render_prose(rows: &[(&str, f64)]) -> Vec<String> {
+        reconstruct_prose_blocks(&prose_lines(rows), 10.0)
+            .into_iter()
+            .map(|block| match block {
+                LayoutBlock::Paragraph(text) => format!("p:{text}"),
+                LayoutBlock::ListItem(text) => format!("li:{text}"),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn year_at_a_line_wrap_does_not_start_a_list() {
+        assert_eq!(
+            render_prose(&[
+                ("The model was first described in", 500.0),
+                ("2017. It has been widely used since.", 300.0),
+            ]),
+            ["p:The model was first described in 2017. It has been widely used since."]
+        );
+    }
+
+    #[test]
+    fn numbered_items_after_a_short_or_finished_line_stay_list_items() {
+        for (first, right) in [
+            ("References", 130.0),
+            ("The sources are listed here.", 500.0),
+        ] {
+            assert_eq!(
+                render_prose(&[(first, right), ("2017. Attention", 500.0)]),
+                [format!("p:{first}"), "li:2017. Attention".to_string()]
+            );
+        }
+        assert_eq!(
+            render_prose(&[("The steps to follow are these", 500.0), ("1. Open", 130.0)]),
+            ["p:The steps to follow are these", "li:1. Open"]
+        );
+    }
+
     #[test]
     fn partial_numbering_merge_matches_markitdown() {
         let input = "2. Specification Clauses\n\n.1\n\nAll parsers must bound memory.\n\n.2\nDefault pure Rust.";
@@ -1226,6 +1353,36 @@ mod tests {
     }
 
     #[test]
+    fn partial_numbering_merge_keeps_consecutive_numbers_apart() {
+        let input = ".1\n\n.2\n\nText\n.3\n.4";
+        assert_eq!(
+            merge_partial_numbering_lines(input),
+            ".1\n\n.2 Text\n.3\n.4"
+        );
+    }
+
+    #[test]
+    fn partial_numbering_merge_keeps_list_items_intact() {
+        for input in [".1\n\n* Bolts\n* Nuts", ".1\n- Bolts"] {
+            assert_eq!(merge_partial_numbering_lines(input), input);
+        }
+    }
+
+    #[test]
+    fn partial_numbering_merge_keeps_headings_and_code_fences_intact() {
+        for input in [".1\n\n## Scope", ".1\n# Scope", ".1\n\n```\ncode\n```"] {
+            assert_eq!(merge_partial_numbering_lines(input), input);
+        }
+        assert_eq!(merge_partial_numbering_lines(".1\n#4 rebar"), ".1 #4 rebar");
+    }
+
+    #[test]
+    fn partial_numbering_merge_keeps_table_header_intact() {
+        let input = ".1\n\n| Item | Qty |\n| --- | --- |\n| Bolt | 4 |";
+        assert_eq!(merge_partial_numbering_lines(input), input);
+    }
+
+    #[test]
     fn wrapped_line_dehyphenates_soft_and_ascii_hyphens() {
         let mut para = "con-".to_string();
         append_wrapped_line(&mut para, "firming the layout");
@@ -1234,6 +1391,25 @@ mod tests {
         let mut soft = "auto\u{00AD}".to_string();
         append_wrapped_line(&mut soft, "matic");
         assert_eq!(soft, "automatic");
+    }
+
+    #[test]
+    fn wrapped_line_keeps_hyphen_tight_before_capital_or_digit() {
+        for (first, next, joined) in [
+            ("GPT-", "4 results", "GPT-4 results"),
+            ("pages 2010-", "2012", "pages 2010-2012"),
+            (
+                "the Navier-",
+                "Stokes equations",
+                "the Navier-Stokes equations",
+            ),
+            // A dash set off by a space is punctuation, not part of a word.
+            ("the result -", "The end", "the result - The end"),
+        ] {
+            let mut para = first.to_string();
+            append_wrapped_line(&mut para, next);
+            assert_eq!(para, joined);
+        }
     }
 
     #[test]

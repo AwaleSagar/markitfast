@@ -23,6 +23,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use super::fonts::{
     CMapBudget, PdfFont, obj_as_f64, resolve_dict, resolve_obj, resolve_resources_fonts,
 };
+use super::lazy::{hex_nibble, is_pdf_delim, is_pdf_ws};
 use crate::limits::{ConversionContext, PdfLimits};
 use crate::{Error, Result};
 
@@ -387,7 +388,7 @@ pub(crate) fn extract_page_elements(
         visited_xobjects: HashSet::new(),
     };
 
-    state.interpret_stream(content_bytes, resources_chain, &font_scope, 0)?;
+    state.interpret_stream(content_bytes, resources_chain, &[&font_scope], 0)?;
 
     let page_area = (geom.width * geom.height).max(1.0);
     let image_coverage = (state.image_area_sum / page_area).clamp(0.0, 1.0);
@@ -406,6 +407,9 @@ pub(crate) fn extract_page_elements(
     page.orient_for_reading();
     Ok(page)
 }
+
+/// Fonts declared at one resource level, keyed by resource name.
+type FontScope = HashMap<Vec<u8>, Arc<PdfFont>>;
 
 struct InterpreterState<'doc, 'b, 'ctx> {
     doc: &'doc Document,
@@ -438,7 +442,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         &mut self,
         data: &[u8],
         resources_chain: &[&'doc Dictionary],
-        font_scope: &HashMap<Vec<u8>, Arc<PdfFont>>,
+        font_scopes: &[&FontScope],
         xobj_depth: u32,
     ) -> Result<()> {
         let mut operands: Vec<Operand<'_>> = Vec::with_capacity(16);
@@ -489,7 +493,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                                 &array_scratch,
                                 &mut run_text,
                                 resources_chain,
-                                font_scope,
+                                font_scopes,
                                 default_font,
                                 xobj_depth,
                             )?;
@@ -526,7 +530,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                             &array_scratch,
                             &mut run_text,
                             resources_chain,
-                            font_scope,
+                            font_scopes,
                             default_font,
                             xobj_depth,
                         )?;
@@ -550,7 +554,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         array_scratch: &[Operand<'_>],
         run_text: &mut String,
         resources_chain: &[&'doc Dictionary],
-        font_scope: &HashMap<Vec<u8>, Arc<PdfFont>>,
+        font_scopes: &[&FontScope],
         default_font: &PdfFont,
         xobj_depth: u32,
     ) -> Result<()> {
@@ -637,7 +641,10 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
                         operands.last().and_then(Operand::as_f64),
                     )
                 {
-                    self.gstate.active_font = font_scope.get(name.as_ref()).cloned();
+                    self.gstate.active_font = font_scopes
+                        .iter()
+                        .find_map(|scope| scope.get(name.as_ref()))
+                        .cloned();
                     self.gstate.font_size = size;
                 }
             }
@@ -737,7 +744,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
             // XObject invocation (/Do): Form XObjects & Image XObjects
             b"Do" => {
                 if let Some(Operand::Name(name)) = operands.last() {
-                    self.invoke_xobject(name.as_ref(), resources_chain, font_scope, xobj_depth)?;
+                    self.invoke_xobject(name.as_ref(), resources_chain, font_scopes, xobj_depth)?;
                 }
             }
 
@@ -1011,7 +1018,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         &mut self,
         name: &[u8],
         resources_chain: &[&'doc Dictionary],
-        parent_fonts: &HashMap<Vec<u8>, Arc<PdfFont>>,
+        parent_fonts: &[&FontScope],
         xobj_depth: u32,
     ) -> Result<()> {
         let mut found: Option<(Option<ObjectId>, &'doc Stream)> = None;
@@ -1102,7 +1109,7 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
         }
 
         let mut child_chain: Vec<&'doc Dictionary> = Vec::with_capacity(resources_chain.len() + 1);
-        let mut owned_fonts: Option<HashMap<Vec<u8>, Arc<PdfFont>>> = None;
+        let mut local_fonts = FontScope::new();
         if let Some(form_res) = stream
             .dict
             .get(b"Resources")
@@ -1110,28 +1117,24 @@ impl<'doc> InterpreterState<'doc, '_, '_> {
             .and_then(|o| resolve_dict(self.doc, o))
         {
             child_chain.push(form_res);
-            // Form's own fonts shadow parent fonts of the same name; avoid cloning
-            // `parent_fonts` when the Form declares no local `/Font` entries.
-            if form_res.has(b"Font") {
-                let mut local_fonts = HashMap::new();
-                resolve_resources_fonts(
-                    self.doc,
-                    form_res,
-                    self.font_cache,
-                    &mut local_fonts,
-                    &mut self.budget.cmaps,
-                )?;
-                if !local_fonts.is_empty() {
-                    let mut merged = parent_fonts.clone();
-                    merged.extend(local_fonts);
-                    owned_fonts = Some(merged);
-                }
-            }
+            resolve_resources_fonts(
+                self.doc,
+                form_res,
+                self.font_cache,
+                &mut local_fonts,
+                &mut self.budget.cmaps,
+            )?;
         }
         child_chain.extend_from_slice(resources_chain);
-        let effective_fonts = owned_fonts.as_ref().unwrap_or(parent_fonts);
+        // The Form's own fonts come first, so they shadow the caller's. Borrowing
+        // the caller's maps avoids copying all page fonts on every invocation.
+        let mut child_fonts: Vec<&FontScope> = Vec::with_capacity(parent_fonts.len() + 1);
+        if !local_fonts.is_empty() {
+            child_fonts.push(&local_fonts);
+        }
+        child_fonts.extend_from_slice(parent_fonts);
 
-        let res = self.interpret_stream(&form_bytes, &child_chain, effective_fonts, xobj_depth + 1);
+        let res = self.interpret_stream(&form_bytes, &child_chain, &child_fonts, xobj_depth + 1);
 
         self.gstate = saved_gstate;
         self.in_text = saved_in_text;
@@ -1676,17 +1679,6 @@ fn paeth_predictor(a: u8, b: u8, c: u8) -> u8 {
 // Content stream lexer helpers (zero panic, zero slice indexing)
 // ---------------------------------------------------------------------------
 
-fn is_pdf_ws(b: u8) -> bool {
-    matches!(b, 0x00 | b'\t' | b'\n' | 0x0C | b'\r' | b' ')
-}
-
-fn is_pdf_delim(b: u8) -> bool {
-    matches!(
-        b,
-        b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
-    )
-}
-
 fn skip_ws_and_comments(data: &[u8], pos: &mut usize) {
     while let Some(&b) = data.get(*pos) {
         if is_pdf_ws(b) {
@@ -1804,11 +1796,8 @@ fn read_hex_string(data: &[u8], pos: &mut usize) -> Vec<u8> {
         if b == b'>' {
             break;
         }
-        let nibble = match b {
-            b'0'..=b'9' => b - b'0',
-            b'a'..=b'f' => b - b'a' + 10,
-            b'A'..=b'F' => b - b'A' + 10,
-            _ => continue,
+        let Some(nibble) = hex_nibble(b) else {
+            continue;
         };
         if let Some(h) = hi.take() {
             out.push((h << 4) | nibble);
@@ -1865,15 +1854,6 @@ fn read_name<'a>(data: &'a [u8], pos: &mut usize) -> Cow<'a, [u8]> {
         *pos += 1;
     }
     Cow::Owned(out)
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
 }
 
 /// Exact powers of ten for the [`read_number`] fast path.

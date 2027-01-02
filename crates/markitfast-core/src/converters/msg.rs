@@ -4,6 +4,11 @@
 //! both Unicode (`001F` UTF-16LE) and ANSI/codepage (`001E` via
 //! `PR_MESSAGE_CODEPAGE` / `PR_INTERNET_CPID`) encodings, plus HTML body
 //! delegation (`PR_HTML`) through [`ConversionContext::convert_nested`].
+//!
+//! [`ConversionOptions::email_details`] adds Cc, Bcc, the date and attachment
+//! names, which `markitdown` does not print, and shows Exchange senders by SMTP
+//! address. A missing sender address is filled from the SMTP address or the sender
+//! name. Hidden attachments, such as signature logos, are marked `(hidden)`.
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -23,10 +28,22 @@ const MAX_DIR_ENTRIES: usize = 4096;
 const PROPERTIES_STREAM: &str = "__properties_version1.0";
 /// Top-level `__properties_version1.0` header length in bytes.
 const PROPERTIES_HEADER_SIZE: usize = 32;
+/// `__properties_version1.0` header length in attachment storages.
+const ATTACHMENT_PROPERTIES_HEADER_SIZE: usize = 8;
 /// Fixed-width property table record size in bytes.
 const PROPERTY_ENTRY_SIZE: usize = 16;
 /// MAPI property type `PT_LONG` (32-bit integer).
 const PT_LONG: u32 = 0x0003;
+/// MAPI property type `PT_BOOLEAN`.
+const PT_BOOLEAN: u32 = 0x000B;
+/// `PidTagAttachmentHidden`, set on inline images such as signature logos.
+const PR_ATTACHMENT_HIDDEN: u32 = 0x7FFE;
+/// MAPI property type `PT_SYSTIME` (64-bit `FILETIME`).
+const PT_SYSTIME: u32 = 0x0040;
+/// `PidTagClientSubmitTime`
+const PR_CLIENT_SUBMIT_TIME: u32 = 0x0039;
+/// `PidTagMessageDeliveryTime`
+const PR_MESSAGE_DELIVERY_TIME: u32 = 0x0E06;
 /// `PidTagMessageCodepage` (`PR_MESSAGE_CODEPAGE`).
 const PR_MESSAGE_CODEPAGE: u32 = 0x3FFD;
 /// `PidTagInternetCodepage` (`PR_INTERNET_CPID`).
@@ -34,6 +51,10 @@ const PR_INTERNET_CPID: u32 = 0x3FDE;
 
 /// `PR_SENDER_EMAIL_ADDRESS`
 const TAG_SENDER: &str = "0c1f";
+/// `PidTagSenderName`
+const TAG_SENDER_NAME: &str = "0c1a";
+/// `PidTagSenderSmtpAddress`
+const TAG_SENDER_SMTP: &str = "5d01";
 /// `PR_DISPLAY_TO`
 const TAG_TO: &str = "0e04";
 /// `PR_SUBJECT`
@@ -42,6 +63,16 @@ const TAG_SUBJECT: &str = "0037";
 const TAG_BODY: &str = "1000";
 /// `PR_HTML`
 const TAG_HTML: &str = "1013";
+/// `PR_DISPLAY_BCC`
+const TAG_BCC: &str = "0e02";
+/// `PR_DISPLAY_CC`
+const TAG_CC: &str = "0e03";
+/// `PR_ATTACH_LONG_FILENAME`, `PR_ATTACH_FILENAME` and `PR_DISPLAY_NAME`, best first.
+const ATTACHMENT_NAME_TAGS: [&str; 3] = ["3707", "3704", "3001"];
+/// Lower-case name prefix of the storage holding one attachment.
+const ATTACHMENT_PREFIX: &str = "__attach_version1.0_";
+/// Attachment name streams longer than this are ignored.
+const MAX_ATTACHMENT_NAME_BYTES: u64 = 4096;
 
 /// Converts Microsoft Outlook `.msg` email files to Markdown, matching
 /// Microsoft MarkItDown's `OutlookMsgConverter`.
@@ -127,15 +158,27 @@ impl Converter for OutlookMsgConverter {
 
         // Index only direct children of the root storage so embedded attachments or
         // recipient storages never shadow top-level message properties.
-        let root_streams = index_root_streams(&comp)?;
+        let root_streams = index_streams(&comp, "/", u64::MAX)?;
 
-        let long_props = read_long_properties(&mut comp, &root_streams, max_stream_bytes, ctx)?;
-        let message_cp = long_props.get(&PR_MESSAGE_CODEPAGE).copied();
-        let internet_cp = long_props.get(&PR_INTERNET_CPID).copied();
+        let fixed = read_fixed_properties(
+            &mut comp,
+            &root_streams,
+            PROPERTIES_HEADER_SIZE,
+            max_stream_bytes,
+            ctx,
+        )?;
+        // A `PT_LONG` occupies the low 32 bits of the 8-byte value.
+        let long = |id: u32| {
+            fixed
+                .get(&((id << 16) | PT_LONG))
+                .and_then(|&v| u32::try_from(v & u64::from(u32::MAX)).ok())
+        };
+        let message_cp = long(PR_MESSAGE_CODEPAGE);
+        let internet_cp = long(PR_INTERNET_CPID);
         let header_cp = message_cp.or(internet_cp);
         let body_cp = internet_cp.or(message_cp);
 
-        let from = read_string_property(
+        let mut from = read_string_property(
             &mut comp,
             &root_streams,
             TAG_SENDER,
@@ -174,6 +217,53 @@ impl Converter for OutlookMsgConverter {
                 read_html_body_fallback(&mut comp, &root_streams, body_cp, max_stream_bytes, ctx)?;
         }
 
+        let (mut cc, mut bcc, mut date, mut attachments) = (None, None, None, Vec::new());
+        if ctx.options().email_details {
+            // Exchange senders are stored as X.500 names (`/O=.../CN=...`), and some
+            // messages have no sender address at all.
+            let tags: &[&str] = match from.as_deref() {
+                None => &[TAG_SENDER_SMTP, TAG_SENDER_NAME],
+                Some(v) if v.starts_with('/') => &[TAG_SENDER_SMTP],
+                Some(_) => &[],
+            };
+            for tag in tags {
+                if let Some(sender) = read_string_property(
+                    &mut comp,
+                    &root_streams,
+                    tag,
+                    header_cp,
+                    max_stream_bytes,
+                    ctx,
+                )? {
+                    from = Some(single_line(&sender));
+                    break;
+                }
+            }
+            cc = read_string_property(
+                &mut comp,
+                &root_streams,
+                TAG_CC,
+                header_cp,
+                max_stream_bytes,
+                ctx,
+            )?
+            .map(|v| single_line(&v));
+            // Sent items and drafts keep their blind-copy recipients.
+            bcc = read_string_property(
+                &mut comp,
+                &root_streams,
+                TAG_BCC,
+                header_cp,
+                max_stream_bytes,
+                ctx,
+            )?
+            .map(|v| single_line(&v));
+            date = [PR_CLIENT_SUBMIT_TIME, PR_MESSAGE_DELIVERY_TIME]
+                .iter()
+                .find_map(|&id| format_filetime(*fixed.get(&((id << 16) | PT_SYSTIME))?));
+            attachments = read_attachment_names(&mut comp, header_cp, max_stream_bytes, ctx)?;
+        }
+
         let mut out = String::from("# Email Message\n\n");
         if let Some(ref val) = from {
             out.push_str("**From:** ");
@@ -185,10 +275,33 @@ impl Converter for OutlookMsgConverter {
             out.push_str(val);
             out.push('\n');
         }
+        if let Some(ref val) = cc {
+            out.push_str("**Cc:** ");
+            out.push_str(val);
+            out.push('\n');
+        }
+        if let Some(ref val) = bcc {
+            out.push_str("**Bcc:** ");
+            out.push_str(val);
+            out.push('\n');
+        }
         if let Some(ref val) = subject {
             out.push_str("**Subject:** ");
             out.push_str(val);
             out.push('\n');
+        }
+        if let Some(ref val) = date {
+            out.push_str("**Date:** ");
+            out.push_str(val);
+            out.push('\n');
+        }
+        if !attachments.is_empty() {
+            out.push_str("\n## Attachments\n\n");
+            for name in &attachments {
+                out.push_str("- ");
+                out.push_str(name);
+                out.push('\n');
+            }
         }
 
         out.push_str("\n## Content\n\n");
@@ -200,20 +313,113 @@ impl Converter for OutlookMsgConverter {
     }
 }
 
-fn index_root_streams(comp: &cfb::CompoundFile<Cursor<&[u8]>>) -> Result<HashMap<String, String>> {
+/// Map the lower-cased names of the streams directly inside `storage` to their
+/// paths, leaving out streams longer than `max_len`.
+fn index_streams(
+    comp: &cfb::CompoundFile<Cursor<&[u8]>>,
+    storage: &str,
+    max_len: u64,
+) -> Result<HashMap<String, String>> {
     let entries = comp
-        .read_storage("/")
-        .map_err(|e| Error::Conversion(format!("failed to read msg root storage: {e}")))?;
+        .read_storage(storage)
+        .map_err(|e| Error::Conversion(format!("failed to read msg storage: {e}")))?;
 
     let mut map = HashMap::new();
     for entry in entries.take(MAX_DIR_ENTRIES) {
-        if entry.is_stream() {
+        if entry.is_stream() && entry.len() <= max_len {
             let lower = entry.name().to_ascii_lowercase();
             let path = entry.path().to_string_lossy().into_owned();
             map.entry(lower).or_insert(path);
         }
     }
     Ok(map)
+}
+
+/// One name per attachment storage, in storage order.
+fn read_attachment_names(
+    comp: &mut cfb::CompoundFile<Cursor<&[u8]>>,
+    codepage: Option<u32>,
+    max_stream_bytes: usize,
+    ctx: &ConversionContext<'_>,
+) -> Result<Vec<String>> {
+    let storages: Vec<String> = comp
+        .read_storage("/")
+        .map_err(|e| Error::Conversion(format!("failed to read msg root storage: {e}")))?
+        .take(MAX_DIR_ENTRIES)
+        .filter(|entry| {
+            entry.is_storage()
+                && entry
+                    .name()
+                    .to_ascii_lowercase()
+                    .starts_with(ATTACHMENT_PREFIX)
+        })
+        .map(|entry| entry.path().to_string_lossy().into_owned())
+        .collect();
+
+    let mut names = Vec::with_capacity(storages.len());
+    for storage in storages {
+        ctx.check_timeout()?;
+        let streams = index_streams(comp, &storage, MAX_ATTACHMENT_NAME_BYTES)?;
+        let mut name = None;
+        for tag in ATTACHMENT_NAME_TAGS {
+            name = read_string_property(comp, &streams, tag, codepage, max_stream_bytes, ctx)?
+                .map(|v| single_line(&v))
+                .filter(|v| !v.is_empty());
+            if name.is_some() {
+                break;
+            }
+        }
+        let mut name = name.unwrap_or_else(|| "(unnamed attachment)".to_string());
+        let fixed = read_fixed_properties(
+            comp,
+            &streams,
+            ATTACHMENT_PROPERTIES_HEADER_SIZE,
+            max_stream_bytes,
+            ctx,
+        )?;
+        // A `PT_BOOLEAN` occupies the low 16 bits of the 8-byte value.
+        if fixed
+            .get(&((PR_ATTACHMENT_HIDDEN << 16) | PT_BOOLEAN))
+            .is_some_and(|&v| v & 0xFFFF != 0)
+        {
+            name.push_str(" (hidden)");
+        }
+        names.push(name);
+    }
+    Ok(names)
+}
+
+/// Collapse line breaks and other control characters so a value stays on one line.
+fn single_line(value: &str) -> String {
+    value
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Format a `FILETIME` (100 ns ticks since 1601-01-01 UTC), or `None` when it is
+/// unset or past the year 9999.
+fn format_filetime(ticks: u64) -> Option<String> {
+    if ticks == 0 {
+        return None;
+    }
+    let seconds = ticks / 10_000_000;
+    let (hour, minute, second) = (seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
+
+    // Howard Hinnant's `civil_from_days`, counting from 0000-03-01.
+    let days = seconds / 86_400 + 584_694;
+    let era = days / 146_097;
+    let doe = days % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+
+    (year <= 9999)
+        .then(|| format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} UTC"))
 }
 
 fn read_stream_bytes(
@@ -237,12 +443,14 @@ fn read_stream_bytes(
     }
 }
 
-fn read_long_properties(
+/// Read the fixed-width property table, keyed by full property tag.
+fn read_fixed_properties(
     comp: &mut cfb::CompoundFile<Cursor<&[u8]>>,
     root_streams: &HashMap<String, String>,
+    header_size: usize,
     max_stream_bytes: usize,
     ctx: &ConversionContext<'_>,
-) -> Result<HashMap<u32, u32>> {
+) -> Result<HashMap<u32, u64>> {
     let mut props = HashMap::new();
     let Some(data) =
         read_stream_bytes(comp, root_streams, PROPERTIES_STREAM, max_stream_bytes, ctx)?
@@ -250,20 +458,16 @@ fn read_long_properties(
         return Ok(props);
     };
 
-    let mut offset = PROPERTIES_HEADER_SIZE;
+    let mut offset = header_size;
     while let Some(entry) = data.get(offset..offset + PROPERTY_ENTRY_SIZE) {
         offset += PROPERTY_ENTRY_SIZE;
         let Some(tag_bytes) = entry.get(0..4).and_then(|s| <[u8; 4]>::try_from(s).ok()) else {
             break;
         };
-        let Some(val_bytes) = entry.get(8..12).and_then(|s| <[u8; 4]>::try_from(s).ok()) else {
+        let Some(val_bytes) = entry.get(8..16).and_then(|s| <[u8; 8]>::try_from(s).ok()) else {
             break;
         };
-        let tag = u32::from_le_bytes(tag_bytes);
-        let value = u32::from_le_bytes(val_bytes);
-        if (tag & 0xFFFF) == PT_LONG {
-            props.insert(tag >> 16, value);
-        }
+        props.insert(u32::from_le_bytes(tag_bytes), u64::from_le_bytes(val_bytes));
     }
     Ok(props)
 }
@@ -308,7 +512,8 @@ fn read_html_body_fallback(
         let trimmed = strip_trailing_nuls(&raw);
         if trimmed.is_empty() {
             None
-        } else if std::str::from_utf8(trimmed).is_ok() {
+        } else if !matches!(body_cp, Some(50220..=50222)) && std::str::from_utf8(trimmed).is_ok() {
+            // ISO-2022-JP is excluded above: it is 7-bit, so it passes as UTF-8.
             Some(trimmed.to_vec())
         } else {
             decode_ansi_stream(trimmed, body_cp).map(String::into_bytes)
@@ -440,11 +645,16 @@ fn try_decode_with_codepage(data: &[u8], cp: u32) -> Option<String> {
         other => {
             let cp16 = u16::try_from(other).ok()?;
             let enc = codepage::to_encoding(cp16)?;
-            let (_probe, had_errors) = enc.decode_without_bom_handling(data);
+            let (decoded, had_errors) = enc.decode_without_bom_handling(data);
             if had_errors {
                 return None;
             }
-            Some(decode_windows_codepage(data, cp16))
+            // A byte-order mark overrides the declared code page. Without one the
+            // first decode is already the result, so do not decode a second time.
+            if encoding_rs::Encoding::for_bom(data).is_some() {
+                return Some(decode_windows_codepage(data, cp16));
+            }
+            Some(decoded.into_owned())
         }
     }
 }
@@ -547,6 +757,14 @@ mod tests {
     }
 
     #[test]
+    fn byte_order_mark_overrides_the_declared_code_page() {
+        let decode = |data: &[u8]| try_decode_with_codepage(data, 1252);
+        assert_eq!(decode(b"\xc3\xa9").as_deref(), Some("\u{00C3}\u{00A9}"));
+        assert_eq!(decode(b"\xef\xbb\xbf\xc3\xa9").as_deref(), Some("\u{00E9}"));
+        assert_eq!(decode(b"\xff\xfe\xe9\x00").as_deref(), Some("\u{00E9}"));
+    }
+
+    #[test]
     fn decodes_cp1252_and_cp1251_ansi_properties() {
         let props = properties_bytes(&[(PR_MESSAGE_CODEPAGE, 1252), (PR_INTERNET_CPID, 1251)]);
         // "Résumé" in CP1252 with trailing NUL.
@@ -610,6 +828,178 @@ mod tests {
         assert_eq!(
             res.markdown,
             "# Email Message\n\n**Subject:** HTML Only\n\n## Content\n\n**Important** notice"
+        );
+    }
+
+    #[test]
+    fn decodes_iso2022_jp_html_body() {
+        // Japanese text in ISO-2022-JP is all 7-bit, so it is also valid UTF-8.
+        let encoded: &[u8] = b"<p>\x1b$BF|K\\\x1b(B</p>";
+        // A body already re-encoded as UTF-8 stays UTF-8.
+        let reencoded = "<p>\u{65E5}\u{672C}</p>".as_bytes();
+
+        for html in [encoded, reencoded] {
+            let raw = build_msg(&[
+                (
+                    "__properties_version1.0",
+                    &properties_bytes(&[(PR_INTERNET_CPID, 50220)]),
+                ),
+                ("__substg1.0_10130102", html),
+            ]);
+            let res = MarkItFast::new()
+                .convert_bytes(&raw, &StreamInfo::with_extension("msg"))
+                .unwrap();
+            assert_eq!(
+                res.markdown,
+                "# Email Message\n\n## Content\n\n\u{65E5}\u{672C}"
+            );
+        }
+    }
+
+    #[test]
+    fn email_details_adds_cc_bcc_date_and_attachment_names() {
+        // 2024-02-29 23:59:58 UTC as a FILETIME.
+        let sent: u64 = (1_709_251_198 + 11_644_473_600) * 10_000_000;
+        let mut props = properties_bytes(&[]);
+        props.extend_from_slice(&((PR_CLIENT_SUBMIT_TIME << 16) | PT_SYSTIME).to_le_bytes());
+        props.extend_from_slice(&6u32.to_le_bytes());
+        props.extend_from_slice(&sent.to_le_bytes());
+
+        let mut comp = cfb::CompoundFile::create(Cursor::new(Vec::new())).unwrap();
+        for i in 0..4 {
+            comp.create_storage(format!("/__attach_version1.0_#0000000{i}"))
+                .unwrap();
+        }
+        // Attachment property tables have an 8-byte header.
+        let hidden = |flag: u64| {
+            let mut buf = vec![0u8; ATTACHMENT_PROPERTIES_HEADER_SIZE];
+            buf.extend_from_slice(&((PR_ATTACHMENT_HIDDEN << 16) | PT_BOOLEAN).to_le_bytes());
+            buf.extend_from_slice(&6u32.to_le_bytes());
+            buf.extend_from_slice(&flag.to_le_bytes());
+            buf
+        };
+        for (path, data) in [
+            ("/__properties_version1.0", props),
+            (
+                "/__attach_version1.0_#00000000/__properties_version1.0",
+                hidden(0),
+            ),
+            (
+                "/__attach_version1.0_#00000001/__properties_version1.0",
+                hidden(1),
+            ),
+            ("/__substg1.0_0E03001F", utf16le("carol@example.com")),
+            ("/__substg1.0_0E02001F", utf16le("dan@example.com")),
+            ("/__substg1.0_0037001F", utf16le("Report")),
+            ("/__substg1.0_1000001F", utf16le("Body")),
+            (
+                "/__attach_version1.0_#00000000/__substg1.0_3707001F",
+                utf16le("quarterly\r\nreport.pdf"),
+            ),
+            (
+                "/__attach_version1.0_#00000000/__substg1.0_3704001F",
+                utf16le("QUARTE~1.PDF"),
+            ),
+            (
+                "/__attach_version1.0_#00000001/__substg1.0_3704001E",
+                b"notes.txt\x00".to_vec(),
+            ),
+            (
+                "/__attach_version1.0_#00000002/__substg1.0_3001001F",
+                utf16le("Fwd: minutes"),
+            ),
+            (
+                "/__attach_version1.0_#00000003/__substg1.0_3707001F",
+                utf16le(&"a".repeat(4000)),
+            ),
+        ] {
+            comp.create_stream(path).unwrap().write_all(&data).unwrap();
+        }
+        let raw = comp.into_inner().into_inner();
+        let info = StreamInfo::with_extension("msg");
+
+        let plain = OutlookMsgConverter
+            .convert(&raw, &info, &ConversionOptions::default())
+            .unwrap();
+        assert_eq!(
+            plain.markdown,
+            "# Email Message\n\n**Subject:** Report\n\n## Content\n\nBody"
+        );
+
+        let options = ConversionOptions::default().with_email_details(true);
+        let detailed = OutlookMsgConverter.convert(&raw, &info, &options).unwrap();
+        assert_eq!(
+            detailed.markdown,
+            "# Email Message\n\n**Cc:** carol@example.com\n**Bcc:** dan@example.com\n\
+             **Subject:** Report\n\
+             **Date:** 2024-02-29 23:59:58 UTC\n\n## Attachments\n\n\
+             - quarterly report.pdf\n- notes.txt (hidden)\n- Fwd: minutes\n- (unnamed attachment)\n\n\
+             ## Content\n\nBody"
+        );
+    }
+
+    #[test]
+    fn email_details_shows_smtp_address_of_exchange_senders() {
+        let dn = "/O=EXAMPLE/OU=EXCHANGE/CN=RECIPIENTS/CN=ALICE";
+        let from = utf16le(dn);
+        let smtp = utf16le("alice@example.com");
+        let info = StreamInfo::with_extension("msg");
+        let options = ConversionOptions::default().with_email_details(true);
+        let convert = |streams: &[(&str, &[u8])], options: &ConversionOptions| {
+            OutlookMsgConverter
+                .convert(&build_msg(streams), &info, options)
+                .unwrap()
+                .markdown
+        };
+        let both: [(&str, &[u8]); 2] = [
+            ("__substg1.0_0C1F001F", &from),
+            ("__substg1.0_5D01001F", &smtp),
+        ];
+
+        assert!(convert(&both, &options).contains("**From:** alice@example.com\n"));
+        // The default output stays what `markitdown` prints.
+        assert!(convert(&both, &ConversionOptions::default()).contains(dn));
+        // Without an SMTP address the original value is kept.
+        assert!(convert(&both[..1], &options).contains(dn));
+        // A sender that already is an address is not replaced.
+        let other = utf16le("bob@example.com");
+        let direct: [(&str, &[u8]); 2] = [
+            ("__substg1.0_0C1F001F", &other),
+            ("__substg1.0_5D01001F", &smtp),
+        ];
+        assert!(convert(&direct, &options).contains("**From:** bob@example.com\n"));
+    }
+
+    #[test]
+    fn email_details_falls_back_when_sender_address_is_missing() {
+        let smtp = utf16le("alice@example.com");
+        let name = utf16le("Alice Example");
+        let info = StreamInfo::with_extension("msg");
+        let options = ConversionOptions::default().with_email_details(true);
+        let convert = |streams: &[(&str, &[u8])], options: &ConversionOptions| {
+            OutlookMsgConverter
+                .convert(&build_msg(streams), &info, options)
+                .unwrap()
+                .markdown
+        };
+        let both: [(&str, &[u8]); 2] = [
+            ("__substg1.0_5D01001F", &smtp),
+            ("__substg1.0_0C1A001F", &name),
+        ];
+
+        assert!(convert(&both, &options).contains("**From:** alice@example.com\n"));
+        assert!(convert(&both[1..], &options).contains("**From:** Alice Example\n"));
+        // The default output stays what `markitdown` prints.
+        assert!(!convert(&both, &ConversionOptions::default()).contains("**From:**"));
+    }
+
+    #[test]
+    fn formats_filetimes_and_rejects_unset_or_absurd_ones() {
+        assert_eq!(format_filetime(0), None);
+        assert_eq!(format_filetime(u64::MAX), None);
+        assert_eq!(
+            format_filetime(116_444_736_000_000_000).as_deref(),
+            Some("1970-01-01 00:00:00 UTC")
         );
     }
 

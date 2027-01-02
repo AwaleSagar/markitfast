@@ -7,12 +7,16 @@
 //! embedded images, tables with header rows and merged/multiline cells, footnotes,
 //! endnotes, comments, and OMML (`<m:oMath>` / `<m:oMathPara>`) equations.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use quick_xml::Reader as XmlReader;
 use quick_xml::events::{BytesStart, Event};
 
+use super::ooxml::{
+    ContentTypes, Relationship, attr_by_local, attr_rel_id, attr_str, parse_content_types,
+    parse_relationships, rels_path_for, resolve_ooxml_target, skip_element, trim_string_in_place,
+};
 use crate::archive::{open_zip_archive, sanitize_archive_path};
 use crate::limits::ConversionContext;
 use crate::markdown::{self, ListMarker};
@@ -165,6 +169,10 @@ impl Converter for DocxConverter {
             endnotes_index: HashMap::new(),
             comments_cited: Vec::new(),
             comments_index: HashMap::new(),
+            fields: Vec::new(),
+            field_link: None,
+            text_boxes: Vec::new(),
+            in_text_box: false,
         };
 
         let mut out = String::with_capacity(doc_bytes.len() / 4);
@@ -283,54 +291,6 @@ fn resolve_related_part<'a>(
         return Some(bytes);
     }
     package.get_part(fallback_path)
-}
-
-#[derive(Debug, Clone)]
-struct Relationship {
-    rel_type: String,
-    target: String,
-    is_external: bool,
-}
-
-#[derive(Debug, Default)]
-struct ContentTypes {
-    defaults: HashMap<String, String>,
-    overrides: HashMap<String, String>,
-}
-
-impl ContentTypes {
-    fn mime_for_path(&self, archive_path: &str) -> String {
-        let lower_part = format!(
-            "/{}",
-            archive_path.trim_start_matches('/').to_ascii_lowercase()
-        );
-        if let Some(mime) = self.overrides.get(&lower_part) {
-            return mime.clone();
-        }
-        if let Some((_, ext)) = archive_path.rsplit_once('.') {
-            let ext_lower = ext.to_ascii_lowercase();
-            if let Some(mime) = self.defaults.get(&ext_lower) {
-                return mime.clone();
-            }
-            return fallback_image_mime(&ext_lower).to_string();
-        }
-        "application/octet-stream".into()
-    }
-}
-
-fn fallback_image_mime(ext: &str) -> &'static str {
-    match ext {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "svg" => "image/svg+xml",
-        "webp" => "image/webp",
-        "bmp" => "image/bmp",
-        "tif" | "tiff" => "image/tiff",
-        "emf" => "image/x-emf",
-        "wmf" => "image/x-wmf",
-        _ => "application/octet-stream",
-    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -519,7 +479,9 @@ impl NumberingDefs {
 
 #[derive(Debug, Default)]
 struct ListTracker {
-    counters: HashMap<(String, usize), usize>,
+    /// Counters per `numId`, ordered by level, so that restarting the deeper levels
+    /// of one list never scans the others.
+    counters: HashMap<String, BTreeMap<usize, usize>>,
     last_list: Option<(String, bool)>,
 }
 
@@ -532,13 +494,18 @@ impl ListTracker {
     ) -> (ListMarker, bool) {
         let info = defs.level_info(num_id, ilvl);
         // Reset counters for deeper levels of the same list in place.
-        self.counters
-            .retain(|(nid, lvl), _| !(nid == num_id && *lvl > ilvl));
+        if let Some(levels) = self.counters.get_mut(num_id) {
+            while levels.last_key_value().is_some_and(|(&lvl, _)| lvl > ilvl) {
+                levels.pop_last();
+            }
+        }
 
         let marker = if info.is_ordered {
             let entry = self
                 .counters
-                .entry((num_id.to_string(), ilvl))
+                .entry(num_id.to_string())
+                .or_default()
+                .entry(ilvl)
                 .and_modify(|c| *c += 1)
                 .or_insert(info.start.max(1));
             ListMarker::Ordered(*entry)
@@ -707,6 +674,12 @@ struct RenderState<'a> {
     endnotes_index: HashMap<String, usize>,
     comments_cited: Vec<String>,
     comments_index: HashMap<String, usize>,
+    /// Open complex fields: the instructions read so far, until `separate`.
+    fields: Vec<Option<String>>,
+    field_link: Option<FieldLink>,
+    /// Rendered text boxes waiting for their anchoring paragraph to end.
+    text_boxes: Vec<String>,
+    in_text_box: bool,
 }
 
 impl<'a> RenderState<'a> {
@@ -875,8 +848,22 @@ struct RunStyle {
 
 #[derive(Debug, Clone)]
 enum InlinePiece {
-    StyledText { style: RunStyle, text: String },
+    StyledText {
+        style: RunStyle,
+        text: String,
+    },
     Raw(String),
+    /// Where the result of a `HYPERLINK` field begins.
+    FieldStart,
+}
+
+/// The `HYPERLINK` field whose result is being collected.
+struct FieldLink {
+    /// Nesting depth of the field, counting from 1.
+    depth: usize,
+    /// Index of its [`InlinePiece::FieldStart`] marker.
+    start: usize,
+    href: String,
 }
 
 fn push_inline_text(pieces: &mut Vec<InlinePiece>, style: RunStyle, text: &str) {
@@ -903,6 +890,7 @@ fn render_inline_pieces(pieces: &[InlinePiece], underline_mode: UnderlineMode) -
         .iter()
         .map(|p| match p {
             InlinePiece::Raw(s) | InlinePiece::StyledText { text: s, .. } => s.len(),
+            InlinePiece::FieldStart => 0,
         })
         .sum();
     let mut out = String::with_capacity(est_len);
@@ -912,6 +900,7 @@ fn render_inline_pieces(pieces: &[InlinePiece], underline_mode: UnderlineMode) -
             InlinePiece::StyledText { style, text } => {
                 write_styled_span(text, *style, underline_mode, &mut out);
             }
+            InlinePiece::FieldStart => {}
         }
     }
     out
@@ -1048,6 +1037,12 @@ fn render_block_container(
                     b"p" => {
                         let para = read_paragraph(reader, state, 0)?;
                         emit_paragraph(&para, state, out);
+                        for text_box in std::mem::take(&mut state.text_boxes) {
+                            state.list_tracker.end_list();
+                            ensure_blank_line(out);
+                            out.push_str(&text_box);
+                            out.push('\n');
+                        }
                     }
                     b"tbl" => {
                         state.list_tracker.end_list();
@@ -1061,9 +1056,8 @@ fn render_block_container(
                             skip_element(reader, b"tbl")?;
                         }
                     }
-                    b"sdtContent" => {
-                        render_block_container(reader, b"sdtContent", state, out, table_depth)?;
-                    }
+                    // `<w:sdtContent>` needs no arm: reading on, without
+                    // recursing, picks up its blocks at any nesting depth.
                     b"oMathPara" if e.name().as_ref().contains(&b':') => {
                         state.list_tracker.end_list();
                         let mut math_pieces = Vec::new();
@@ -1090,8 +1084,10 @@ fn render_block_container(
                         let tag = local.as_ref().to_vec();
                         skip_element(reader, &tag)?;
                     }
-                    b"del" => {
-                        skip_element(reader, b"del")?;
+                    // `moveFrom` holds the old copy of a tracked move.
+                    b"del" | b"moveFrom" => {
+                        let tag = local.as_ref().to_vec();
+                        skip_element(reader, &tag)?;
                     }
                     _ => {}
                 }
@@ -1183,8 +1179,9 @@ fn read_paragraph(
                             skip_element(reader, &tag)?;
                         }
                     }
-                    b"del" => {
-                        skip_element(reader, b"del")?;
+                    b"del" | b"moveFrom" => {
+                        let tag = local.as_ref().to_vec();
+                        skip_element(reader, &tag)?;
                     }
                     _ => {}
                 }
@@ -1202,6 +1199,10 @@ fn read_paragraph(
             Ok(_) => {}
         }
     }
+
+    // A field that runs past its paragraph links only its first part.
+    close_field_link(state, &mut pieces);
+    state.field_link = None;
 
     let content = render_inline_pieces(&pieces, state.style_map.underline_mode);
     Ok(ParsedParagraph {
@@ -1230,6 +1231,9 @@ fn read_inline_wrapper(
                     b"Choice" => skip_fallback = true,
                     b"Fallback" if skip_fallback => skip_element(reader, b"Fallback")?,
                     b"r" => read_run(reader, state, pieces)?,
+                    b"hyperlink" if depth >= MAX_INLINE_DEPTH => {
+                        skip_element(reader, b"hyperlink")?;
+                    }
                     b"hyperlink" => {
                         let rid = attr_rel_id(e);
                         let anchor = attr_by_local(e, b"anchor");
@@ -1252,7 +1256,7 @@ fn read_inline_wrapper(
                             pieces.push(InlinePiece::Raw(format!("${trimmed}$")));
                         }
                     }
-                    b"del" | b"sdtPr" => {
+                    b"del" | b"moveFrom" | b"sdtPr" => {
                         let tag = local.as_ref().to_vec();
                         skip_element(reader, &tag)?;
                     }
@@ -1307,6 +1311,8 @@ fn read_paragraph_props(
                         *ilvl = attr_by_local(e, b"val").and_then(|v| v.parse::<usize>().ok());
                     }
                     b"rPr" => skip_element(reader, b"rPr")?,
+                    // Holds the properties from before a tracked change.
+                    b"pPrChange" => skip_element(reader, b"pPrChange")?,
                     _ => {}
                 }
             }
@@ -1340,6 +1346,52 @@ fn read_paragraph_props(
     Ok(())
 }
 
+/// Characters of the Symbol font from 0x20 to 0x7E, following Adobe's encoding.
+/// `\0` marks a code without a Unicode character.
+const SYMBOL_FONT_LOW: &str = concat!(
+    " !∀#∃%&∋()∗+,−./0123456789:;<=>?",
+    "≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_",
+    "\0αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼",
+);
+
+/// Characters of the Symbol font from 0xA0, laid out as [`SYMBOL_FONT_LOW`].
+const SYMBOL_FONT_HIGH: &str = concat!(
+    "€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓",
+    "°±″≥×∝∂•÷≠≡≈…\0\0↵",
+    "ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉",
+    "∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓",
+    "◊〈®©™∑\0\0\0\0\0\0\0\0\0\0",
+    "\0〉∫⌠\0⌡",
+);
+
+/// Add the character of a `w:sym` element. As in mammoth, one that has no known
+/// Unicode equivalent is dropped. Only the Symbol font is mapped.
+fn push_symbol(e: &BytesStart<'_>, style: RunStyle, pieces: &mut Vec<InlinePiece>) {
+    if attr_by_local(e, b"font").as_deref() != Some("Symbol") {
+        return;
+    }
+    let Some(code) = attr_by_local(e, b"char").and_then(|c| u32::from_str_radix(&c, 16).ok())
+    else {
+        return;
+    };
+    // Word may move symbol font codes into the private use area at U+F000.
+    let code = match code {
+        0xF000..=0xF0FF => code - 0xF000,
+        _ => code,
+    };
+    let (table, first) = match code {
+        0x20..=0x7E => (SYMBOL_FONT_LOW, 0x20),
+        0xA0..=0xFF => (SYMBOL_FONT_HIGH, 0xA0),
+        _ => return,
+    };
+    let symbol = usize::try_from(code - first)
+        .ok()
+        .and_then(|index| table.chars().nth(index));
+    if let Some(symbol) = symbol.filter(|&c| c != '\0') {
+        push_inline_text(pieces, style, symbol.encode_utf8(&mut [0; 4]));
+    }
+}
+
 fn read_run(
     reader: &mut XmlReader<&[u8]>,
     state: &mut RenderState<'_>,
@@ -1347,17 +1399,29 @@ fn read_run(
 ) -> Result<()> {
     let mut style = RunStyle::default();
     let mut in_t = false;
+    // Output counts at `<mc:Choice>`, to tell whether it produced anything.
+    let mut choice_start: Option<(usize, usize)> = None;
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
+                    b"Choice" => choice_start = Some((pieces.len(), state.text_boxes.len())),
+                    // The fallback repeats the choice, so read it only if that gave nothing.
+                    b"Fallback"
+                        if choice_start.is_some_and(|start| {
+                            start != (pieces.len(), state.text_boxes.len())
+                        }) =>
+                    {
+                        skip_element(reader, b"Fallback")?;
+                    }
                     b"rPr" => read_run_props(reader, state, &mut style)?,
                     b"t" => in_t = true,
                     b"tab" => push_inline_text(pieces, style, " "),
                     b"br" | b"cr" => push_inline_text(pieces, style, "\n"),
                     b"noBreakHyphen" => push_inline_text(pieces, style, "-"),
+                    b"sym" => push_symbol(e, style, pieces),
                     b"drawing" => {
                         if let Some(img_md) = read_drawing_image(reader, b"drawing", state)? {
                             pieces.push(InlinePiece::Raw(img_md));
@@ -1377,10 +1441,9 @@ fn read_run(
                     b"commentReference" => {
                         handle_comment_ref(e, state, pieces);
                     }
-                    b"delText" | b"instrText" => {
-                        let tag = local.as_ref().to_vec();
-                        skip_element(reader, &tag)?;
-                    }
+                    b"fldChar" => handle_field_char(e, state, pieces),
+                    b"instrText" => read_field_code(reader, state)?,
+                    b"delText" => skip_element(reader, b"delText")?,
                     _ => {}
                 }
             }
@@ -1390,9 +1453,11 @@ fn read_run(
                     b"tab" => push_inline_text(pieces, style, " "),
                     b"br" | b"cr" => push_inline_text(pieces, style, "\n"),
                     b"noBreakHyphen" => push_inline_text(pieces, style, "-"),
+                    b"sym" => push_symbol(e, style, pieces),
                     b"footnoteReference" => handle_footnote_ref(e, state, pieces),
                     b"endnoteReference" => handle_endnote_ref(e, state, pieces),
                     b"commentReference" => handle_comment_ref(e, state, pieces),
+                    b"fldChar" => handle_field_char(e, state, pieces),
                     _ => {}
                 }
             }
@@ -1418,6 +1483,139 @@ fn read_run(
         }
     }
     Ok(())
+}
+
+/// Track a complex field (`begin`, instructions, `separate`, result, `end`).
+fn handle_field_char(
+    e: &BytesStart<'_>,
+    state: &mut RenderState<'_>,
+    pieces: &mut Vec<InlinePiece>,
+) {
+    match attr_by_local(e, b"fldCharType").as_deref() {
+        Some("begin") => state.fields.push(Some(String::new())),
+        Some("separate") => {
+            let code = state.fields.last_mut().and_then(Option::take);
+            if state.field_link.is_none()
+                && let Some(href) = code.as_deref().and_then(field_hyperlink)
+            {
+                state.field_link = Some(FieldLink {
+                    depth: state.fields.len(),
+                    start: pieces.len(),
+                    href,
+                });
+                pieces.push(InlinePiece::FieldStart);
+            }
+        }
+        Some("end") => {
+            let depth = state.fields.len();
+            if state.fields.pop().is_some()
+                && state
+                    .field_link
+                    .as_ref()
+                    .is_some_and(|link| link.depth == depth)
+            {
+                close_field_link(state, pieces);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Append `<w:instrText>` to the field that is still reading its instructions.
+fn read_field_code(reader: &mut XmlReader<&[u8]>, state: &mut RenderState<'_>) -> Result<()> {
+    loop {
+        match reader.read_event() {
+            Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) => {
+                if let Some(Some(code)) = state.fields.last_mut() {
+                    code.push_str(&super::xml_text(event));
+                }
+            }
+            Ok(Event::End(ref e)) if e.local_name().as_ref() == b"instrText" => break,
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(Error::Conversion(format!("malformed field code xml: {e}"))),
+            Ok(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// The destination of a `HYPERLINK` field instruction, if it has a safe one.
+fn field_hyperlink(code: &str) -> Option<String> {
+    let mut args = Vec::new();
+    let mut chars = code.chars().peekable();
+    while let Some(first) = chars.next() {
+        if first.is_whitespace() {
+            continue;
+        }
+        let quoted = first == '"';
+        let mut arg = String::new();
+        if quoted {
+            while let Some(ch) = chars.next() {
+                match ch {
+                    '"' => break,
+                    '\\' => arg.extend(chars.next()),
+                    other => arg.push(other),
+                }
+            }
+        } else {
+            arg.push(first);
+            while let Some(ch) = chars.next_if(|&c| !c.is_whitespace() && c != '"') {
+                arg.push(ch);
+            }
+        }
+        args.push((quoted, arg));
+    }
+
+    let mut args = args.into_iter();
+    if !args.next()?.1.eq_ignore_ascii_case("HYPERLINK") {
+        return None;
+    }
+    let mut url = String::new();
+    let mut anchor = String::new();
+    while let Some((quoted, arg)) = args.next() {
+        match arg.as_str() {
+            "\\l" if !quoted => anchor = args.next()?.1,
+            // Screen tip and target frame take a value that is not the destination.
+            "\\o" | "\\t" if !quoted => {
+                args.next();
+            }
+            switch if !quoted && switch.starts_with('\\') => {}
+            _ if url.is_empty() => url = arg,
+            _ => {}
+        }
+    }
+    if !anchor.is_empty() {
+        url.push('#');
+        url.push_str(&anchor);
+    }
+    markdown::is_allowed_link_scheme(&url).then_some(url)
+}
+
+/// Turn everything after the open field's marker into a link.
+fn close_field_link(state: &mut RenderState<'_>, pieces: &mut Vec<InlinePiece>) {
+    let Some(start) = state.field_link.as_ref().map(|link| link.start) else {
+        return;
+    };
+    // The marker may live in another list, such as outside a `<w:hyperlink>`.
+    if !matches!(pieces.get(start), Some(InlinePiece::FieldStart)) {
+        return;
+    }
+    if let Some(link) = state.field_link.take() {
+        let inner = pieces.split_off(start);
+        let text = render_inline_pieces(&inner, state.style_map.underline_mode);
+        push_link(&text, &link.href, pieces);
+    }
+}
+
+/// Push `text` linked to `url`, keeping its outer whitespace outside the link.
+fn push_link(text: &str, url: &str, pieces: &mut Vec<InlinePiece>) {
+    let (lead, core, trail) = split_outer_whitespace(text);
+    if core.is_empty() {
+        pieces.push(InlinePiece::Raw(text.to_string()));
+    } else {
+        let link = markdown::format_link(core, url, None);
+        pieces.push(InlinePiece::Raw(format!("{lead}{link}{trail}")));
+    }
 }
 
 fn handle_footnote_ref(
@@ -1467,6 +1665,10 @@ fn read_run_props(
 ) -> Result<()> {
     loop {
         match reader.read_event() {
+            // Holds the properties from before a tracked change.
+            Ok(Event::Start(ref e)) if e.local_name().as_ref() == b"rPrChange" => {
+                skip_element(reader, b"rPrChange")?;
+            }
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 apply_run_prop_tag(e, state, style);
             }
@@ -1541,26 +1743,28 @@ fn read_hyperlink(
 ) -> Result<()> {
     let mut inner_pieces = Vec::new();
     read_inline_wrapper(reader, b"hyperlink", state, &mut inner_pieces, depth)?;
+    close_field_link(state, &mut inner_pieces);
     let inner_text = render_inline_pieces(&inner_pieces, state.style_map.underline_mode);
     if inner_text.is_empty() {
         return Ok(());
     }
 
-    let href: Option<String> = rid
-        .and_then(|id| state.rels.get(id))
+    let rel = rid.and_then(|id| state.rels.get(id));
+    if let Some(rel) = rel {
+        // Many links can name one long target.
+        state
+            .ctx
+            .tracker()
+            .record_referenced_bytes(rel.target.len())?;
+    }
+    let href: Option<String> = rel
         .map(|rel| rel.target.clone())
         .or_else(|| anchor.filter(|a| !a.is_empty()).map(|a| format!("#{a}")));
 
     if let Some(url) = href
         && markdown::is_allowed_link_scheme(&url)
     {
-        let (lead, core, trail) = split_outer_whitespace(&inner_text);
-        if core.is_empty() {
-            pieces.push(InlinePiece::Raw(inner_text));
-        } else {
-            let link = markdown::format_link(core, &url, None);
-            pieces.push(InlinePiece::Raw(format!("{lead}{link}{trail}")));
-        }
+        push_link(&inner_text, &url, pieces);
         return Ok(());
     }
 
@@ -1575,7 +1779,7 @@ fn read_hyperlink(
 fn read_drawing_image(
     reader: &mut XmlReader<&[u8]>,
     end_tag: &[u8],
-    state: &RenderState<'_>,
+    state: &mut RenderState<'_>,
 ) -> Result<Option<String>> {
     let mut descr = String::new();
     let mut title = String::new();
@@ -1583,6 +1787,9 @@ fn read_drawing_image(
 
     loop {
         match reader.read_event() {
+            Ok(Event::Start(ref e)) if e.local_name().as_ref() == b"txbxContent" => {
+                read_text_box(reader, state)?;
+            }
             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
                 let local = e.local_name();
                 match local.as_ref() {
@@ -1641,14 +1848,23 @@ fn read_drawing_image(
     };
 
     let mime = state.content_types.mime_for_path(&img_path);
-    let uri = if state.ctx.options().keep_data_uris {
+    let keep_data_uris = state.ctx.options().keep_data_uris;
+    let img_bytes: &[u8] = if keep_data_uris {
         match state.package.get_part(&img_path) {
-            Some(img_bytes) => markdown::format_data_uri(&mime, img_bytes, true),
+            Some(bytes) => bytes,
             None => return Ok(None),
         }
     } else {
-        markdown::format_data_uri(&mime, &[], false)
+        &[]
     };
+    // Many drawings can name one image, target path or content type.
+    state.ctx.tracker().record_referenced_bytes(
+        rel.target
+            .len()
+            .saturating_add(mime.len())
+            .saturating_add(img_bytes.len()),
+    )?;
+    let uri = markdown::format_data_uri(&mime, img_bytes, keep_data_uris);
 
     let alt = if !descr.trim().is_empty() {
         descr.trim()
@@ -1656,6 +1872,33 @@ fn read_drawing_image(
         title.trim()
     };
     Ok(Some(markdown::format_image(alt, &uri, None)))
+}
+
+/// Render `<w:txbxContent>` apart from the surrounding list and field state.
+fn read_text_box(reader: &mut XmlReader<&[u8]>, state: &mut RenderState<'_>) -> Result<()> {
+    // Word does not nest text boxes; refusing to also bounds the recursion.
+    if state.in_text_box {
+        return skip_element(reader, b"txbxContent");
+    }
+    state.in_text_box = true;
+    let pending = std::mem::take(&mut state.text_boxes);
+    let list_tracker = std::mem::take(&mut state.list_tracker);
+    let fields = std::mem::take(&mut state.fields);
+    let field_link = state.field_link.take();
+
+    let mut text = String::new();
+    let result = render_block_container(reader, b"txbxContent", state, &mut text, 0);
+
+    state.in_text_box = false;
+    state.text_boxes = pending;
+    state.list_tracker = list_tracker;
+    state.fields = fields;
+    state.field_link = field_link;
+    let text = text.trim();
+    if !text.is_empty() {
+        state.text_boxes.push(text.to_string());
+    }
+    result
 }
 
 fn emit_paragraph(para: &ParsedParagraph, state: &mut RenderState<'_>, out: &mut String) {
@@ -1732,13 +1975,15 @@ fn read_table(
     table_depth: u32,
 ) -> Result<String> {
     let mut rows: Vec<(bool, Vec<String>)> = Vec::new();
+    // Grid columns that have a cell a vertical merge can continue.
+    let mut columns: HashSet<usize> = HashSet::new();
 
     loop {
         state.ctx.check_timeout()?;
         match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"tr" {
-                    let row = read_table_row(reader, state, table_depth)?;
+                    let row = read_table_row(reader, state, table_depth, &mut columns)?;
                     if !row.1.is_empty() {
                         rows.push(row);
                     }
@@ -1788,6 +2033,7 @@ fn read_table_row(
     reader: &mut XmlReader<&[u8]>,
     state: &mut RenderState<'_>,
     table_depth: u32,
+    columns: &mut HashSet<usize>,
 ) -> Result<(bool, Vec<String>)> {
     let mut is_header = false;
     let mut cells: Vec<String> = Vec::new();
@@ -1799,13 +2045,19 @@ fn read_table_row(
                 let local = e.local_name();
                 match local.as_ref() {
                     b"trPr" => in_tr_pr = true,
+                    b"trPrChange" => skip_element(reader, b"trPrChange")?,
+                    b"del" if in_tr_pr => return skip_deleted_row(reader),
                     b"tblHeader" if in_tr_pr => {
                         if toggle_val_enabled(e) {
                             is_header = true;
                         }
                     }
                     b"tc" => {
-                        let (span, cell_text) = read_table_cell(reader, state, table_depth)?;
+                        // `cells` is padded for spans, so its length is the grid column.
+                        let column = cells.len();
+                        let (span, cell_text) =
+                            read_table_cell(reader, state, table_depth, columns.contains(&column))?;
+                        columns.insert(column);
                         cells.push(cell_text);
                         for _ in 1..span {
                             cells.push(String::new());
@@ -1815,8 +2067,12 @@ fn read_table_row(
                 }
             }
             Ok(Event::Empty(ref e)) => {
-                if in_tr_pr && e.local_name().as_ref() == b"tblHeader" && toggle_val_enabled(e) {
-                    is_header = true;
+                if in_tr_pr {
+                    match e.local_name().as_ref() {
+                        b"del" => return skip_deleted_row(reader),
+                        b"tblHeader" if toggle_val_enabled(e) => is_header = true,
+                        _ => {}
+                    }
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -1836,10 +2092,18 @@ fn read_table_row(
     Ok((is_header, cells))
 }
 
+/// Drop the rest of a row that a tracked change deleted, as mammoth does.
+/// A row without cells is left out of the table.
+fn skip_deleted_row(reader: &mut XmlReader<&[u8]>) -> Result<(bool, Vec<String>)> {
+    skip_element(reader, b"tr")?;
+    Ok((false, Vec::new()))
+}
+
 fn read_table_cell(
     reader: &mut XmlReader<&[u8]>,
     state: &mut RenderState<'_>,
     table_depth: u32,
+    has_cell_above: bool,
 ) -> Result<(usize, String)> {
     let mut grid_span: usize = 1;
     let mut is_vmerge_continue = false;
@@ -1852,6 +2116,7 @@ fn read_table_cell(
                 let local = e.local_name();
                 match local.as_ref() {
                     b"tcPr" => in_tc_pr = true,
+                    b"tcPrChange" => skip_element(reader, b"tcPrChange")?,
                     b"gridSpan" if in_tc_pr => {
                         if let Some(n) =
                             attr_by_local(e, b"val").and_then(|v| v.parse::<usize>().ok())
@@ -1863,12 +2128,18 @@ fn read_table_cell(
                         let val = attr_by_local(e, b"val");
                         is_vmerge_continue = !matches!(val.as_deref(), Some("restart"));
                     }
+                    // Word hides a cell merged into the one above, and mammoth
+                    // drops it. `tcPr` comes first, so nothing in it is read.
+                    tag @ (b"p" | b"tbl") if is_vmerge_continue && has_cell_above => {
+                        skip_element(reader, tag)?;
+                    }
                     b"p" => {
                         let para = read_paragraph(reader, state, 0)?;
                         let t = para.content.trim();
                         if !t.is_empty() {
                             parts.push(t.to_string());
                         }
+                        parts.append(&mut state.text_boxes);
                     }
                     b"tbl" => {
                         if table_depth < MAX_TABLE_DEPTH {
@@ -1913,9 +2184,6 @@ fn read_table_cell(
         }
     }
 
-    if is_vmerge_continue && parts.is_empty() {
-        return Ok((grid_span, String::new()));
-    }
     Ok((grid_span, parts.join(" ")))
 }
 
@@ -1939,6 +2207,8 @@ fn read_omml_para(reader: &mut XmlReader<&[u8]>, pieces: &mut Vec<InlinePiece>) 
                     }
                 }
                 b"oMathParaPr" => skip_element(reader, b"oMathParaPr")?,
+                // Tracked deletions and move sources, dropped as in body text.
+                tag @ (b"del" | b"moveFrom") => skip_element(reader, tag)?,
                 b"r" => fallback.push_str(&read_omml_run(reader)?),
                 _ => {}
             },
@@ -1975,6 +2245,8 @@ fn read_omml_element(reader: &mut XmlReader<&[u8]>, end_tag: &[u8], depth: u32) 
                 let local = e.local_name();
                 match local.as_ref() {
                     b"r" => out.push_str(&read_omml_run(reader)?),
+                    // Tracked deletions and move sources, dropped as in body text.
+                    tag @ (b"del" | b"moveFrom") => skip_element(reader, tag)?,
                     b"f" => out.push_str(&read_omml_fraction(reader, depth + 1)?),
                     b"sSup" => {
                         out.push_str(&read_omml_script(reader, b"sSup", true, false, depth + 1)?);
@@ -2004,14 +2276,15 @@ fn read_omml_element(reader: &mut XmlReader<&[u8]>, end_tag: &[u8], depth: u32) 
                     b"limUpp" => {
                         out.push_str(&read_omml_limit(reader, b"limUpp", true, depth + 1)?);
                     }
+                    b"groupChr" => out.push_str(&read_omml_group_chr(reader, depth + 1)?),
                     b"m" => out.push_str(&read_omml_matrix(reader, depth + 1)?),
                     b"eqArr" => out.push_str(&read_omml_eq_arr(reader, depth + 1)?),
-                    b"oMath" | b"e" | b"box" | b"groupChr" | b"borderBox" | b"phant" => {
+                    b"oMath" | b"e" | b"box" | b"borderBox" | b"phant" => {
                         let tag = local.as_ref().to_vec();
                         out.push_str(&read_omml_element(reader, &tag, depth + 1)?);
                     }
-                    b"rPr" | b"ctrlPr" | b"oMathParaPr" | b"argPr" | b"boxPr" | b"groupChrPr"
-                    | b"borderBoxPr" | b"phantPr" => {
+                    b"rPr" | b"ctrlPr" | b"oMathParaPr" | b"argPr" | b"boxPr" | b"borderBoxPr"
+                    | b"phantPr" => {
                         let tag = local.as_ref().to_vec();
                         skip_element(reader, &tag)?;
                     }
@@ -2034,6 +2307,8 @@ fn read_omml_element(reader: &mut XmlReader<&[u8]>, end_tag: &[u8], depth: u32) 
 fn read_omml_run(reader: &mut XmlReader<&[u8]>) -> Result<String> {
     let mut out = String::new();
     let mut in_t = false;
+    // Spans events: an entity such as `&amp;` arrives on its own.
+    let mut last = None;
 
     loop {
         match reader.read_event() {
@@ -2045,7 +2320,14 @@ fn read_omml_run(reader: &mut XmlReader<&[u8]>) -> Result<String> {
             Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) if in_t => {
                 let decoded = super::xml_text(event);
                 for ch in decoded.chars() {
+                    // Literal text, escaped as markitdown does.
+                    if matches!(ch, '{' | '}' | '_' | '^' | '#' | '&' | '$' | '%' | '~')
+                        && last != Some('\\')
+                    {
+                        out.push('\\');
+                    }
                     out.push(normalize_math_char(ch));
+                    last = Some(ch);
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -2077,14 +2359,12 @@ fn normalize_math_char(ch: char) -> char {
 fn read_omml_fraction(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut num = String::new();
     let mut den = String::new();
-    let mut is_linear = false;
+    let mut kind = None;
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
-                b"type" => {
-                    is_linear = attr_by_local(e, b"val").as_deref() == Some("lin");
-                }
+                b"type" => kind = attr_by_local(e, b"val"),
                 b"num" => num = read_omml_element(reader, b"num", depth + 1)?,
                 b"den" => den = read_omml_element(reader, b"den", depth + 1)?,
                 b"fPr" => {}
@@ -2092,7 +2372,7 @@ fn read_omml_fraction(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<Strin
             },
             Ok(Event::Empty(ref e)) => {
                 if e.local_name().as_ref() == b"type" {
-                    is_linear = attr_by_local(e, b"val").as_deref() == Some("lin");
+                    kind = attr_by_local(e, b"val");
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -2105,10 +2385,11 @@ fn read_omml_fraction(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<Strin
         }
     }
 
-    if is_linear {
-        Ok(format!("{num}/{den}"))
-    } else {
-        Ok(format!("\\frac{{{num}}}{{{den}}}"))
+    match kind.as_deref() {
+        Some("lin") => Ok(format!("{num}/{den}")),
+        // No fraction line, as in binomial coefficients; markitdown's command.
+        Some("noBar") => Ok(format!("\\genfrac{{}}{{}}{{0pt}}{{}}{{{num}}}{{{den}}}")),
+        _ => Ok(format!("\\frac{{{num}}}{{{den}}}")),
     }
 }
 
@@ -2193,17 +2474,28 @@ fn read_omml_pre_script(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<Str
 fn read_omml_radical(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut deg = String::new();
     let mut body = String::new();
+    let mut hide_deg = false;
+    let mut in_pr = false;
 
     loop {
         match reader.read_event() {
             Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
+                b"radPr" => in_pr = true,
+                b"degHide" if in_pr => hide_deg = omml_flag_is_on(e),
                 b"deg" => deg = read_omml_element(reader, b"deg", depth + 1)?,
                 b"e" => body = read_omml_element(reader, b"e", depth + 1)?,
-                b"radPr" => skip_element(reader, b"radPr")?,
                 _ => {}
             },
+            Ok(Event::Empty(ref e)) if in_pr => {
+                if e.local_name().as_ref() == b"degHide" {
+                    hide_deg = omml_flag_is_on(e);
+                }
+            }
             Ok(Event::End(ref e)) => {
-                if e.local_name().as_ref() == b"rad" {
+                let local = e.local_name();
+                if local.as_ref() == b"radPr" {
+                    in_pr = false;
+                } else if local.as_ref() == b"rad" {
                     break;
                 }
             }
@@ -2212,11 +2504,19 @@ fn read_omml_radical(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String
         }
     }
 
-    if deg.trim().is_empty() {
+    if hide_deg || deg.trim().is_empty() {
         Ok(format!("\\sqrt{{{body}}}"))
     } else {
         Ok(format!("\\sqrt[{deg}]{{{body}}}"))
     }
+}
+
+/// An OMML on/off property: present without `m:val` means on.
+fn omml_flag_is_on(e: &BytesStart<'_>) -> bool {
+    !matches!(
+        attr_by_local(e, b"val").as_deref(),
+        Some("0" | "off" | "false")
+    )
 }
 
 fn read_omml_delimiter(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
@@ -2281,6 +2581,8 @@ fn read_omml_nary(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     let mut sub = String::new();
     let mut sup = String::new();
     let mut body = String::new();
+    let mut hide_sub = false;
+    let mut hide_sup = false;
     let mut in_pr = false;
 
     loop {
@@ -2292,18 +2594,23 @@ fn read_omml_nary(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
                         op = v;
                     }
                 }
+                b"subHide" if in_pr => hide_sub = omml_flag_is_on(e),
+                b"supHide" if in_pr => hide_sup = omml_flag_is_on(e),
                 b"sub" => sub = read_omml_element(reader, b"sub", depth + 1)?,
                 b"sup" => sup = read_omml_element(reader, b"sup", depth + 1)?,
                 b"e" => body = read_omml_element(reader, b"e", depth + 1)?,
                 _ => {}
             },
-            Ok(Event::Empty(ref e)) if in_pr => {
-                if e.local_name().as_ref() == b"chr"
-                    && let Some(v) = attr_by_local(e, b"val")
-                {
-                    op = v;
+            Ok(Event::Empty(ref e)) if in_pr => match e.local_name().as_ref() {
+                b"chr" => {
+                    if let Some(v) = attr_by_local(e, b"val") {
+                        op = v;
+                    }
                 }
-            }
+                b"subHide" => hide_sub = omml_flag_is_on(e),
+                b"supHide" => hide_sup = omml_flag_is_on(e),
+                _ => {}
+            },
             Ok(Event::End(ref e)) => {
                 let local = e.local_name();
                 if local.as_ref() == b"naryPr" {
@@ -2330,10 +2637,10 @@ fn read_omml_nary(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     };
 
     let mut out = op_latex.to_string();
-    if !sub.is_empty() {
+    if !hide_sub && !sub.is_empty() {
         let _ = write!(out, "_{{{sub}}}");
     }
-    if !sup.is_empty() {
+    if !hide_sup && !sup.is_empty() {
         let _ = write!(out, "^{{{sup}}}");
     }
     if !body.is_empty() {
@@ -2369,13 +2676,63 @@ fn read_omml_func(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     if clean_name.is_empty() {
         return Ok(arg);
     }
-    match clean_name {
+    let (name, scripts) = split_func_scripts(clean_name);
+    match name {
         "sin" | "cos" | "tan" | "cot" | "sec" | "csc" | "arcsin" | "arccos" | "arctan" | "sinh"
         | "cosh" | "tanh" | "coth" | "log" | "ln" | "exp" | "lim" | "max" | "min" | "sup"
         | "inf" | "det" | "gcd" | "arg" | "deg" | "dim" | "hom" | "ker" | "Pr" => {
-            Ok(format!("\\{clean_name}({arg})"))
+            Ok(format!("\\{name}{scripts}({arg})"))
         }
-        other => Ok(format!("\\operatorname{{{other}}}({arg})")),
+        other => Ok(format!("\\operatorname{{{other}}}{scripts}({arg})")),
+    }
+}
+
+/// Split a converted function name such as `log_{2}` or `\underset{x→0}{lim}`
+/// into the name and its scripts, which belong outside the function command.
+/// Names that are not plain letters are returned whole.
+fn split_func_scripts(fname: &str) -> (&str, String) {
+    let split = if let Some(rest) = fname.strip_prefix("\\underset{") {
+        let mut depth = 0_u32;
+        let mut escaped = false;
+        let close = rest.char_indices().find(|&(_, ch)| match ch {
+            // `\{` and `\}` are typed text, not grouping.
+            _ if escaped => {
+                escaped = false;
+                false
+            }
+            '\\' => {
+                escaped = true;
+                false
+            }
+            '{' => {
+                depth += 1;
+                false
+            }
+            '}' if depth == 0 => true,
+            '}' => {
+                depth -= 1;
+                false
+            }
+            _ => false,
+        });
+        close.and_then(|(i, _)| {
+            let (limit, base) = rest.split_at_checked(i)?;
+            let base = base.strip_prefix("}{")?.strip_suffix('}')?;
+            Some((base, format!("_{{{limit}}}")))
+        })
+    } else {
+        fname.find(['_', '^']).map(|i| {
+            let (base, scripts) = fname.split_at(i);
+            (base, scripts.to_string())
+        })
+    };
+    match split {
+        Some((name, scripts))
+            if !name.trim().is_empty() && name.trim().chars().all(char::is_alphabetic) =>
+        {
+            (name.trim(), scripts)
+        }
+        _ => (fname, String::new()),
     }
 }
 
@@ -2420,6 +2777,14 @@ fn read_omml_accent(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String>
         "\u{0302}" | "^" => "\\hat",
         "\u{0303}" | "~" => "\\tilde",
         "\u{0304}" | "\u{00AF}" => "\\bar",
+        // markitdown's command names; U+0305 is Word's "Bar" accent.
+        "\u{0305}" => "\\overbar",
+        "\u{0306}" => "\\breve",
+        "\u{20D0}" => "\\leftharpoonaccent",
+        "\u{20D1}" => "\\rightharpoonaccent",
+        "\u{20DB}" => "\\dddot",
+        "\u{20DC}" => "\\ddddot",
+        "\u{20E1}" => "\\overleftrightarrow",
         "\u{0307}" => "\\dot",
         "\u{0308}" => "\\ddot",
         "\u{030C}" => "\\check",
@@ -2436,7 +2801,8 @@ fn read_omml_accent(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String>
 }
 
 fn read_omml_bar(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
-    let mut is_bottom = false;
+    // OOXML puts the bar below when `m:pos` is omitted.
+    let mut is_bottom = true;
     let mut body = String::new();
     let mut in_pr = false;
 
@@ -2473,6 +2839,78 @@ fn read_omml_bar(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
     } else {
         Ok(format!("\\overline{{{body}}}"))
     }
+}
+
+fn read_omml_group_chr(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
+    // OOXML defaults: a brace below the base.
+    let mut chr = "\u{23DF}".to_string();
+    let mut is_top = false;
+    let mut body = String::new();
+    let mut in_pr = false;
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(ref e)) => match e.local_name().as_ref() {
+                b"groupChrPr" => in_pr = true,
+                b"chr" if in_pr => {
+                    if let Some(v) = attr_by_local(e, b"val") {
+                        chr = v;
+                    }
+                }
+                b"pos" if in_pr => {
+                    is_top = attr_by_local(e, b"val").as_deref() == Some("top");
+                }
+                b"e" => body = read_omml_element(reader, b"e", depth + 1)?,
+                _ => {}
+            },
+            Ok(Event::Empty(ref e)) if in_pr => match e.local_name().as_ref() {
+                b"chr" => {
+                    if let Some(v) = attr_by_local(e, b"val") {
+                        chr = v;
+                    }
+                }
+                b"pos" => is_top = attr_by_local(e, b"val").as_deref() == Some("top"),
+                _ => {}
+            },
+            Ok(Event::End(ref e)) => {
+                let local = e.local_name();
+                if local.as_ref() == b"groupChrPr" {
+                    in_pr = false;
+                } else if local.as_ref() == b"groupChr" {
+                    break;
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+
+    let stretchy = match chr.as_str() {
+        "\u{23DF}" => Some("\\underbrace"),
+        "\u{23DE}" => Some("\\overbrace"),
+        "\u{23DD}" => Some("\\underparen"),
+        "\u{23DC}" => Some("\\overparen"),
+        "\u{23B5}" => Some("\\underbracket"),
+        "\u{23B4}" => Some("\\overbracket"),
+        _ => None,
+    };
+    if let Some(cmd) = stretchy {
+        return Ok(format!("{cmd}{{{body}}}"));
+    }
+
+    let mark = match chr.as_str() {
+        "←" => "\\leftarrow",
+        "→" => "\\rightarrow",
+        "↔" => "\\leftrightarrow",
+        "⇐" => "\\Leftarrow",
+        "⇒" => "\\Rightarrow",
+        "⇔" => "\\Leftrightarrow",
+        // Other symbols are kept as is; ASCII could break the LaTeX.
+        other if !other.is_ascii() => other,
+        _ => return Ok(body),
+    };
+    let cmd = if is_top { "\\overset" } else { "\\underset" };
+    Ok(format!("{cmd}{{{mark}}}{{{body}}}"))
 }
 
 fn read_omml_limit(
@@ -2705,6 +3143,9 @@ fn read_style_def(reader: &mut XmlReader<&[u8]>) -> Result<StyleDef> {
                     def.ilvl = attr_by_local(e, b"val").and_then(|v| v.parse::<usize>().ok());
                 }
                 b"rPr" => in_r_pr = true,
+                // Hold the properties from before a tracked change.
+                b"pPrChange" => skip_element(reader, b"pPrChange")?,
+                b"rPrChange" => skip_element(reader, b"rPrChange")?,
                 b"b" if in_r_pr => def.bold = Some(toggle_val_enabled(e)),
                 b"i" if in_r_pr => def.italic = Some(toggle_val_enabled(e)),
                 b"strike" | b"dstrike" if in_r_pr => def.strike = Some(toggle_val_enabled(e)),
@@ -2879,113 +3320,6 @@ fn is_ordered_num_fmt(fmt: &str) -> bool {
     !matches!(fmt.to_ascii_lowercase().as_str(), "bullet" | "none" | "")
 }
 
-fn parse_content_types(bytes: &[u8]) -> ContentTypes {
-    let mut ct = ContentTypes::default();
-    let mut reader = XmlReader::from_reader(bytes);
-
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
-                let local = e.local_name();
-                if local.as_ref() == b"Default" {
-                    if let (Some(ext), Some(mime)) =
-                        (attr_str(e, b"Extension"), attr_str(e, b"ContentType"))
-                    {
-                        ct.defaults.insert(ext.to_ascii_lowercase(), mime);
-                    }
-                } else if local.as_ref() == b"Override"
-                    && let (Some(part), Some(mime)) =
-                        (attr_str(e, b"PartName"), attr_str(e, b"ContentType"))
-                {
-                    ct.overrides.insert(part.to_ascii_lowercase(), mime);
-                }
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            Ok(_) => {}
-        }
-    }
-    ct
-}
-
-fn parse_relationships(bytes: &[u8]) -> HashMap<String, Relationship> {
-    let mut map = HashMap::new();
-    let mut reader = XmlReader::from_reader(bytes);
-
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
-                if e.local_name().as_ref() == b"Relationship" {
-                    let id = attr_str(e, b"Id");
-                    let target = attr_str(e, b"Target");
-                    let rel_type = attr_str(e, b"Type").unwrap_or_default();
-                    let is_external = attr_str(e, b"TargetMode")
-                        .is_some_and(|m| m.eq_ignore_ascii_case("External"));
-                    if let (Some(id), Some(target)) = (id, target) {
-                        map.insert(
-                            id,
-                            Relationship {
-                                rel_type,
-                                target,
-                                is_external,
-                            },
-                        );
-                    }
-                }
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            Ok(_) => {}
-        }
-    }
-    map
-}
-
-fn rels_path_for(part_path: &str) -> String {
-    let trimmed = part_path.trim_start_matches('/');
-    match trimmed.rsplit_once('/') {
-        Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
-        None => format!("_rels/{trimmed}.rels"),
-    }
-}
-
-fn resolve_ooxml_target(base_part: &str, target: &str) -> Option<String> {
-    let target_norm = target.replace('\\', "/");
-    if let Some(stripped) = target_norm.strip_prefix('/') {
-        return sanitize_archive_path(stripped);
-    }
-
-    let mut stack: Vec<&str> = Vec::new();
-    if let Some((dir, _)) = base_part.trim_start_matches('/').rsplit_once('/') {
-        for seg in dir.split('/') {
-            if !seg.is_empty() && seg != "." {
-                stack.push(seg);
-            }
-        }
-    }
-    for seg in target_norm.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                stack.pop()?;
-            }
-            other => stack.push(other),
-        }
-    }
-    if stack.is_empty() {
-        return None;
-    }
-    let joined = stack.join("/");
-    sanitize_archive_path(&joined)
-}
-
-fn trim_string_in_place(s: &mut String) {
-    let trimmed_end_len = s.trim_end().len();
-    s.truncate(trimmed_end_len);
-    let leading = s.len().saturating_sub(s.trim_start().len());
-    if leading > 0 {
-        s.drain(..leading);
-    }
-}
-
 fn ensure_blank_line(out: &mut String) {
     if out.is_empty() || out.ends_with("\n\n") {
         return;
@@ -2995,63 +3329,6 @@ fn ensure_blank_line(out: &mut String) {
     } else {
         out.push_str("\n\n");
     }
-}
-
-fn skip_element(reader: &mut XmlReader<&[u8]>, target_local: &[u8]) -> Result<()> {
-    let mut depth: usize = 1;
-    while depth > 0 {
-        match reader.read_event() {
-            Ok(Event::Start(ref e)) => {
-                if e.local_name().as_ref() == target_local {
-                    depth += 1;
-                }
-            }
-            Ok(Event::End(ref e)) => {
-                if e.local_name().as_ref() == target_local {
-                    depth -= 1;
-                }
-            }
-            Ok(Event::Eof) => break,
-            Err(e) => return Err(Error::Conversion(format!("malformed xml: {e}"))),
-            Ok(_) => {}
-        }
-    }
-    Ok(())
-}
-
-fn decode_attr_value(raw: &[u8]) -> String {
-    let text = String::from_utf8_lossy(raw);
-    quick_xml::escape::unescape(&text)
-        .map(std::borrow::Cow::into_owned)
-        .unwrap_or_else(|_| text.into_owned())
-}
-
-fn attr_str(e: &BytesStart<'_>, key: &[u8]) -> Option<String> {
-    for attr in e.attributes().flatten() {
-        if attr.key.as_ref() == key {
-            return Some(decode_attr_value(attr.value.as_ref()));
-        }
-    }
-    None
-}
-
-fn attr_rel_id(e: &BytesStart<'_>) -> Option<String> {
-    for attr in e.attributes().flatten() {
-        let key = attr.key.as_ref();
-        if key == b"r:id" || (key.contains(&b':') && attr.key.local_name().as_ref() == b"id") {
-            return Some(decode_attr_value(attr.value.as_ref()));
-        }
-    }
-    None
-}
-
-fn attr_by_local(e: &BytesStart<'_>, local: &[u8]) -> Option<String> {
-    for attr in e.attributes().flatten() {
-        if attr.key.local_name().as_ref() == local {
-            return Some(decode_attr_value(attr.value.as_ref()));
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -3086,6 +3363,47 @@ mod tests {
     }
 
     #[test]
+    fn list_counters_restart_only_deeper_levels_of_the_same_list() {
+        let level = LevelDef {
+            is_ordered: true,
+            start: 1,
+        };
+        let mapping = NumMapping {
+            abstract_id: "a".to_string(),
+            start_overrides: HashMap::new(),
+        };
+        let defs = NumberingDefs {
+            abstract_nums: HashMap::from([(
+                "a".to_string(),
+                (0..3).map(|ilvl| (ilvl, level.clone())).collect(),
+            )]),
+            nums: HashMap::from([
+                ("1".to_string(), mapping.clone()),
+                ("2".to_string(), mapping),
+            ]),
+        };
+        let mut lists = ListTracker::default();
+        let numbers: Vec<ListMarker> = [
+            ("1", 0),
+            ("1", 1),
+            ("1", 2),
+            ("2", 1),
+            ("1", 1),
+            ("1", 2),
+            ("1", 0),
+            ("1", 1),
+            ("2", 1),
+        ]
+        .into_iter()
+        .map(|(num_id, ilvl)| lists.next_marker(num_id, ilvl, &defs).0)
+        .collect();
+        assert_eq!(
+            numbers,
+            [1, 1, 1, 1, 2, 1, 2, 1, 2].map(ListMarker::Ordered)
+        );
+    }
+
+    #[test]
     fn coalesces_styled_runs_and_moves_outer_whitespace() {
         let mut pieces = Vec::new();
         let bold = RunStyle {
@@ -3112,6 +3430,16 @@ mod tests {
         let _ = reader.read_event_into(&mut buf).unwrap();
         let latex = read_omml_element(&mut reader, b"oMath", 0).unwrap();
         assert_eq!(latex, "E=mc^{2}");
+    }
+
+    #[test]
+    fn escapes_latex_special_characters_in_omml_text() {
+        let xml = br"<m:oMath><m:r><m:t>{a_b^c}#&amp;$5%~ \{x</m:t></m:r></m:oMath>";
+        let mut reader = XmlReader::from_reader(xml.as_slice());
+        let mut buf = Vec::new();
+        let _ = reader.read_event_into(&mut buf).unwrap();
+        let latex = read_omml_element(&mut reader, b"oMath", 0).unwrap();
+        assert_eq!(latex, r"\{a\_b\^c\}\#\&\$5\%\~ \{x");
     }
 
     #[test]

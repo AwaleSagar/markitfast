@@ -168,6 +168,9 @@ fn docx_rich_features_lists_tables_notes_comments_math_and_style_map() {
       <w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t>emph</w:t></w:r>
       <w:del><w:r><w:delText>DELETED</w:delText></w:r></w:del>
       <w:ins><w:r><w:t xml:space="preserve"> inserted</w:t></w:r></w:ins>
+      <w:moveFrom><w:r><w:t>MOVED-INLINE</w:t></w:r></w:moveFrom>
+      <w:ins><w:moveFrom><w:r><w:t>MOVED-NESTED</w:t></w:r></w:moveFrom></w:ins>
+      <w:moveTo><w:r><w:t xml:space="preserve"> moved-new</w:t></w:r></w:moveTo>
       <w:r><w:footnoteReference w:id="1"/></w:r>
       <w:r><w:endnoteReference w:id="1"/></w:r>
       <w:r><w:commentReference w:id="0"/></w:r>
@@ -175,6 +178,7 @@ fn docx_rich_features_lists_tables_notes_comments_math_and_style_map() {
     <w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Top bullet</w:t></w:r></w:p>
     <w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Nested first</w:t></w:r></w:p>
     <w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Nested second</w:t></w:r></w:p>
+    <w:moveFrom><w:p><w:r><w:t>MOVED-BLOCK</w:t></w:r></w:p></w:moveFrom>
     <w:tbl>
       <w:tr>
         <w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Span | Pipe</w:t></w:r></w:p><w:p><w:r><w:t>Line2</w:t></w:r></w:p></w:tc>
@@ -226,6 +230,13 @@ fn docx_rich_features_lists_tables_notes_comments_math_and_style_map() {
     assert!(default_res.markdown.contains("<u>emph</u>"));
     assert!(default_res.markdown.contains("inserted"));
     assert!(!default_res.markdown.contains("DELETED"));
+    // A tracked move keeps only the destination.
+    assert!(default_res.markdown.contains("moved-new"));
+    assert!(
+        !default_res.markdown.contains("MOVED-"),
+        "{}",
+        default_res.markdown
+    );
     assert!(default_res.markdown.contains("* Top bullet"));
     assert!(default_res.markdown.contains("  1. Nested first"));
     assert!(default_res.markdown.contains("  2. Nested second"));
@@ -559,6 +570,106 @@ Second in group
 }
 
 #[test]
+fn pptx_tab_stop_definitions_are_not_text() {
+    let pres_xml = br#"<p:presentation xmlns:p="p" xmlns:r="r">
+  <p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst>
+</p:presentation>"#;
+    let pres_rels = br#"<Relationships>
+  <Relationship Id="rId1" Type="t/slide" Target="slides/slide1.xml"/>
+</Relationships>"#;
+    // `a:tabLst` defines tab stops, in both the empty and expanded XML forms.
+    let slide_xml = br#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>
+<p:sp><p:txBody><a:p><a:pPr><a:tabLst><a:tab pos="914400" algn="l"/><a:tab pos="1828800" algn="l"></a:tab></a:tabLst></a:pPr><a:r><a:t>Agenda</a:t></a:r></a:p></p:txBody></p:sp>
+</p:spTree></p:cSld></p:sld>"#;
+
+    let pptx_bytes = build_zip(&[
+        (
+            "ppt/presentation.xml",
+            pres_xml,
+            CompressionMethod::Deflated,
+        ),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            pres_rels,
+            CompressionMethod::Deflated,
+        ),
+        (
+            "ppt/slides/slide1.xml",
+            slide_xml,
+            CompressionMethod::Deflated,
+        ),
+    ])
+    .unwrap();
+
+    let res = MarkItFast::new()
+        .convert_bytes(&pptx_bytes, &StreamInfo::with_extension(".pptx"))
+        .unwrap();
+    assert_eq!(res.markdown, "<!-- Slide number: 1 -->\nAgenda");
+}
+
+#[test]
+fn pptx_placeholders_inherit_position_from_layout_and_master() {
+    let pres_xml = br#"<p:presentation xmlns:p="p" xmlns:r="r">
+  <p:sldIdLst><p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/></p:sldIdLst>
+</p:presentation>"#;
+    let pres_rels = br#"<Relationships>
+  <Relationship Id="rId1" Type="t/slide" Target="slides/slide1.xml"/>
+  <Relationship Id="rId2" Type="t/slide" Target="slides/slide2.xml"/>
+</Relationships>"#;
+    // No placeholder has its own position: the subtitle and body take theirs
+    // from the layout, and the title's comes from the master through the layout.
+    let slide_xml = br#"<p:sld xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>
+<p:sp><p:nvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:p><a:r><a:t>Body</a:t></a:r></a:p></p:txBody></p:sp>
+<p:sp><p:spPr><a:xfrm><a:off x="0" y="500"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>Box</a:t></a:r></a:p></p:txBody></p:sp>
+<p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:p><a:r><a:t>Title</a:t></a:r></a:p></p:txBody></p:sp>
+</p:spTree></p:cSld></p:sld>"#;
+    let slide_rels = br#"<Relationships>
+  <Relationship Id="rId1" Type="t/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+</Relationships>"#;
+    let layout_xml = br#"<p:sldLayout xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>
+<p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>
+<p:sp><p:nvSpPr><p:nvPr><p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="900"/></a:xfrm></p:spPr></p:sp>
+</p:spTree></p:cSld></p:sldLayout>"#;
+    let layout_rels = br#"<Relationships>
+  <Relationship Id="rId1" Type="t/slideMaster" Target="../slideMasters/slideMaster1.xml"/>
+</Relationships>"#;
+    let master_xml = br#"<p:sldMaster xmlns:p="p" xmlns:a="a"><p:cSld><p:spTree>
+<p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="100"/></a:xfrm></p:spPr></p:sp>
+</p:spTree></p:cSld></p:sldMaster>"#;
+
+    let entries: [(&str, &[u8]); 8] = [
+        ("ppt/presentation.xml", pres_xml),
+        ("ppt/_rels/presentation.xml.rels", pres_rels),
+        ("ppt/slides/slide1.xml", slide_xml),
+        ("ppt/slides/_rels/slide1.xml.rels", slide_rels),
+        // A second slide on the same layout.
+        ("ppt/slides/slide2.xml", slide_xml),
+        ("ppt/slides/_rels/slide2.xml.rels", slide_rels),
+        ("ppt/slideLayouts/slideLayout1.xml", layout_xml),
+        ("ppt/slideLayouts/_rels/slideLayout1.xml.rels", layout_rels),
+    ];
+    let mut entries: Vec<_> = entries
+        .iter()
+        .map(|&(name, data)| (name, data, CompressionMethod::Deflated))
+        .collect();
+    entries.push((
+        "ppt/slideMasters/slideMaster1.xml",
+        master_xml,
+        CompressionMethod::Deflated,
+    ));
+    let pptx_bytes = build_zip(&entries).unwrap();
+
+    let res = MarkItFast::new()
+        .convert_bytes(&pptx_bytes, &StreamInfo::with_extension(".pptx"))
+        .unwrap();
+    assert_eq!(
+        res.markdown,
+        "<!-- Slide number: 1 -->\n# Title\nBox\nBody\n\n\
+         <!-- Slide number: 2 -->\n# Title\nBox\nBody"
+    );
+}
+
+#[test]
 fn pptx_enforces_unpacked_limits_and_zip_bomb_defense() {
     let sample_bytes = std::fs::read(fixture_path("pptx/sample.pptx")).unwrap();
     let tight_opts = ConversionOptions {
@@ -885,4 +996,612 @@ fn ragged_office_tables_are_limited_before_allocation() {
         "{err:?}"
     );
     assert!(err.is_terminal());
+}
+
+#[test]
+fn docx_omml_accents_are_not_mistaken_for_hats() {
+    let cases = [
+        ('\u{0305}', "overbar"),
+        ('\u{0306}', "breve"),
+        ('\u{20D0}', "leftharpoonaccent"),
+        ('\u{20D1}', "rightharpoonaccent"),
+        ('\u{20DB}', "dddot"),
+        ('\u{20DC}', "ddddot"),
+        ('\u{20E1}', "overleftrightarrow"),
+    ];
+
+    for (chr, command) in cases {
+        let doc_xml = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p><m:oMath><m:acc><m:accPr><m:chr m:val="{chr}"/></m:accPr><m:e><m:r><m:t>x</m:t></m:r></m:e></m:acc></m:oMath></w:p></w:body></w:document>"#
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), format!("$\\{command}{{x}}$"));
+    }
+}
+
+#[test]
+fn docx_omml_function_names_with_limits_and_scripts() {
+    let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
+    let func = |name: String| {
+        format!(
+            "<m:func><m:fName>{name}</m:fName><m:e>{}</m:e></m:func>",
+            run("x")
+        )
+    };
+    let lim = |name: &str| {
+        format!(
+            "<m:limLow><m:e>{}</m:e><m:lim>{}</m:lim></m:limLow>",
+            run(name),
+            run("n→{0}")
+        )
+    };
+    let sup = |name: &str| {
+        format!(
+            "<m:sSup><m:e>{}</m:e><m:sup>{}</m:sup></m:sSup>",
+            run(name),
+            run("2")
+        )
+    };
+    let sub = format!(
+        "<m:sSub><m:e>{}</m:e><m:sub>{}</m:sub></m:sSub>",
+        run("log"),
+        run("2")
+    );
+    let cases = [
+        (func(lim("lim")), r"\lim_{n→\{0\}}(x)"),
+        (func(lim("argmax")), r"\operatorname{argmax}_{n→\{0\}}(x)"),
+        // A lone typed brace must not end the limit early.
+        (
+            func(format!(
+                "<m:limLow><m:e>{}</m:e><m:lim>{}{}</m:lim></m:limLow>",
+                run("lim"),
+                run("}"),
+                sup("n")
+            )),
+            r"\lim_{\}n^{2}}(x)",
+        ),
+        (func(sub), r"\log_{2}(x)"),
+        (func(sup("sin")), r"\sin^{2}(x)"),
+        (func(sup("f")), r"\operatorname{f}^{2}(x)"),
+    ];
+
+    for (omml, latex) in cases {
+        let doc_xml = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p><m:oMath>{omml}</m:oMath></w:p></w:body></w:document>"#
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), format!("${latex}$"), "{omml}");
+    }
+}
+
+#[test]
+fn docx_drops_table_rows_deleted_by_tracked_changes() {
+    let row = |pr: &str, text: &str| format!("<w:tr>{pr}<w:tc><w:p>{text}</w:p></w:tc></w:tr>");
+    let kept = |t: &str| format!("<w:r><w:t>{t}</w:t></w:r>");
+    let gone = |t: &str| format!("<w:del><w:r><w:delText>{t}</w:delText></w:r></w:del>");
+    let rows = [
+        row("<w:trPr><w:tblHeader/></w:trPr>", &kept("Head")),
+        row(r#"<w:trPr><w:del w:id="1"/></w:trPr>"#, &gone("old")),
+        row(
+            r#"<w:trPr><w:del w:id="2"></w:del></w:trPr>"#,
+            &gone("older"),
+        ),
+        row(r#"<w:trPr><w:ins w:id="3"/></w:trPr>"#, &kept("new")),
+    ]
+    .concat();
+    let doc_xml = format!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>{rows}</w:tbl><w:p><w:r><w:t>After</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let docx = build_zip(&[(
+        "word/document.xml",
+        doc_xml.as_bytes(),
+        CompressionMethod::Deflated,
+    )])
+    .unwrap();
+
+    let result = MarkItFast::new()
+        .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+        .unwrap();
+
+    assert_eq!(
+        result.markdown.trim(),
+        "| Head |\n| --- |\n| new |\n\nAfter"
+    );
+}
+
+#[test]
+fn docx_hides_the_content_of_vertically_merged_cells() {
+    let cell = |pr: &str, text: &str| {
+        format!("<w:tc><w:tcPr>{pr}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>")
+    };
+    let restart = r#"<w:vMerge w:val="restart"/>"#;
+    let rows = [
+        // A continuation with no cell above it starts the merge itself.
+        [cell("<w:vMerge/>", "top"), cell("", "a")],
+        [cell("<w:vMerge/>", "covered"), cell(restart, "b")],
+        [
+            cell(r#"<w:vMerge w:val="continue"></w:vMerge>"#, "covered"),
+            cell("<w:vMerge/>", "covered"),
+        ],
+        [cell("", "c"), cell("", "d")],
+    ]
+    .map(|cells| format!("<w:tr>{}</w:tr>", cells.concat()))
+    .concat();
+    let doc_xml = format!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>{rows}</w:tbl></w:body></w:document>"#
+    );
+    let docx = build_zip(&[(
+        "word/document.xml",
+        doc_xml.as_bytes(),
+        CompressionMethod::Deflated,
+    )])
+    .unwrap();
+
+    let result = MarkItFast::new()
+        .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+        .unwrap();
+
+    assert_eq!(
+        result.markdown.trim(),
+        "|  |  |\n| --- | --- |\n| top | a |\n|  | b |\n|  |  |\n| c | d |"
+    );
+}
+
+#[test]
+fn docx_ignores_the_old_properties_of_tracked_formatting_changes() {
+    // Each `*PrChange` holds the properties from before a tracked change.
+    let restyled = r#"<w:p><w:pPr><w:pStyle w:val="Normal"/><w:pPrChange w:id="1"><w:pPr><w:pStyle w:val="Heading1"/></w:pPr></w:pPrChange></w:pPr><w:r><w:t>was a heading</w:t></w:r></w:p>"#;
+    let unlisted = r#"<w:p><w:pPr><w:pPrChange w:id="2"><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr></w:pPrChange></w:pPr><w:r><w:t>was a list item</w:t></w:r></w:p>"#;
+    let unbolded = r#"<w:p><w:r><w:rPr><w:rPrChange w:id="3"><w:rPr><w:b/><w:i/></w:rPr></w:rPrChange></w:rPr><w:t>was bold</w:t></w:r></w:p>"#;
+    let table = r#"<w:tbl><w:tr><w:trPr><w:trPrChange w:id="4"><w:trPr><w:tblHeader/></w:trPr></w:trPrChange></w:trPr><w:tc><w:tcPr><w:tcPrChange w:id="5"><w:tcPr><w:gridSpan w:val="2"/></w:tcPr></w:tcPrChange></w:tcPr><w:p><w:r><w:t>cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"#;
+    let doc_xml = format!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{restyled}{unlisted}{unbolded}<w:p><w:pPr><w:pStyle w:val="Plain"/></w:pPr><w:r><w:t>plain style</w:t></w:r></w:p>{table}</w:body></w:document>"#
+    );
+    // A style definition records its own tracked changes the same way.
+    let styles_xml = r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="Plain"><w:name w:val="Plain"/><w:pPr><w:pPrChange w:id="6"><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:pPrChange></w:pPr></w:style></w:styles>"#;
+    let docx = build_zip(&[
+        (
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        ),
+        (
+            "word/styles.xml",
+            styles_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        ),
+    ])
+    .unwrap();
+
+    let result = MarkItFast::new()
+        .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+        .unwrap();
+
+    assert_eq!(
+        result.markdown.trim(),
+        "was a heading\n\nwas a list item\n\nwas bold\n\nplain style\n\n|  |\n| --- |\n| cell |"
+    );
+}
+
+#[test]
+fn docx_keeps_symbol_font_characters() {
+    // Word stores characters from Insert > Symbol as `w:sym`, often offset by 0xF000.
+    let sym =
+        |font: &str, code: &str| format!(r#"<w:r><w:sym w:font="{font}" w:char="{code}"/></w:r>"#);
+    let text = |t: &str| format!(r#"<w:r><w:t xml:space="preserve">{t}</w:t></w:r>"#);
+    let paragraph = [
+        sym("Symbol", "F061"),
+        text(" "),
+        sym("Symbol", "F0B3"),
+        text(" 5 "),
+        sym("Symbol", "B1"),
+        r#"<w:r><w:sym w:font="Symbol" w:char="F0E5"></w:sym></w:r>"#.to_string(),
+        // Unmapped codes, unknown fonts and bad values are dropped, as mammoth does.
+        sym("Symbol", "F0E6"),
+        sym("Symbol", "F010"),
+        sym("No Such Font", "F061"),
+        sym("Symbol", "nonsense"),
+        text(" "),
+        // The last codes of the table's ranges.
+        sym("Symbol", "F07E"),
+        sym("Symbol", "F0DF"),
+        sym("Symbol", "F0F5"),
+    ]
+    .concat();
+    let doc_xml = format!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>{paragraph}</w:p></w:body></w:document>"#
+    );
+    let docx = build_zip(&[(
+        "word/document.xml",
+        doc_xml.as_bytes(),
+        CompressionMethod::Deflated,
+    )])
+    .unwrap();
+
+    let result = MarkItFast::new()
+        .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+        .unwrap();
+
+    assert_eq!(result.markdown.trim(), "α ≥ 5 ±∑ ∼⇓⌡");
+}
+
+#[test]
+fn docx_omml_drops_tracked_deletions_and_move_sources() {
+    let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
+    let change = |tag: &str, t: &str| format!(r#"<w:{tag} w:id="1">{}</w:{tag}>"#, run(t));
+    let edited = format!(
+        "{}{}{}{}",
+        change("del", "a"),
+        change("ins", "b"),
+        change("moveFrom", "c"),
+        change("moveTo", "d")
+    );
+    let math = |inner: &str| format!("<m:oMath>{inner}</m:oMath>");
+    let cases = [
+        (math(&edited), "$bd$"),
+        (
+            math(&format!("<m:rad><m:deg/><m:e>{edited}</m:e></m:rad>")),
+            r"$\sqrt{bd}$",
+        ),
+        // A change can also wrap a whole equation of a display block.
+        (
+            format!(
+                r#"<m:oMathPara><w:del w:id="2">{}</w:del>{}</m:oMathPara>"#,
+                math(&run("old")),
+                math(&run("new"))
+            ),
+            "$$new$$",
+        ),
+    ];
+
+    for (omml, markdown) in cases {
+        let doc_xml = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p>{omml}</w:p></w:body></w:document>"#
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), markdown, "{omml}");
+    }
+}
+
+#[test]
+fn docx_omml_hidden_degree_bar_position_and_group_characters() {
+    let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
+    let rad = |val: &str| {
+        format!(
+            "<m:rad><m:radPr><m:degHide{val}/></m:radPr><m:deg>{}</m:deg><m:e>{}</m:e></m:rad>",
+            run("3"),
+            run("x")
+        )
+    };
+    let bar = |pr: &str| format!("<m:bar>{pr}<m:e>{}</m:e></m:bar>", run("y"));
+    let group = |pr: &str| {
+        format!(
+            "<m:groupChr><m:groupChrPr>{pr}</m:groupChrPr><m:e>{}</m:e></m:groupChr>",
+            run("z")
+        )
+    };
+    let frac = |pr: &str| {
+        format!(
+            "<m:f>{pr}<m:num>{}</m:num><m:den>{}</m:den></m:f>",
+            run("n"),
+            run("k")
+        )
+    };
+    let nary = |pr: &str| {
+        format!(
+            "<m:nary><m:naryPr><m:chr m:val=\"∑\"/>{pr}</m:naryPr><m:sub>{}</m:sub><m:sup>{}</m:sup><m:e>{}</m:e></m:nary>",
+            run("a"),
+            run("b"),
+            run("i")
+        )
+    };
+    let cases = [
+        (nary(""), r"\sum_{a}^{b} i"),
+        (nary("<m:subHide/>"), r"\sum^{b} i"),
+        (nary(r#"<m:supHide m:val="1"></m:supHide>"#), r"\sum_{a} i"),
+        (
+            nary(r#"<m:subHide m:val="0"/><m:supHide m:val="off"/>"#),
+            r"\sum_{a}^{b} i",
+        ),
+        (frac(""), r"\frac{n}{k}"),
+        (
+            frac(r#"<m:fPr><m:type m:val="noBar"/></m:fPr>"#),
+            r"\genfrac{}{}{0pt}{}{n}{k}",
+        ),
+        (
+            frac(r#"<m:fPr><m:type m:val="noBar"></m:type></m:fPr>"#),
+            r"\genfrac{}{}{0pt}{}{n}{k}",
+        ),
+        (rad(""), r"\sqrt{x}"),
+        (rad(r#" m:val="on""#), r"\sqrt{x}"),
+        (rad(r#" m:val="0""#), r"\sqrt[3]{x}"),
+        (bar(""), r"\underline{y}"),
+        (bar("<m:barPr><m:ctrlPr/></m:barPr>"), r"\underline{y}"),
+        (
+            bar(r#"<m:barPr><m:pos m:val="top"/></m:barPr>"#),
+            r"\overline{y}",
+        ),
+        (group(""), r"\underbrace{z}"),
+        (
+            group(r#"<m:chr m:val="⏞"/><m:pos m:val="top"/>"#),
+            r"\overbrace{z}",
+        ),
+        (
+            group(r#"<m:chr m:val="→"/><m:pos m:val="top"/>"#),
+            r"\overset{\rightarrow}{z}",
+        ),
+        (
+            group(r#"<m:chr m:val="⇔"></m:chr>"#),
+            r"\underset{\Leftrightarrow}{z}",
+        ),
+        (group(r#"<m:chr m:val="↦"/>"#), r"\underset{↦}{z}"),
+        (group(r#"<m:chr m:val="}"/>"#), "z"),
+        (group(r#"<m:chr m:val=""/>"#), "z"),
+    ];
+
+    for (omml, latex) in cases {
+        let doc_xml = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p><m:oMath>{omml}</m:oMath></w:p></w:body></w:document>"#
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), format!("${latex}$"), "{omml}");
+    }
+}
+
+#[test]
+fn docx_text_box_content_follows_its_anchor_paragraph_once() {
+    let para = |s: &str| format!("<w:p><w:r><w:t>{s}</w:t></w:r></w:p>");
+    let content = |s: &str| format!("<w:txbxContent>{}</w:txbxContent>", para(s));
+    let drawing = |s: &str| {
+        format!(
+            "<w:drawing><wp:anchor><wps:txbx>{}</wps:txbx></wp:anchor></w:drawing>",
+            content(s)
+        )
+    };
+    let pict = |s: &str| {
+        format!(
+            "<w:pict><v:shape><v:textbox>{}</v:textbox></v:shape></w:pict>",
+            content(s)
+        )
+    };
+    let alternate = |choice: &str, fallback: &str| {
+        format!(
+            "<mc:AlternateContent><mc:Choice>{choice}</mc:Choice>\
+             <mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>"
+        )
+    };
+    let anchored = |inner: &str| {
+        format!(
+            "<w:p><w:r><w:t>before </w:t></w:r><w:r>{inner}</w:r><w:r><w:t>after</w:t></w:r></w:p>"
+        )
+    };
+    let cases = [
+        (
+            anchored(&alternate(&drawing("boxed"), &pict("boxed"))),
+            "before after\n\nboxed",
+        ),
+        (anchored(&pict("legacy")), "before after\n\nlegacy"),
+        // A choice with nothing readable still uses its fallback.
+        (
+            anchored(&alternate("<w:drawing/>", &pict("spare"))),
+            "before after\n\nspare",
+        ),
+        (
+            format!(
+                "<w:tbl><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>",
+                anchored(&drawing("cell"))
+            ),
+            "|  |\n| --- |\n| before after cell |",
+        ),
+    ];
+
+    for (body, expected) in cases {
+        let doc_xml = format!("<w:document><w:body>{body}</w:body></w:document>");
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), expected, "{body}");
+    }
+}
+
+#[test]
+fn docx_deeply_nested_wrappers_do_not_overflow_the_stack() {
+    let nest = |tag: &str, inner: &str| {
+        let open = format!("<w:{tag}>").repeat(50_000);
+        let close = format!("</w:{tag}>").repeat(50_000);
+        format!("{open}{inner}{close}")
+    };
+    let cases = [
+        // Block content is kept at any depth.
+        (
+            nest("sdtContent", "<w:p><w:r><w:t>deep</w:t></w:r></w:p>"),
+            "deep\n\ntail",
+        ),
+        // Links past the inline depth limit are skipped.
+        (
+            format!(
+                "<w:p>{}</w:p>",
+                nest("hyperlink", "<w:r><w:t>deep</w:t></w:r>")
+            ),
+            "tail",
+        ),
+    ];
+
+    for (nested, expected) in cases {
+        let doc_xml = format!(
+            "<w:document><w:body>{nested}<w:p><w:r><w:t>tail</w:t></w:r></w:p></w:body></w:document>"
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Stored,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), expected);
+    }
+}
+
+#[test]
+fn docx_bounds_relationship_data_repeated_by_references() {
+    let link = r#"<w:p><w:hyperlink r:id="rId1"><w:r><w:t>a</w:t></w:r></w:hyperlink></w:p>"#;
+    let drawing = r#"<w:p><w:r><w:drawing><a:blip r:embed="rId2"/></w:drawing></w:r></w:p>"#;
+    let long = "x".repeat(2000);
+    let rels = format!(
+        r#"<Relationships><Relationship Id="rId1" Type="hyperlink" Target="https://example.com/{long}" TargetMode="External"/><Relationship Id="rId2" Type="image" Target="media/a.png"/></Relationships>"#
+    );
+    let image = [0_u8; 2000];
+
+    for (reference, keep_data_uris) in [(link, false), (drawing, true)] {
+        let convert = |count: usize| {
+            let body = reference.repeat(count);
+            let doc_xml = format!("<w:document><w:body>{body}</w:body></w:document>");
+            let docx = build_zip(&[
+                (
+                    "word/document.xml",
+                    doc_xml.as_bytes(),
+                    CompressionMethod::Deflated,
+                ),
+                (
+                    "word/_rels/document.xml.rels",
+                    rels.as_bytes(),
+                    CompressionMethod::Deflated,
+                ),
+                ("word/media/a.png", &image, CompressionMethod::Stored),
+            ])
+            .unwrap();
+            let opts = ConversionOptions {
+                max_unpacked_bytes: 64 * 1024,
+                ..ConversionOptions::default().with_keep_data_uris(keep_data_uris)
+            };
+            MarkItFast::with_options(opts)
+                .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+        };
+
+        assert!(convert(3).unwrap().markdown.len() > 6000, "{reference}");
+        let err = convert(100).unwrap_err();
+        assert!(
+            matches!(err, Error::UnpackedLimitExceeded { limit: 65536 }),
+            "{reference}: {err}"
+        );
+    }
+}
+
+#[test]
+fn docx_field_code_hyperlinks_keep_their_destination() {
+    let fld = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
+    let instr = |s: &str| format!("<w:r><w:instrText>{s}</w:instrText></w:r>");
+    let text = |s: &str| format!(r#"<w:r><w:t xml:space="preserve">{s}</w:t></w:r>"#);
+    let field = |code: &str, result: &str| {
+        [
+            fld("begin"),
+            instr(code),
+            fld("separate"),
+            text(result),
+            fld("end"),
+        ]
+        .concat()
+    };
+    let cases = [
+        (
+            field(r#" HYPERLINK "https://example.com/a" "#, "site"),
+            "[site](https://example.com/a)",
+        ),
+        (
+            field(
+                r#"HYPERLINK "https://example.com/" \o "a \"tip\"" \l "part""#,
+                "deep",
+            ),
+            "[deep](https://example.com/#part)",
+        ),
+        (field(r#"HYPERLINK \l "_Toc1""#, "jump"), "[jump](#_Toc1)"),
+        // The field code may be split across runs, and the result may hold another field.
+        (
+            [
+                fld("begin"),
+                instr("HYPER"),
+                instr("LINK &quot;https://example.com/&quot;"),
+                fld("separate"),
+                text("page "),
+                field("PAGE", "7"),
+                text(" here"),
+                fld("end"),
+                text(" after"),
+            ]
+            .concat(),
+            "[page 7 here](https://example.com/) after",
+        ),
+        (field(r#"HYPERLINK "javascript:alert(1)""#, "bad"), "bad"),
+        (field("DATE", "today"), "today"),
+        // A field left open links only the rest of its own paragraph.
+        (
+            [
+                fld("begin"),
+                instr(r#"HYPERLINK "https://example.com/""#),
+                fld("separate"),
+                text("first"),
+                "</w:p><w:p>".to_string(),
+                text("second"),
+                fld("end"),
+            ]
+            .concat(),
+            "[first](https://example.com/)\n\nsecond",
+        ),
+    ];
+
+    for (body, expected) in cases {
+        let doc_xml = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>{body}</w:p></w:body></w:document>"#
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), expected, "{body}");
+    }
 }

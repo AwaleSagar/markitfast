@@ -1,11 +1,14 @@
 //! Validation and normalisation of CLI hints, service flags and URI sources.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use markitfast_core::converters::{
     ContentUnderstandingConfig, ContentUnderstandingConverter, ContentUnderstandingFileType,
     DocumentIntelligenceConfig, DocumentIntelligenceConverter,
 };
 use markitfast_core::{
-    ConversionOptions, Error, MarkItFast, PRIORITY_SPECIFIC_FILE_FORMAT, StreamInfo,
+    ConversionOptions, Converter, Error, MarkItFast, PRIORITY_SPECIFIC_FILE_FORMAT, StreamInfo,
 };
 
 use crate::args::Args;
@@ -209,17 +212,64 @@ pub fn parse_service(args: &Args) -> Result<Service, Exit> {
 }
 
 /// Register the selected service converter ahead of the built-ins, as `MarkItDown.__init__` does.
-pub fn register_service(md: &mut MarkItFast, service: Service) {
-    match service {
-        Service::None => {}
-        Service::DocIntel(config) => md.register_first_with_priority(
+pub fn register_service(md: &mut MarkItFast, service: Service) -> ServiceUse {
+    let (converter, flag): (Box<dyn Converter>, _) = match service {
+        Service::None => return ServiceUse::default(),
+        Service::DocIntel(config) => (
             Box::new(DocumentIntelligenceConverter::new(config)),
-            PRIORITY_SPECIFIC_FILE_FORMAT,
+            "-d/--use-docintel",
         ),
-        Service::Cu(config) => md.register_first_with_priority(
+        Service::Cu(config) => (
             Box::new(ContentUnderstandingConverter::new(config)),
-            PRIORITY_SPECIFIC_FILE_FORMAT,
+            "--use-cu",
         ),
+    };
+    let reached = Arc::new(AtomicBool::new(false));
+    #[cfg(not(feature = "llm"))]
+    let converter = Box::new(NoClient {
+        service: converter,
+        reached: Arc::clone(&reached),
+    });
+    md.register_first_with_priority(converter, PRIORITY_SPECIFIC_FILE_FORMAT);
+    ServiceUse { flag, reached }
+}
+
+/// Tells whether a conversion needed a cloud service this build cannot call.
+#[derive(Debug, Default)]
+pub struct ServiceUse {
+    flag: &'static str,
+    reached: Arc<AtomicBool>,
+}
+
+impl ServiceUse {
+    /// The flag that asked for the missing service, if the input was meant for it.
+    pub fn unavailable_flag(&self) -> Option<&'static str> {
+        self.reached.load(Ordering::Relaxed).then_some(self.flag)
+    }
+}
+
+/// A service converter in a build without the `llm` feature. Its error alone
+/// would not stop the conversion: the offline converters run next and succeed.
+#[cfg(not(feature = "llm"))]
+struct NoClient {
+    service: Box<dyn Converter>,
+    reached: Arc<AtomicBool>,
+}
+
+#[cfg(not(feature = "llm"))]
+impl Converter for NoClient {
+    fn accepts(&self, info: &StreamInfo) -> bool {
+        self.service.accepts(info)
+    }
+
+    fn convert(
+        &self,
+        bytes: &[u8],
+        info: &StreamInfo,
+        options: &ConversionOptions,
+    ) -> Result<markitfast_core::DocumentConverterResult, Error> {
+        self.reached.store(true, Ordering::Relaxed);
+        self.service.convert(bytes, info, options)
     }
 }
 
@@ -248,8 +298,6 @@ pub fn build_converter(options: ConversionOptions, ocr: Option<&str>) -> Result<
     }
     #[cfg(feature = "ocr")]
     {
-        use std::sync::Arc;
-
         use markitfast_core::converters::pdf::{PdfOcrBackend, TesseractOcr};
 
         let ocr: Arc<dyn PdfOcrBackend> = match backend {
@@ -267,17 +315,15 @@ pub fn build_converter(options: ConversionOptions, ocr: Option<&str>) -> Result<
     clippy::unnecessary_wraps,
     reason = "the build without the engine returns an error"
 )]
-fn builtin_ocr_backend()
--> Result<std::sync::Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error> {
-    Ok(std::sync::Arc::new(
-        markitfast_core::converters::pdf::BuiltinOcr::new(),
-    ))
+fn builtin_ocr_backend() -> Result<Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error>
+{
+    Ok(Arc::new(markitfast_core::converters::pdf::BuiltinOcr::new()))
 }
 
 /// Without the `ocr-builtin` feature the engine is not compiled in.
 #[cfg(all(feature = "ocr", not(feature = "ocr-builtin")))]
-fn builtin_ocr_backend()
--> Result<std::sync::Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error> {
+fn builtin_ocr_backend() -> Result<Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error>
+{
     Err(Error::FeatureDisabled {
         feature: "ocr-builtin",
         format: ".pdf".into(),
@@ -286,8 +332,7 @@ fn builtin_ocr_backend()
 
 /// The vision-model OCR backend configured by `MARKITFAST_LLM_*` variables.
 #[cfg(all(feature = "ocr", feature = "llm"))]
-fn llm_ocr_backend()
--> Result<std::sync::Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error> {
+fn llm_ocr_backend() -> Result<Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error> {
     use markitfast_core::converters::{OpenAiVisionCaptioner, VisionOcrBackend};
 
     let captioner = OpenAiVisionCaptioner::from_env().ok_or_else(|| {
@@ -297,15 +342,12 @@ fn llm_ocr_backend()
                 .into(),
         )
     })?;
-    Ok(std::sync::Arc::new(VisionOcrBackend::new(
-        std::sync::Arc::new(captioner),
-    )))
+    Ok(Arc::new(VisionOcrBackend::new(Arc::new(captioner))))
 }
 
 /// Without the `llm` feature there is no HTTP client for the vision backend.
 #[cfg(all(feature = "ocr", not(feature = "llm")))]
-fn llm_ocr_backend()
--> Result<std::sync::Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error> {
+fn llm_ocr_backend() -> Result<Arc<dyn markitfast_core::converters::pdf::PdfOcrBackend>, Error> {
     Err(Error::FeatureDisabled {
         feature: "llm",
         format: ".pdf".into(),
@@ -332,6 +374,8 @@ pub fn file_uri_to_path(uri: &str) -> Result<String, RunError> {
     {
         return Ok(local.to_owned());
     }
+    // A raw `?` or `#` starts the query or fragment, neither is part of the path.
+    let rest = rest.split_once(['?', '#']).map_or(rest, |(head, _)| head);
     let (netloc, path) = match rest.strip_prefix("//") {
         Some(after) => match after.find('/') {
             Some(i) => (after.get(..i).unwrap_or(""), after.get(i..).unwrap_or("")),
@@ -377,12 +421,21 @@ pub fn decode_data_uri(uri: &str) -> Result<(Vec<u8>, StreamInfo), RunError> {
     for part in parts {
         if part.eq_ignore_ascii_case("base64") {
             is_base64 = true;
-        } else if let Some(value) = part.strip_prefix("charset=") {
+        } else if let Some((key, value)) = part.split_once('=')
+            && key.eq_ignore_ascii_case("charset")
+        {
             charset = Some(value.to_owned());
         }
     }
+    // A raw `#` starts the URI fragment, which is not part of the data.
+    let payload = payload.split_once('#').map_or(payload, |(data, _)| data);
     let bytes = if is_base64 {
-        let cleaned: String = payload.chars().filter(|c| !c.is_whitespace()).collect();
+        // Base64 may itself be percent-encoded (`%3D` for padding).
+        let cleaned: String = percent_encoding::percent_decode_str(payload)
+            .decode_utf8_lossy()
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
         let decode = |engine: &base64::engine::GeneralPurpose, s: &str| engine.decode(s);
         decode(&base64::engine::general_purpose::STANDARD, &cleaned)
             .or_else(|_| {
@@ -563,8 +616,23 @@ mod tests {
         assert_eq!(bytes, b"hi");
         assert_eq!(info.mimetype.as_deref(), Some("text/plain"));
         assert_eq!(info.charset.as_deref(), Some("utf-8"));
+        // Parameter names are case-insensitive.
+        let (_, info) = decode_data_uri("data:text/plain;CharSet=cp1252,x").unwrap();
+        assert_eq!(info.charset.as_deref(), Some("cp1252"));
         let (bytes, _) = decode_data_uri("data:,a%20b").unwrap();
         assert_eq!(bytes, b"a b");
+        // A raw `#` starts the fragment; an escaped one is data.
+        let (bytes, _) = decode_data_uri("data:,a%23b#frag").unwrap();
+        assert_eq!(bytes, b"a#b");
+        for uri in [
+            "data:;base64,aGk=#frag",
+            "data:;base64,aGk%3D",
+            "data:;base64,%61Gk%3d%0A",
+        ] {
+            let (bytes, _) = decode_data_uri(uri).unwrap();
+            assert_eq!(bytes, b"hi", "{uri}");
+        }
+        assert!(decode_data_uri("data:;base64,aGk%FF").is_err());
         assert_eq!(
             file_uri_to_path("file:///tmp/a%20b.csv").unwrap(),
             "/tmp/a b.csv"
@@ -574,6 +642,11 @@ mod tests {
             "/tmp/x"
         );
         assert!(file_uri_to_path("file://example.com/x").is_err());
+        // The query and fragment are dropped; escaped ones are part of the name.
+        assert_eq!(
+            file_uri_to_path("FILE:///tmp/a%23%3F.csv?v=1#top").unwrap(),
+            "/tmp/a#?.csv"
+        );
         for uri in [
             "file:////host/share",
             "file:///%5Chost/share",

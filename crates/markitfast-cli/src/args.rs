@@ -7,7 +7,8 @@
 //! errors are returned as data so the caller decides how to print them.
 //!
 //! markitfast adds opt-in options of its own after `markitdown`'s: `--ocr[=BACKEND]`,
-//! `--ocr-language`, `--warn-scanned-pages` and `--fail-on-scanned-pages`.
+//! `--ocr-language`, `--warn-scanned-pages`, `--fail-on-scanned-pages` and
+//! `--email-details`.
 
 /// Program name used in usage, version and error text.
 pub const PROG: &str = "markitfast";
@@ -49,6 +50,7 @@ enum Id {
     OcrLanguage,
     WarnScannedPages,
     FailOnScannedPages,
+    EmailDetails,
 }
 
 struct OptSpec {
@@ -170,6 +172,11 @@ const OPTIONS: &[OptSpec] = &[
         names: &["--fail-on-scanned-pages"],
         takes_value: false,
     },
+    OptSpec {
+        id: Id::EmailDetails,
+        names: &["--email-details"],
+        takes_value: false,
+    },
 ];
 
 impl OptSpec {
@@ -222,6 +229,8 @@ pub struct Args {
     pub warn_scanned_pages: bool,
     /// `--fail-on-scanned-pages`: like `--warn-scanned-pages`, then exit with status 1.
     pub fail_on_scanned_pages: bool,
+    /// `--email-details`: add Cc, Bcc, date and attachment names to `.msg` output.
+    pub email_details: bool,
     /// The optional positional `filename`.
     pub filename: Option<String>,
 }
@@ -379,6 +388,7 @@ fn set_flag(args: &mut Args, id: Id) {
         Id::KeepDataUris => args.keep_data_uris = true,
         Id::WarnScannedPages => args.warn_scanned_pages = true,
         Id::FailOnScannedPages => args.fail_on_scanned_pages = true,
+        Id::EmailDetails => args.email_details = true,
         _ => {}
     }
 }
@@ -428,9 +438,38 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Parsed {
     }
 
     if !extras.is_empty() {
+        // `--ocr paddle x.pdf` takes `paddle` as the filename and
+        // `x.pdf --ocr paddle` leaves it over; either would blame something
+        // other than the mistyped backend.
+        if let Some(word) = mistyped_backend(&argv) {
+            return Parsed::Error(invalid_backend(word));
+        }
         return Parsed::Error(format!("unrecognized arguments: {}", extras.join(" ")));
     }
     Parsed::Run(Box::new(args))
+}
+
+/// A word that directly follows a bare `--ocr` and reads like a backend name
+/// rather than a path (no dot, separator or scheme).
+fn mistyped_backend(argv: &[String]) -> Option<&str> {
+    argv.iter()
+        .zip(argv.iter().skip(1))
+        .take_while(|(flag, _)| *flag != "--")
+        .find(|(flag, word)| {
+            find_exact(flag).is_some_and(|s| s.id == Id::Ocr)
+                && !word.is_empty()
+                && word.chars().all(|c| c.is_ascii_alphanumeric())
+                && !OCR_BACKENDS.contains(&word.as_str())
+        })
+        .map(|(_, word)| word.as_str())
+}
+
+fn invalid_backend(value: &str) -> String {
+    let choices: Vec<String> = OCR_BACKENDS.iter().map(|c| format!("'{c}'")).collect();
+    format!(
+        "argument --ocr: invalid choice: '{value}' (choose from {})",
+        choices.join(", ")
+    )
 }
 
 fn push_positional(args: &mut Args, extras: &mut Vec<String>, arg: &str) {
@@ -539,11 +578,7 @@ fn apply_ocr(
         },
     };
     if !OCR_BACKENDS.contains(&value.as_str()) {
-        let choices: Vec<String> = OCR_BACKENDS.iter().map(|c| format!("'{c}'")).collect();
-        return Some(Parsed::Error(format!(
-            "argument --ocr: invalid choice: '{value}' (choose from {})",
-            choices.join(", ")
-        )));
+        return Some(Parsed::Error(invalid_backend(&value)));
     }
     args.ocr = Some(value);
     None
@@ -659,6 +694,50 @@ mod tests {
             Parsed::Error(
                 "argument --ocr: invalid choice: 'paddle' (choose from 'tesseract', 'builtin', 'llm')".into()
             )
+        );
+    }
+
+    #[test]
+    fn mistyped_ocr_backend_is_not_blamed_on_the_input() {
+        for argv in [
+            ["--ocr", "Tesseract", "scan.pdf"],
+            ["--ocr", "paddle", "scan.pdf"],
+        ] {
+            let Parsed::Error(msg) = run(&argv) else {
+                panic!("expected error")
+            };
+            assert!(
+                msg.starts_with(&format!("argument --ocr: invalid choice: '{}'", argv[1])),
+                "{msg}"
+            );
+        }
+        // The typo is named when the input comes before `--ocr` too.
+        for argv in [
+            ["scan.pdf", "--ocr", "paddle"],
+            ["scan.pdf", "--ocr", "Tesseract"],
+        ] {
+            let Parsed::Error(msg) = run(&argv) else {
+                panic!("expected error")
+            };
+            assert!(
+                msg.starts_with(&format!("argument --ocr: invalid choice: '{}'", argv[2])),
+                "{msg}"
+            );
+        }
+        // After `--`, `--ocr` is not an option.
+        assert_eq!(
+            run(&["--", "--ocr", "paddle"]),
+            Parsed::Error("unrecognized arguments: paddle".into())
+        );
+        // A path after `--ocr` is still the input, so the extra one is reported.
+        assert_eq!(
+            run(&["--ocr", "a.pdf", "b.pdf"]),
+            Parsed::Error("unrecognized arguments: b.pdf".into())
+        );
+        // A lone word is still a filename.
+        assert_eq!(
+            parsed(&["--ocr", "README"]).filename.as_deref(),
+            Some("README")
         );
     }
 

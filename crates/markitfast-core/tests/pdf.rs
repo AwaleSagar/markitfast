@@ -137,6 +137,41 @@ mod pdf_enabled {
         out
     }
 
+    #[test]
+    fn form_fonts_shadow_page_fonts_without_hiding_the_others() {
+        let stream = |dict: &str, content: &str| {
+            format!(
+                "<< {dict} /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            )
+            .into_bytes()
+        };
+        let pdf = assemble_pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources \
+              << /Font << /F1 5 0 R /F2 5 0 R >> /XObject << /X 7 0 R >> >> /Contents 4 0 R >>"
+                .to_vec(),
+            stream("", "/X Do BT /F1 12 Tf 72 600 Td (A after the form) Tj ET"),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
+              /Encoding << /Differences [65 /B] >> >>"
+                .to_vec(),
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 612 792] \
+                 /Resources << /Font << /F1 6 0 R >> >>",
+                "BT /F1 12 Tf 72 720 Td (A own) Tj ET BT /F2 12 Tf 72 660 Td (A inherited) Tj ET",
+            ),
+        ]);
+        let markdown = MarkItFast::new()
+            .convert_bytes(&pdf, &StreamInfo::with_extension(".pdf"))
+            .unwrap()
+            .markdown;
+        for expected in ["B own", "A inherited", "A after the form"] {
+            assert!(markdown.contains(expected), "{expected}: {markdown:?}");
+        }
+    }
+
     /// A page whose only font is composite and uses `cmap` as its `/ToUnicode` map.
     fn pdf_with_cmap(cmap: &str) -> Vec<u8> {
         let content = "BT /F1 12 Tf 72 720 Td <00010002> Tj ET";

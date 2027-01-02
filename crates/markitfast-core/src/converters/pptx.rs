@@ -4,14 +4,19 @@
 //! shapes by `(top, left)` coordinates (recursing into `<p:grpSp>` groups), renders
 //! titles, text frames, tables (`<a:tbl>`), embedded charts (`ppt/charts/chart*.xml`),
 //! pictures (including SVG blips) with `keep_data_uris` support, and speaker notes.
+//! A placeholder without its own position takes the one on its slide layout or master.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::io::Cursor;
 
 use quick_xml::Reader as XmlReader;
 use quick_xml::events::{BytesStart, Event};
 
+use super::ooxml::{
+    ContentTypes, Relationship, attr_by_local, attr_rel_id, attr_str, parse_content_types,
+    parse_relationships, rels_path_for, resolve_ooxml_target, skip_element, trim_string_in_place,
+};
 use crate::archive::{BoundedZipArchive, open_zip_archive, sanitize_archive_path};
 use crate::limits::ConversionContext;
 use crate::markdown;
@@ -22,9 +27,6 @@ const PPTX_MIME_PREFIX: &str = "application/vnd.openxmlformats-officedocument.pr
 
 /// Maximum nesting depth for `<p:grpSp>` shape groups to guard against hostile XML.
 const MAX_GROUP_DEPTH: u32 = 64;
-
-/// Maximum `gridSpan` honored on a PowerPoint table cell.
-const MAX_GRID_SPAN: usize = 256;
 
 /// Converter for PowerPoint presentations (`.pptx`).
 ///
@@ -103,6 +105,7 @@ impl Converter for PptxConverter {
 
         let mut out = String::with_capacity(slide_rids.len().saturating_mul(256));
         let mut slide_num: usize = 0;
+        let mut inherited = InheritedPositions::default();
 
         for rid in &slide_rids {
             child_ctx.check_timeout()?;
@@ -132,6 +135,13 @@ impl Converter for PptxConverter {
                 };
 
             let mut shapes = parse_slide_shapes(&slide_bytes)?;
+            inherited.apply(
+                &mut shapes,
+                &slide_path,
+                &slide_rels,
+                &mut archive,
+                &child_ctx,
+            )?;
             sort_shapes(&mut shapes);
 
             render_shapes(
@@ -167,61 +177,185 @@ impl Converter for PptxConverter {
     }
 }
 
-/// Relationship entry parsed from an OOXML `.rels` file.
-#[derive(Debug, Clone)]
-struct Relationship {
-    rel_type: String,
-    target: String,
-    is_external: bool,
-}
-
-/// Parsed `[Content_Types].xml` lookup tables.
-#[derive(Debug, Default)]
-struct ContentTypes {
-    defaults: HashMap<String, String>,
-    overrides: HashMap<String, String>,
-}
-
-impl ContentTypes {
-    fn mime_for_path(&self, archive_path: &str) -> String {
-        let lower_part = format!(
-            "/{}",
-            archive_path.trim_start_matches('/').to_ascii_lowercase()
-        );
-        if let Some(mime) = self.overrides.get(&lower_part) {
-            return mime.clone();
-        }
-        if let Some((_, ext)) = archive_path.rsplit_once('.') {
-            let ext_lower = ext.to_ascii_lowercase();
-            if let Some(mime) = self.defaults.get(&ext_lower) {
-                return mime.clone();
-            }
-            return fallback_image_mime(&ext_lower).to_string();
-        }
-        "application/octet-stream".into()
-    }
-}
-
-fn fallback_image_mime(ext: &str) -> &'static str {
-    match ext {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "svg" => "image/svg+xml",
-        "webp" => "image/webp",
-        "bmp" => "image/bmp",
-        "tif" | "tiff" => "image/tiff",
-        "emf" => "image/x-emf",
-        "wmf" => "image/x-wmf",
-        _ => "application/octet-stream",
-    }
-}
-
 #[derive(Debug)]
 struct SlideShape {
     top: Option<i64>,
     left: Option<i64>,
+    /// Set on slide shapes that may inherit a position.
+    placeholder: Option<Placeholder>,
     kind: ShapeKind,
+}
+
+/// The `<p:ph>` identity linking a shape to its layout and master.
+#[derive(Debug)]
+struct Placeholder {
+    idx: u32,
+    kind: String,
+}
+
+impl Placeholder {
+    fn from_element(e: &BytesStart<'_>) -> Self {
+        Self {
+            idx: attr_str(e, b"idx")
+                .and_then(|idx| idx.trim().parse().ok())
+                .unwrap_or(0),
+            kind: attr_str(e, b"type").unwrap_or_else(|| "obj".into()),
+        }
+    }
+
+    /// The type of the master placeholder that a layout placeholder inherits from.
+    fn master_kind(&self) -> &str {
+        match self.kind.as_str() {
+            "title" | "ctrTitle" => "title",
+            kind @ ("dt" | "ftr" | "sldNum") => kind,
+            _ => "body",
+        }
+    }
+}
+
+/// `(top, left)` of a shape.
+type Position = (Option<i64>, Option<i64>);
+
+/// Placeholder positions of the layouts and masters read so far, so each part is read once.
+#[derive(Default)]
+struct InheritedPositions {
+    /// By layout path, then placeholder `idx`, with master positions already filled in.
+    layouts: HashMap<String, HashMap<u32, Position>>,
+    /// By master path, then placeholder type.
+    masters: HashMap<String, HashMap<String, Position>>,
+}
+
+impl InheritedPositions {
+    /// Fill in missing positions of placeholders, as `python-pptx` does.
+    fn apply(
+        &mut self,
+        shapes: &mut [SlideShape],
+        slide_path: &str,
+        slide_rels: &HashMap<String, Relationship>,
+        archive: &mut BoundedZipArchive<Cursor<&[u8]>>,
+        ctx: &ConversionContext<'_>,
+    ) -> Result<()> {
+        if !shapes
+            .iter()
+            .any(|s| s.placeholder.is_some() && (s.top.is_none() || s.left.is_none()))
+        {
+            return Ok(());
+        }
+        let Some(layout_path) = related_part(slide_path, slide_rels, "/slideLayout") else {
+            return Ok(());
+        };
+        if !self.layouts.contains_key(&layout_path) {
+            let positions = self.read_layout(&layout_path, archive, ctx)?;
+            self.layouts.insert(layout_path.clone(), positions);
+        }
+        let Some(layout) = self.layouts.get(&layout_path) else {
+            return Ok(());
+        };
+        for shape in shapes {
+            if let Some(ph) = &shape.placeholder
+                && let Some(&(top, left)) = layout.get(&ph.idx)
+            {
+                shape.top = shape.top.or(top);
+                shape.left = shape.left.or(left);
+            }
+        }
+        Ok(())
+    }
+
+    fn read_layout(
+        &mut self,
+        layout_path: &str,
+        archive: &mut BoundedZipArchive<Cursor<&[u8]>>,
+        ctx: &ConversionContext<'_>,
+    ) -> Result<HashMap<u32, Position>> {
+        let placeholders = read_part_placeholders(layout_path, archive, ctx)?;
+        let rels_path = rels_path_for(layout_path);
+        let rels = match archive.read_entry_by_name_case_insensitive(&rels_path, ctx)? {
+            Some(b) => parse_relationships(&b),
+            None => HashMap::new(),
+        };
+        let master_path = related_part(layout_path, &rels, "/slideMaster");
+        if let Some(path) = &master_path
+            && !self.masters.contains_key(path)
+        {
+            let mut positions = HashMap::new();
+            for (ph, position) in read_part_placeholders(path, archive, ctx)? {
+                positions.entry(ph.kind).or_insert(position);
+            }
+            self.masters.insert(path.clone(), positions);
+        }
+        let master = master_path.and_then(|path| self.masters.get(&path));
+
+        let mut positions = HashMap::new();
+        for (ph, (top, left)) in placeholders {
+            let (master_top, master_left) = master
+                .and_then(|m| m.get(ph.master_kind()))
+                .copied()
+                .unwrap_or_default();
+            positions
+                .entry(ph.idx)
+                .or_insert((top.or(master_top), left.or(master_left)));
+        }
+        Ok(positions)
+    }
+}
+
+/// Resolve the internal part that `source` links to with a relationship type ending in `rel_type`.
+fn related_part(
+    source: &str,
+    rels: &HashMap<String, Relationship>,
+    rel_type: &str,
+) -> Option<String> {
+    rels.values()
+        .find(|r| !r.is_external && r.rel_type.ends_with(rel_type))
+        .and_then(|r| resolve_ooxml_target(source, &r.target))
+}
+
+/// Placeholders and their positions in a layout or master. A missing part has none.
+///
+/// Positions only affect shape order, so malformed XML just ends the scan.
+fn read_part_placeholders(
+    path: &str,
+    archive: &mut BoundedZipArchive<Cursor<&[u8]>>,
+    ctx: &ConversionContext<'_>,
+) -> Result<Vec<(Placeholder, Position)>> {
+    let mut found = Vec::new();
+    let Some(bytes) = archive.read_entry_by_name_case_insensitive(path, ctx)? else {
+        return Ok(found);
+    };
+    let mut reader = XmlReader::from_reader(bytes.as_slice());
+    let mut placeholder = None;
+    let mut position = Position::default();
+    let mut in_xfrm = false;
+
+    loop {
+        match reader.read_event() {
+            Ok(ref event @ (Event::Start(ref e) | Event::Empty(ref e))) => {
+                match e.local_name().as_ref() {
+                    b"sp" | b"pic" | b"graphicFrame" => {
+                        placeholder = None;
+                        position = Position::default();
+                    }
+                    b"ph" => placeholder = Some(Placeholder::from_element(e)),
+                    b"xfrm" => in_xfrm = matches!(event, Event::Start(_)),
+                    b"off" if in_xfrm => position = attr_offset(e),
+                    _ => {}
+                }
+            }
+            Ok(Event::End(ref e)) => match e.local_name().as_ref() {
+                b"xfrm" => in_xfrm = false,
+                b"sp" | b"pic" | b"graphicFrame" => {
+                    if let Some(ph) = placeholder.take() {
+                        found.push((ph, position));
+                    }
+                }
+                _ => {}
+            },
+            Ok(Event::Eof) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+    Ok(found)
 }
 
 #[derive(Debug)]
@@ -408,26 +542,33 @@ fn render_chart_ref(
                 headers.push(ser.name.clone());
             }
 
-            let row_count = chart.categories.len().max(
-                chart
-                    .series
-                    .iter()
-                    .map(|s| s.values.len())
-                    .max()
-                    .unwrap_or(0),
-            );
+            let row_count = chart
+                .categories
+                .len
+                .max(chart.series.iter().map(|s| s.values.len).max().unwrap_or(0));
+            // A few bytes per series can name a far-away row, so charge the empty
+            // cells before materializing the series x row grid.
+            let supplied = chart
+                .series
+                .iter()
+                .map(|s| s.values.points.len())
+                .fold(chart.categories.points.len(), usize::saturating_add);
+            ctx.tracker().table_budget().charge(
+                row_count
+                    .saturating_mul(headers.len())
+                    .saturating_sub(supplied),
+            )?;
             let mut rows = Vec::with_capacity(row_count);
             for r in 0..row_count {
                 let mut row = Vec::with_capacity(headers.len());
-                let cat = chart
-                    .categories
-                    .get(r)
-                    .cloned()
-                    .unwrap_or_else(|| format!("{}", r + 1));
+                let cat = if r < chart.categories.len {
+                    chart.categories.get(r)
+                } else {
+                    format!("{}", r + 1)
+                };
                 row.push(cat);
                 for ser in &chart.series {
-                    let val = ser.values.get(r).cloned().unwrap_or_default();
-                    row.push(val);
+                    row.push(ser.values.get(r));
                 }
                 rows.push(row);
             }
@@ -463,105 +604,6 @@ fn resolve_root_presentation_path(
     Ok("ppt/presentation.xml".into())
 }
 
-fn rels_path_for(part_path: &str) -> String {
-    let trimmed = part_path.trim_start_matches('/');
-    match trimmed.rsplit_once('/') {
-        Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
-        None => format!("_rels/{trimmed}.rels"),
-    }
-}
-
-fn resolve_ooxml_target(base_part: &str, target: &str) -> Option<String> {
-    let target_norm = target.replace('\\', "/");
-    if let Some(stripped) = target_norm.strip_prefix('/') {
-        return sanitize_archive_path(stripped);
-    }
-
-    let mut stack: Vec<&str> = Vec::new();
-    if let Some((dir, _)) = base_part.trim_start_matches('/').rsplit_once('/') {
-        for seg in dir.split('/') {
-            if !seg.is_empty() && seg != "." {
-                stack.push(seg);
-            }
-        }
-    }
-    for seg in target_norm.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                stack.pop()?;
-            }
-            other => stack.push(other),
-        }
-    }
-    if stack.is_empty() {
-        return None;
-    }
-    let joined = stack.join("/");
-    sanitize_archive_path(&joined)
-}
-
-fn parse_content_types(bytes: &[u8]) -> ContentTypes {
-    let mut ct = ContentTypes::default();
-    let mut reader = XmlReader::from_reader(bytes);
-
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
-                let local = e.local_name();
-                if local.as_ref() == b"Default" {
-                    let ext = attr_str(e, b"Extension");
-                    let mime = attr_str(e, b"ContentType");
-                    if let (Some(ext), Some(mime)) = (ext, mime) {
-                        ct.defaults.insert(ext.to_ascii_lowercase(), mime);
-                    }
-                } else if local.as_ref() == b"Override" {
-                    let part = attr_str(e, b"PartName");
-                    let mime = attr_str(e, b"ContentType");
-                    if let (Some(part), Some(mime)) = (part, mime) {
-                        ct.overrides.insert(part.to_ascii_lowercase(), mime);
-                    }
-                }
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            Ok(_) => {}
-        }
-    }
-    ct
-}
-
-fn parse_relationships(bytes: &[u8]) -> HashMap<String, Relationship> {
-    let mut map = HashMap::new();
-    let mut reader = XmlReader::from_reader(bytes);
-
-    loop {
-        match reader.read_event() {
-            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
-                if e.local_name().as_ref() == b"Relationship" {
-                    let id = attr_str(e, b"Id");
-                    let target = attr_str(e, b"Target");
-                    let rel_type = attr_str(e, b"Type").unwrap_or_default();
-                    let is_external = attr_str(e, b"TargetMode")
-                        .is_some_and(|m| m.eq_ignore_ascii_case("External"));
-                    if let (Some(id), Some(target)) = (id, target) {
-                        map.insert(
-                            id,
-                            Relationship {
-                                rel_type,
-                                target,
-                                is_external,
-                            },
-                        );
-                    }
-                }
-            }
-            Ok(Event::Eof) | Err(_) => break,
-            Ok(_) => {}
-        }
-    }
-    map
-}
-
 fn parse_presentation_slide_rids(bytes: &[u8]) -> Result<Vec<String>> {
     let mut rids = Vec::new();
     let mut reader = XmlReader::from_reader(bytes);
@@ -575,7 +617,7 @@ fn parse_presentation_slide_rids(bytes: &[u8]) -> Result<Vec<String>> {
                     in_sld_id_lst = true;
                 } else if in_sld_id_lst
                     && local.as_ref() == b"sldId"
-                    && let Some(rid) = attr_rel_id(e)
+                    && let Some(rid) = rel_id_or_bare_id(e)
                 {
                     rids.push(rid);
                 }
@@ -583,7 +625,7 @@ fn parse_presentation_slide_rids(bytes: &[u8]) -> Result<Vec<String>> {
             Ok(Event::Empty(ref e)) => {
                 if in_sld_id_lst
                     && e.local_name().as_ref() == b"sldId"
-                    && let Some(rid) = attr_rel_id(e)
+                    && let Some(rid) = rel_id_or_bare_id(e)
                 {
                     rids.push(rid);
                 }
@@ -705,8 +747,7 @@ fn read_group_element(
                     b"grpSpPr" => in_grp_sp_pr = true,
                     b"xfrm" if in_grp_sp_pr => in_xfrm = true,
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     b"sp" => {
                         if let Some(s) = read_sp_element(reader)? {
@@ -737,8 +778,7 @@ fn read_group_element(
             }
             Ok(Event::Empty(ref e)) => {
                 if in_xfrm && e.local_name().as_ref() == b"off" {
-                    left = attr_i64(e, b"x");
-                    top = attr_i64(e, b"y");
+                    (top, left) = attr_offset(e);
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -763,6 +803,7 @@ fn read_group_element(
     Ok(Some(SlideShape {
         top,
         left,
+        placeholder: None,
         kind: ShapeKind::Group { children },
     }))
 }
@@ -773,6 +814,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
     let mut has_ph = false;
     let mut ph_type: Option<String> = None;
     let mut ph_idx: Option<String> = None;
+    let mut placeholder: Option<Placeholder> = None;
     let mut top: Option<i64> = None;
     let mut left: Option<i64> = None;
     let mut text = String::new();
@@ -791,23 +833,18 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
                 match local.as_ref() {
                     b"nvSpPr" => in_nv_sp_pr = true,
                     b"cNvPr" if in_nv_sp_pr => {
-                        if let Some(n) = attr_str(e, b"name") {
-                            name = n;
-                        }
-                        if let Some(d) = attr_str(e, b"descr") {
-                            descr = d;
-                        }
+                        read_name_and_descr(e, &mut name, &mut descr);
                     }
                     b"ph" if in_nv_sp_pr => {
                         has_ph = true;
+                        placeholder = Some(Placeholder::from_element(e));
                         ph_type = attr_str(e, b"type");
                         ph_idx = attr_str(e, b"idx");
                     }
                     b"spPr" => in_sp_pr = true,
                     b"xfrm" if in_sp_pr => in_xfrm = true,
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     b"blipFill" => in_blip_fill = true,
                     b"blip" | b"svgBlip" if in_blip_fill => {
@@ -826,21 +863,16 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
                 let local = e.local_name();
                 match local.as_ref() {
                     b"cNvPr" if in_nv_sp_pr => {
-                        if let Some(n) = attr_str(e, b"name") {
-                            name = n;
-                        }
-                        if let Some(d) = attr_str(e, b"descr") {
-                            descr = d;
-                        }
+                        read_name_and_descr(e, &mut name, &mut descr);
                     }
                     b"ph" if in_nv_sp_pr => {
                         has_ph = true;
+                        placeholder = Some(Placeholder::from_element(e));
                         ph_type = attr_str(e, b"type");
                         ph_idx = attr_str(e, b"idx");
                     }
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     b"blip" | b"svgBlip" if in_blip_fill && embed_rid.is_none() => {
                         embed_rid = attr_by_local(e, b"embed");
@@ -870,6 +902,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
         return Ok(Some(SlideShape {
             top,
             left,
+            placeholder,
             kind: ShapeKind::Picture {
                 name,
                 descr,
@@ -891,6 +924,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
     Ok(Some(SlideShape {
         top,
         left,
+        placeholder,
         kind: ShapeKind::Text { is_title, text },
     }))
 }
@@ -901,6 +935,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
     let mut embed_rid: Option<String> = None;
     let mut top: Option<i64> = None;
     let mut left: Option<i64> = None;
+    let mut placeholder: Option<Placeholder> = None;
 
     let mut in_nv_pic_pr = false;
     let mut in_sp_pr = false;
@@ -914,13 +949,9 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
                 match local.as_ref() {
                     b"nvPicPr" => in_nv_pic_pr = true,
                     b"cNvPr" if in_nv_pic_pr => {
-                        if let Some(n) = attr_str(e, b"name") {
-                            name = n;
-                        }
-                        if let Some(d) = attr_str(e, b"descr") {
-                            descr = d;
-                        }
+                        read_name_and_descr(e, &mut name, &mut descr);
                     }
+                    b"ph" if in_nv_pic_pr => placeholder = Some(Placeholder::from_element(e)),
                     b"blipFill" => in_blip_fill = true,
                     b"blip" | b"svgBlip" if in_blip_fill => {
                         if embed_rid.is_none() {
@@ -930,8 +961,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
                     b"spPr" => in_sp_pr = true,
                     b"xfrm" if in_sp_pr => in_xfrm = true,
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     _ => {}
                 }
@@ -940,21 +970,16 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
                 let local = e.local_name();
                 match local.as_ref() {
                     b"cNvPr" if in_nv_pic_pr => {
-                        if let Some(n) = attr_str(e, b"name") {
-                            name = n;
-                        }
-                        if let Some(d) = attr_str(e, b"descr") {
-                            descr = d;
-                        }
+                        read_name_and_descr(e, &mut name, &mut descr);
                     }
+                    b"ph" if in_nv_pic_pr => placeholder = Some(Placeholder::from_element(e)),
                     b"blip" | b"svgBlip" if in_blip_fill => {
                         if embed_rid.is_none() {
                             embed_rid = attr_by_local(e, b"embed");
                         }
                     }
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     _ => {}
                 }
@@ -979,6 +1004,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
     Ok(Some(SlideShape {
         top,
         left,
+        placeholder,
         kind: ShapeKind::Picture {
             name,
             descr,
@@ -1002,14 +1028,13 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
                 match local.as_ref() {
                     b"xfrm" => in_xfrm = true,
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     b"tbl" => {
                         table_rows = Some(read_drawingml_table(reader)?);
                     }
                     b"chart" if chart_rid.is_none() => {
-                        chart_rid = attr_rel_id(e);
+                        chart_rid = rel_id_or_bare_id(e);
                     }
                     _ => {}
                 }
@@ -1018,11 +1043,10 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
                 let local = e.local_name();
                 match local.as_ref() {
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     b"chart" if chart_rid.is_none() => {
-                        chart_rid = attr_rel_id(e);
+                        chart_rid = rel_id_or_bare_id(e);
                     }
                     _ => {}
                 }
@@ -1049,6 +1073,7 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
         return Ok(Some(SlideShape {
             top,
             left,
+            placeholder: None,
             kind: ShapeKind::Table { rows },
         }));
     }
@@ -1056,6 +1081,7 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
         return Ok(Some(SlideShape {
             top,
             left,
+            placeholder: None,
             kind: ShapeKind::Chart { chart_rid: rid },
         }));
     }
@@ -1092,21 +1118,15 @@ fn read_drawingml_row(reader: &mut XmlReader<&[u8]>) -> Result<Vec<String>> {
         match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"tc" {
-                    let h_merge = attr_bool(e, b"hMerge");
-                    let v_merge = attr_bool(e, b"vMerge");
-                    let grid_span = attr_usize(e, b"gridSpan")
-                        .unwrap_or(1)
-                        .clamp(1, MAX_GRID_SPAN);
-                    let cell_text = read_drawingml_cell(reader)?;
-                    if h_merge || v_merge {
-                        cells.push(String::new());
+                    // Each cell covered by a merge has its own `a:tc`, so a `gridSpan`
+                    // needs no padding. The covered cells render empty.
+                    let merged = attr_bool(e, b"hMerge") || attr_bool(e, b"vMerge");
+                    let text = read_drawingml_cell(reader)?;
+                    cells.push(if merged {
+                        String::new()
                     } else {
-                        cells.push(cell_text.trim().to_string());
-                        // Pad extra columns only if spanned cells aren't already represented as hMerge.
-                        // In DrawingML, merged cells still appear as `<a:tc hMerge="1"/>`, so we
-                        // don't double-pad when gridSpan > 1.
-                        let _ = grid_span;
-                    }
+                        text.trim().to_string()
+                    });
                 }
             }
             Ok(Event::Empty(ref e)) => {
@@ -1175,6 +1195,8 @@ fn read_tx_body_text(reader: &mut XmlReader<&[u8]>) -> Result<String> {
                     b"t" if in_p => {
                         in_t = true;
                     }
+                    // Its `a:tab` children define tab stops; they are not text.
+                    b"tabLst" => skip_element(reader, b"tabLst")?,
                     b"br" if in_p => {
                         out.push('\n');
                     }
@@ -1184,15 +1206,18 @@ fn read_tx_body_text(reader: &mut XmlReader<&[u8]>) -> Result<String> {
                     _ => {}
                 }
             }
-            Ok(Event::Empty(ref e)) => {
-                if in_p {
-                    match e.local_name().as_ref() {
-                        b"br" => out.push('\n'),
-                        b"tab" => out.push('\t'),
-                        _ => {}
+            Ok(Event::Empty(ref e)) => match e.local_name().as_ref() {
+                // A blank line, which `python-pptx` keeps like any other paragraph.
+                b"p" => {
+                    if para_count > 0 {
+                        out.push('\n');
                     }
+                    para_count += 1;
                 }
-            }
+                b"br" if in_p => out.push('\n'),
+                b"tab" if in_p => out.push('\t'),
+                _ => {}
+            },
             Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) if in_t => {
                 let decoded = super::xml_text(event);
                 out.push_str(&decoded);
@@ -1301,21 +1326,35 @@ fn read_notes_sp_body(reader: &mut XmlReader<&[u8]>) -> Result<Option<String>> {
 #[derive(Debug)]
 struct ParsedChart {
     title: String,
-    categories: Vec<String>,
+    categories: ChartPoints,
     series: Vec<ChartSeries>,
 }
 
 #[derive(Debug)]
 struct ChartSeries {
     name: String,
-    values: Vec<String>,
+    values: ChartPoints,
+}
+
+/// Cached chart points by index. Gaps stay unallocated because the index comes from the file.
+#[derive(Debug, Default)]
+struct ChartPoints {
+    /// Number of rows spanned, including gaps.
+    len: usize,
+    points: BTreeMap<usize, String>,
+}
+
+impl ChartPoints {
+    fn get(&self, idx: usize) -> String {
+        self.points.get(&idx).cloned().unwrap_or_default()
+    }
 }
 
 fn parse_chart_xml(bytes: &[u8]) -> Result<Option<ParsedChart>> {
     let mut reader = XmlReader::from_reader(bytes);
 
     let mut title = String::new();
-    let mut categories: Vec<String> = Vec::new();
+    let mut categories = ChartPoints::default();
     let mut series_list: Vec<ChartSeries> = Vec::new();
 
     let mut in_chart = false;
@@ -1336,7 +1375,7 @@ fn parse_chart_xml(bytes: &[u8]) -> Result<Option<ParsedChart>> {
                     b"ser" if in_plot_area => {
                         let ser_idx = series_list.len() + 1;
                         let (ser, ser_cats) = read_chart_series(&mut reader, ser_idx)?;
-                        if categories.is_empty() && !ser_cats.is_empty() {
+                        if categories.len == 0 && ser_cats.len > 0 {
                             categories = ser_cats;
                         }
                         series_list.push(ser);
@@ -1391,7 +1430,12 @@ fn read_chart_title(reader: &mut XmlReader<&[u8]>) -> Result<String> {
                     in_text = false;
                 } else if local.as_ref() == b"title" {
                     break;
+                } else if matches!(local.as_ref(), b"p" | b"br") {
+                    separate_words(&mut out);
                 }
+            }
+            Ok(Event::Empty(ref e)) if e.local_name().as_ref() == b"br" => {
+                separate_words(&mut out);
             }
             Ok(Event::Eof) => break,
             Err(e) => return Err(Error::Conversion(format!("malformed chart title xml: {e}"))),
@@ -1401,13 +1445,20 @@ fn read_chart_title(reader: &mut XmlReader<&[u8]>) -> Result<String> {
     Ok(out)
 }
 
+/// End a line of a chart title, which has to stay on one Markdown heading line.
+fn separate_words(out: &mut String) {
+    if !out.is_empty() && !out.ends_with(char::is_whitespace) {
+        out.push(' ');
+    }
+}
+
 fn read_chart_series(
     reader: &mut XmlReader<&[u8]>,
     fallback_idx: usize,
-) -> Result<(ChartSeries, Vec<String>)> {
+) -> Result<(ChartSeries, ChartPoints)> {
     let mut name = String::new();
-    let mut cats: Vec<String> = Vec::new();
-    let mut vals: Vec<String> = Vec::new();
+    let mut cats = ChartPoints::default();
+    let mut vals = ChartPoints::default();
 
     loop {
         match reader.read_event() {
@@ -1416,7 +1467,7 @@ fn read_chart_series(
                 match local.as_ref() {
                     b"tx" => {
                         let tx_vals = read_chart_points(reader, b"tx", false)?;
-                        if let Some(first) = tx_vals.into_iter().find(|s| !s.is_empty()) {
+                        if let Some(first) = tx_vals.points.into_values().find(|s| !s.is_empty()) {
                             name = first;
                         }
                     }
@@ -1466,7 +1517,7 @@ fn read_chart_points(
     reader: &mut XmlReader<&[u8]>,
     end_tag: &[u8],
     format_as_float: bool,
-) -> Result<Vec<String>> {
+) -> Result<ChartPoints> {
     let mut indexed: Vec<(usize, String)> = Vec::new();
     let mut direct_val = String::new();
     let mut current_pt_idx: Option<usize> = None;
@@ -1478,7 +1529,7 @@ fn read_chart_points(
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 if local.as_ref() == b"pt" {
-                    current_pt_idx = attr_usize(e, b"idx").or(Some(indexed.len()));
+                    current_pt_idx = attr_num(e, b"idx").or(Some(indexed.len()));
                 } else if local.as_ref() == b"v" {
                     in_v = true;
                     current_v.clear();
@@ -1516,9 +1567,12 @@ fn read_chart_points(
 
     if indexed.is_empty() {
         if direct_val.is_empty() {
-            return Ok(Vec::new());
+            return Ok(ChartPoints::default());
         }
-        return Ok(vec![direct_val]);
+        return Ok(ChartPoints {
+            len: 1,
+            points: BTreeMap::from([(0, direct_val)]),
+        });
     }
 
     let max_idx = indexed
@@ -1527,9 +1581,10 @@ fn read_chart_points(
         .max()
         .unwrap_or(0)
         .min(100_000);
-    let mut out = vec![String::new(); max_idx + 1];
+    let mut points: BTreeMap<usize, String> = BTreeMap::new();
     for (idx, val) in indexed {
-        if let Some(slot) = out.get_mut(idx) {
+        if idx <= max_idx {
+            let slot = points.entry(idx).or_default();
             if slot.is_empty() {
                 *slot = val;
             } else if !val.is_empty() {
@@ -1539,7 +1594,10 @@ fn read_chart_points(
             }
         }
     }
-    Ok(out)
+    Ok(ChartPoints {
+        len: max_idx + 1,
+        points,
+    })
 }
 
 /// Format chart series numeric values matching python-pptx / MarkItDown (`120` -> `120.0`).
@@ -1557,100 +1615,33 @@ fn format_chart_number(raw: &str) -> String {
     trimmed.to_string()
 }
 
-fn skip_element(reader: &mut XmlReader<&[u8]>, target_local: &[u8]) -> Result<()> {
-    let mut depth: usize = 1;
-    while depth > 0 {
-        match reader.read_event() {
-            Ok(Event::Start(ref e)) => {
-                if e.local_name().as_ref() == target_local {
-                    depth += 1;
-                }
-            }
-            Ok(Event::End(ref e)) => {
-                if e.local_name().as_ref() == target_local {
-                    depth -= 1;
-                }
-            }
-            Ok(Event::Eof) => break,
-            Err(e) => return Err(Error::Conversion(format!("malformed xml: {e}"))),
-            Ok(_) => {}
-        }
-    }
-    Ok(())
+/// The prefixed relationship id, else a bare `id`.
+fn rel_id_or_bare_id(e: &BytesStart<'_>) -> Option<String> {
+    attr_rel_id(e).or_else(|| attr_str(e, b"id"))
 }
 
-fn decode_attr_value(raw: &[u8]) -> String {
-    let text = String::from_utf8_lossy(raw);
-    quick_xml::escape::unescape(&text)
-        .map(std::borrow::Cow::into_owned)
-        .unwrap_or_else(|_| text.into_owned())
+/// Copy a `<p:cNvPr>` element's `name` and `descr`, where present.
+fn read_name_and_descr(e: &BytesStart<'_>, name: &mut String, descr: &mut String) {
+    if let Some(n) = attr_str(e, b"name") {
+        *name = n;
+    }
+    if let Some(d) = attr_str(e, b"descr") {
+        *descr = d;
+    }
 }
 
-fn attr_str(e: &BytesStart<'_>, key: &[u8]) -> Option<String> {
-    for attr in e.attributes().flatten() {
-        if attr.key.as_ref() == key {
-            return Some(decode_attr_value(attr.value.as_ref()));
-        }
-    }
-    None
+/// The position given by an `<a:off>` element.
+fn attr_offset(e: &BytesStart<'_>) -> Position {
+    (attr_num(e, b"y"), attr_num(e, b"x"))
 }
 
-fn attr_rel_id(e: &BytesStart<'_>) -> Option<String> {
-    let mut fallback: Option<String> = None;
-    for attr in e.attributes().flatten() {
-        let key = attr.key.as_ref();
-        if key == b"r:id" || (key.contains(&b':') && attr.key.local_name().as_ref() == b"id") {
-            return Some(decode_attr_value(attr.value.as_ref()));
-        }
-        if key == b"id" && fallback.is_none() {
-            fallback = Some(decode_attr_value(attr.value.as_ref()));
-        }
-    }
-    fallback
-}
-
-fn attr_by_local(e: &BytesStart<'_>, local: &[u8]) -> Option<String> {
-    for attr in e.attributes().flatten() {
-        if attr.key.local_name().as_ref() == local {
-            return Some(decode_attr_value(attr.value.as_ref()));
-        }
-    }
-    None
-}
-
-fn attr_i64(e: &BytesStart<'_>, key: &[u8]) -> Option<i64> {
-    for attr in e.attributes().flatten() {
-        if attr.key.as_ref() == key {
-            return std::str::from_utf8(attr.value.as_ref())
-                .ok()?
-                .trim()
-                .parse::<i64>()
-                .ok();
-        }
-    }
-    None
-}
-
-fn attr_usize(e: &BytesStart<'_>, key: &[u8]) -> Option<usize> {
-    for attr in e.attributes().flatten() {
-        if attr.key.as_ref() == key {
-            return std::str::from_utf8(attr.value.as_ref())
-                .ok()?
-                .trim()
-                .parse::<usize>()
-                .ok();
-        }
-    }
-    None
-}
-
-fn trim_string_in_place(s: &mut String) {
-    let trimmed_end_len = s.trim_end().len();
-    s.truncate(trimmed_end_len);
-    let leading = s.len().saturating_sub(s.trim_start().len());
-    if leading > 0 {
-        s.drain(..leading);
-    }
+fn attr_num<T: std::str::FromStr>(e: &BytesStart<'_>, key: &[u8]) -> Option<T> {
+    let attr = e.attributes().flatten().find(|a| a.key.as_ref() == key)?;
+    std::str::from_utf8(attr.value.as_ref())
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 fn attr_bool(e: &BytesStart<'_>, key: &[u8]) -> bool {
@@ -1663,6 +1654,51 @@ fn attr_bool(e: &BytesStart<'_>, key: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merged_table_cells_render_empty_without_extra_columns() {
+        let cell = |attrs: &str, text: &str| {
+            format!(
+                "<a:tc {attrs}><a:txBody><a:p><a:r><a:t>{text}</a:t></a:r></a:p></a:txBody></a:tc>"
+            )
+        };
+        let xml = format!(
+            "<a:tbl><a:tr>{}{}{}</a:tr><a:tr>{}<a:tc/></a:tr></a:tbl>",
+            cell(r#"gridSpan="2" rowSpan="2""#, " wide "),
+            cell(r#"hMerge="1""#, "hidden"),
+            cell("", "plain"),
+            cell(r#"vMerge="true""#, "hidden"),
+        );
+        let mut reader = XmlReader::from_reader(xml.as_bytes());
+        let rows = read_drawingml_table(&mut reader).unwrap();
+        assert_eq!(rows, [vec!["wide", "", "plain"], vec!["", ""]]);
+    }
+
+    #[test]
+    fn reads_shape_name_and_offset_from_both_element_forms() {
+        for (props, off) in [
+            (
+                r#"<p:cNvPr name="n" descr="d"/>"#,
+                r#"<a:off x=" 1 " y="2"/>"#,
+            ),
+            (
+                r#"<p:cNvPr name="n" descr="d"></p:cNvPr>"#,
+                r#"<a:off x=" 1 " y="2"></a:off>"#,
+            ),
+        ] {
+            let xml = format!(
+                "<p:pic><p:nvPicPr>{props}</p:nvPicPr><p:spPr><a:xfrm>{off}</a:xfrm></p:spPr></p:pic>"
+            );
+            let mut reader = XmlReader::from_reader(xml.as_bytes());
+            reader.read_event().unwrap();
+            let shape = read_pic_element(&mut reader).unwrap().unwrap();
+            assert_eq!((shape.top, shape.left), (Some(2), Some(1)));
+            assert!(matches!(
+                shape.kind,
+                ShapeKind::Picture { name, descr, .. } if name == "n" && descr == "d"
+            ));
+        }
+    }
 
     #[test]
     fn resolves_relative_ooxml_paths_and_rejects_escape() {
@@ -1686,6 +1722,7 @@ mod tests {
             SlideShape {
                 top: Some(200),
                 left: Some(100),
+                placeholder: None,
                 kind: ShapeKind::Text {
                     is_title: false,
                     text: "bottom".into(),
@@ -1694,6 +1731,7 @@ mod tests {
             SlideShape {
                 top: Some(-50),
                 left: Some(0),
+                placeholder: None,
                 kind: ShapeKind::Text {
                     is_title: false,
                     text: "neg".into(),
@@ -1702,6 +1740,7 @@ mod tests {
             SlideShape {
                 top: None,
                 left: None,
+                placeholder: None,
                 kind: ShapeKind::Text {
                     is_title: true,
                     text: "title".into(),
@@ -1717,5 +1756,79 @@ mod tests {
             })
             .collect();
         assert_eq!(texts, vec!["title", "neg", "bottom"]);
+    }
+
+    #[test]
+    fn self_closing_paragraphs_are_blank_lines() {
+        let xml = "<p:txBody><a:p/><a:p><a:r><a:t>one</a:t></a:r></a:p><a:p/>\
+                   <a:p><a:r><a:t>two</a:t></a:r></a:p></p:txBody>";
+        let mut reader = XmlReader::from_reader(xml.as_bytes());
+        assert_eq!(read_tx_body_text(&mut reader).unwrap(), "\none\n\ntwo");
+    }
+
+    #[test]
+    fn chart_title_lines_stay_separate_words() {
+        for xml in [
+            "<c:title><a:p><a:r><a:t>Sales</a:t></a:r></a:p>\
+             <a:p><a:r><a:t>2024</a:t></a:r></a:p></c:title>",
+            "<c:title><a:p><a:r><a:t>Sales</a:t></a:r><a:br/>\
+             <a:r><a:t>2024</a:t></a:r></a:p></c:title>",
+            "<c:title><a:p><a:r><a:t>Sales </a:t></a:r><a:br><a:rPr/></a:br>\
+             <a:r><a:t>20</a:t></a:r><a:r><a:t>24</a:t></a:r></a:p></c:title>",
+        ] {
+            let mut reader = XmlReader::from_reader(xml.as_bytes());
+            reader.read_event().unwrap();
+            let title = read_chart_title(&mut reader).unwrap();
+            assert_eq!(title.trim(), "Sales 2024", "{xml}");
+        }
+    }
+
+    #[test]
+    fn sparse_chart_points_are_limited_before_allocation() {
+        // Each tiny series names one far-away point, so every series would grow to 100,001 rows.
+        let series =
+            r#"<c:ser><c:val><c:pt idx="100000"><c:v>1</c:v></c:pt></c:val></c:ser>"#.repeat(100);
+        let chart = format!(
+            "<c:chartSpace><c:chart><c:plotArea><c:barChart>{series}</c:barChart></c:plotArea></c:chart></c:chartSpace>"
+        );
+        let parts = [
+            (
+                "ppt/presentation.xml",
+                r#"<p:presentation><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>"#,
+            ),
+            (
+                "ppt/_rels/presentation.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="slide" Target="slides/slide1.xml"/></Relationships>"#,
+            ),
+            (
+                "ppt/slides/slide1.xml",
+                r#"<p:sld><p:cSld><p:spTree><p:graphicFrame><a:graphic><a:graphicData><c:chart r:id="rId1"/></a:graphicData></a:graphic></p:graphicFrame></p:spTree></p:cSld></p:sld>"#,
+            ),
+            (
+                "ppt/slides/_rels/slide1.xml.rels",
+                r#"<Relationships><Relationship Id="rId1" Type="chart" Target="../charts/chart1.xml"/></Relationships>"#,
+            ),
+            ("ppt/charts/chart1.xml", chart.as_str()),
+        ];
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, body) in parts {
+            zip.start_file(name, stored).unwrap();
+            std::io::Write::write_all(&mut zip, body.as_bytes()).unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+
+        let result = PptxConverter.convert(
+            &bytes,
+            &StreamInfo::with_extension(".pptx"),
+            &ConversionOptions::default(),
+        );
+        // Report only the size on failure: the unbounded output is tens of megabytes.
+        match result {
+            Err(err @ Error::TablePaddingLimitExceeded { .. }) => assert!(err.is_terminal()),
+            Err(err) => panic!("unexpected error: {err:?}"),
+            Ok(res) => panic!("produced {} bytes of Markdown", res.markdown.len()),
+        }
     }
 }

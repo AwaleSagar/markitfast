@@ -16,7 +16,7 @@ use url::Url;
 use super::decode_text;
 use crate::limits::TableBudget;
 use crate::markdown::{
-    blockquote, code_fence, format_image, format_table_bounded, inline_code,
+    blockquote, code_fence, escape_link_text, format_image, format_table_bounded, inline_code,
     is_allowed_link_scheme, normalize_output, truncate_data_uri,
 };
 use crate::{
@@ -123,7 +123,7 @@ fn title_selector() -> Option<&'static Selector> {
 ///
 /// Returns [`Error::NestingDepthExceeded`] when HTML nesting exceeds the maximum depth
 /// and [`ConversionOptions::strict`] is `true`, or [`Error::TablePaddingLimitExceeded`]
-/// when padding ragged tables needs too many cells.
+/// when `colspan` and ragged tables need too many empty cells.
 pub fn convert_html_str(
     html: &str,
     options: &ConversionOptions,
@@ -141,7 +141,7 @@ pub(crate) fn convert_html_str_bounded(
         return Ok(DocumentConverterResult::new(""));
     }
 
-    let doc = Html::parse_document(html);
+    let doc = Html::parse_document(&close_self_closed_raw_text(html));
     let title = extract_title(&doc);
 
     let root = body_selector()
@@ -208,6 +208,7 @@ fn convert_element_ref_with_capacity(
         in_pre: false,
         in_code: false,
         in_table_cell: false,
+        in_heading: false,
         list_depth: 0,
     };
     let parsed_base = base_url
@@ -236,6 +237,118 @@ fn convert_element_ref_with_capacity(
     }
 }
 
+/// Elements whose content HTML5 reads as text up to the matching end tag.
+const RAW_TEXT_ELEMENTS: [&str; 9] = [
+    "iframe", "noembed", "noframes", "noscript", "script", "style", "textarea", "title", "xmp",
+];
+
+/// Rewrite `<title/>`, `<script src="a.js"/>` and the like as explicitly closed pairs.
+///
+/// HTML5 ignores the self-closing slash, so these would otherwise swallow the rest of
+/// the document. They are common in XHTML, and `MarkItDown`'s parser treats them as empty.
+fn close_self_closed_raw_text(html: &str) -> Cow<'_, str> {
+    let mut out = String::new();
+    let mut copied = 0;
+    let mut pos = 0;
+
+    while let Some(found) = html.get(pos..).and_then(|rest| rest.find('<')) {
+        let start = pos + found;
+        let Some(tag) = html.get(start + 1..) else {
+            break;
+        };
+        if let Some(comment) = tag.strip_prefix("!--") {
+            let Some(end) = comment.find("-->") else {
+                break;
+            };
+            pos = start + "<!--".len() + end + "-->".len();
+            continue;
+        }
+        if !tag.starts_with(|c: char| c.is_ascii_alphabetic()) {
+            pos = start + 1;
+            continue;
+        }
+        let Some((tag_len, self_closing)) = scan_start_tag(tag) else {
+            break;
+        };
+        pos = start + 1 + tag_len;
+
+        let name = tag
+            .split(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>')
+            .next()
+            .unwrap_or_default();
+        if !RAW_TEXT_ELEMENTS
+            .iter()
+            .any(|raw| name.eq_ignore_ascii_case(raw))
+        {
+            continue;
+        }
+
+        if self_closing {
+            // Keep everything up to the `/>`, then close the element explicitly.
+            out.push_str(html.get(copied..pos - "/>".len()).unwrap_or_default());
+            out.push_str("></");
+            out.push_str(name);
+            out.push('>');
+            copied = pos;
+        } else {
+            // Skip the element's text, where tag lookalikes must stay untouched.
+            let Some(end) = html.get(pos..).and_then(|rest| {
+                rest.match_indices("</").find_map(|(at, _)| {
+                    rest.get(at + 2..at + 2 + name.len())
+                        .filter(|close| close.eq_ignore_ascii_case(name))
+                        .map(|_| at)
+                })
+            }) else {
+                break;
+            };
+            pos += end;
+        }
+    }
+
+    if copied == 0 {
+        return Cow::Borrowed(html);
+    }
+    out.push_str(html.get(copied..).unwrap_or_default());
+    Cow::Owned(out)
+}
+
+/// Find the end of the start tag that begins `tag` (the text after `<`).
+///
+/// Returns the length through the closing `>` and whether the tag is self-closing,
+/// or `None` if it never ends. A `>` inside a quoted value does not end the tag, and
+/// a `/` that ends an unquoted value belongs to the value.
+fn scan_start_tag(tag: &str) -> Option<(usize, bool)> {
+    let mut quote = None;
+    let mut after_equals = false;
+    let mut unquoted = false;
+    let mut slash = false;
+
+    for (at, byte) in tag.bytes().enumerate() {
+        if let Some(open) = quote {
+            if byte == open {
+                quote = None;
+            }
+            continue;
+        }
+        match byte {
+            b'>' => return Some((at + 1, slash)),
+            b'"' | b'\'' if after_equals => {
+                quote = Some(byte);
+                after_equals = false;
+            }
+            _ if byte.is_ascii_whitespace() => unquoted = false,
+            b'=' if !unquoted => after_equals = true,
+            _ if after_equals => {
+                after_equals = false;
+                unquoted = true;
+            }
+            _ => {}
+        }
+        slash = byte == b'/' && !unquoted;
+    }
+    None
+}
+
 /// Extract trimmed `<title>` text from a parsed HTML document, if non-empty.
 pub(crate) fn extract_title(doc: &Html) -> Option<String> {
     let sel = title_selector()?;
@@ -260,6 +373,7 @@ struct WalkState {
     in_pre: bool,
     in_code: bool,
     in_table_cell: bool,
+    in_heading: bool,
     list_depth: usize,
 }
 
@@ -306,7 +420,10 @@ impl HtmlWalker<'_> {
                 && is_ignorable_whitespace(prev_kind, kind, || {
                     child.next_sibling().map(|next| classify_node(next.value()))
                 })
-                && parent.value().name() != "u";
+                && parent.value().name() != "u"
+                && !(keeps_blank_content(parent.value().name())
+                    && child.prev_sibling().is_none()
+                    && child.next_sibling().is_none());
             prev_kind = Some(kind);
             if ignorable {
                 continue;
@@ -324,6 +441,10 @@ impl HtmlWalker<'_> {
                     };
                     let child_base = effective_base(el_ref, base_url);
                     if next_state.in_pre {
+                        // Code keeps no Markdown markup, but `<br>` is still a line break.
+                        if tag == "br" {
+                            out.push('\n');
+                        }
                         self.render_children(el_ref, child_base.as_deref(), next_state, out)?;
                     } else {
                         self.render_element(el_ref, tag, child_base.as_deref(), next_state, out)?;
@@ -331,8 +452,9 @@ impl HtmlWalker<'_> {
                 }
                 _ => continue,
             }
-            // Collapse redundant spaces at inline boundaries outside <pre>.
+            // Collapse redundant spaces and blank lines between siblings outside <pre>.
             if !state.in_pre {
+                collapse_boundary_newlines(out, region_start, child_start);
                 collapse_boundary_spaces(out, region_start, child_start);
             }
         }
@@ -350,7 +472,11 @@ impl HtmlWalker<'_> {
         let start = out.len();
         match tag {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                self.render_children(el, base_url, state, out)?;
+                let heading_state = WalkState {
+                    in_heading: true,
+                    ..state
+                };
+                self.render_children(el, base_url, heading_state, out)?;
                 collapse_newlines_in_region(out, start);
                 let (prefix, suffix) = heading_wrapper(tag, state.in_table_cell);
                 wrap_trimmed_region(out, start, prefix, suffix);
@@ -371,6 +497,13 @@ impl HtmlWalker<'_> {
             } else {
                 "\n\n---\n\n"
             }),
+            // A code span shows markup literally, so keep only the text, as markdownify does.
+            "strong" | "b" | "em" | "i" | "del" | "s" | "strike" | "u" | "code" | "kbd"
+            | "samp"
+                if state.in_code =>
+            {
+                self.render_children(el, base_url, state, out)?;
+            }
             "strong" | "b" => {
                 self.render_children(el, base_url, state, out)?;
                 wrap_inline_chomp(out, start, "**", "**", false);
@@ -433,6 +566,11 @@ impl HtmlWalker<'_> {
                 }
             }
             "a" => self.render_link(el, base_url, state, out)?,
+            // markdownify keeps only the alt text inside headings and table cells.
+            "img" if state.in_heading || state.in_table_cell => {
+                let alt = el.attr("alt").unwrap_or("").chars();
+                out.extend(alt.map(|c| if matches!(c, '\r' | '\n') { ' ' } else { c }));
+            }
             "img" => out.push_str(&self.render_image(el, base_url)),
             "input" => out.push_str(render_input(el)),
             "ul" => self.render_list(el, false, base_url, state, out)?,
@@ -503,11 +641,14 @@ impl HtmlWalker<'_> {
         self.render_children(el, base_url, state, out)?;
         // Every early return below leaves the rendered link text unchanged.
         let region = out.get(start..).unwrap_or("");
-        let (prefix, core, _) = chomp_horizontal(region);
+        // Line breaks from the source or from block children stay outside the
+        // brackets: a blank line inside them would stop it being a link.
+        let padding = [' ', '\t', '\r', '\n'];
+        let core = region.trim_matches(padding);
         if core.is_empty() {
             return Ok(());
         }
-        let core_start = start + prefix.len();
+        let core_start = start + region.len() - region.trim_start_matches(padding).len();
         let core_end = core_start + core.len();
 
         let raw_href = el.attr("href").map(str::trim).unwrap_or("");
@@ -542,6 +683,9 @@ impl HtmlWalker<'_> {
         // Write `](dest "title")` after the link text, then put back the trailing
         // spaces/tabs (usually none) that stay outside the brackets.
         let suffix = (out.len() > core_end).then(|| out.split_off(core_end));
+        if let Some(Cow::Owned(escaped)) = out.get(core_start..).map(escape_link_text) {
+            out.replace_range(core_start.., &escaped);
+        }
         out.push_str("](");
         out.push_str(&dest);
         if let Some(t) = title {
@@ -939,6 +1083,10 @@ impl HtmlWalker<'_> {
                 .and_then(|s| s.trim().parse::<usize>().ok())
                 .unwrap_or(1)
                 .clamp(1, MAX_TABLE_COLSPAN);
+            // A few bytes of markup make up to 63 empty cells, so they count as padding.
+            self.budget
+                .charge(colspan - 1)
+                .map_err(|_| WalkError::TableBudgetExceeded)?;
 
             cells.push(collapsed);
             for _ in 1..colspan {
@@ -1019,6 +1167,24 @@ impl ListItemFormat<'_> {
                 }
             }
         }
+    }
+}
+
+/// Leave at most one blank line where a just-rendered child at `out[child_start..]`
+/// meets the parent's region before it, as markdownify does.
+///
+/// The final output pass would do this too, but `<blockquote>` prefixes every line
+/// before that, which keeps the extra lines. Blank lines inside a child are kept.
+fn collapse_boundary_newlines(out: &mut String, region_start: usize, child_start: usize) {
+    let (Some(before), Some(child)) = (out.get(region_start..child_start), out.get(child_start..))
+    else {
+        return;
+    };
+    let trailing = before.bytes().rev().take_while(|&b| b == b'\n').count();
+    let leading = child.bytes().take_while(|&b| b == b'\n').count();
+    let excess = (trailing + leading).saturating_sub(2).min(leading);
+    if excess > 0 {
+        out.drain(child_start..child_start + excess);
     }
 }
 
@@ -1132,6 +1298,12 @@ fn is_ignorable_whitespace(
     }
     prev.is_none_or(|k| k == ChildKind::BlockOrStripped)
         || next().is_none_or(|k| k == ChildKind::BlockOrStripped)
+}
+
+/// Whether `markdownify` keeps the text of a `tag` element that holds only whitespace,
+/// as in `a<span> </span>b`. It drops blank links, code spans and quotes, and blocks.
+fn keeps_blank_content(tag: &str) -> bool {
+    !is_block_tag(tag) && !matches!(tag, "a" | "code" | "kbd" | "samp" | "q")
 }
 
 struct TableRow {
@@ -1591,6 +1763,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn self_closing_raw_text_elements_do_not_swallow_the_document() {
+        let opts = ConversionOptions::default();
+        for tag in [
+            "<title/>",
+            "<script src=\"a.js\" />",
+            "<SCRIPT type='a>b'/>",
+            "<style/>",
+            "<textarea/>",
+            "<iframe/>",
+            "<noscript/>",
+        ] {
+            let html = format!("<html><head>{tag}</head><body>{tag}<p>Body</p></body></html>");
+            let res = convert_html_str(&html, &opts).unwrap();
+            assert_eq!(res.markdown, "Body", "{tag}");
+        }
+    }
+
+    #[test]
+    fn self_closing_lookalikes_inside_text_are_left_alone() {
+        let opts = ConversionOptions::default();
+        for html in [
+            "<script>var s = '<script/>'; hidden()</script><p>Body</p>",
+            "<!-- <title/> --><p>Body</p>",
+            "<div data-x=\"<style/>\"><p>Body</p></div>",
+            // The slash belongs to the unquoted URL, so the element stays open.
+            "<p>Body</p><script src=http://a.example/>hidden()</script>",
+        ] {
+            let res = convert_html_str(html, &opts).unwrap();
+            assert_eq!(res.markdown, "Body", "{html}");
+        }
+    }
+
+    #[test]
     fn converts_headings_inline_styles_links_and_strips_scripts() {
         let html = r#"<!DOCTYPE html>
 <html>
@@ -1626,6 +1831,42 @@ mod tests {
         assert!(!res.markdown.contains("alert"));
         assert!(!res.markdown.contains("color: red"));
         assert!(!res.markdown.contains("No JS"));
+    }
+
+    #[test]
+    fn keeps_line_breaks_outside_link_brackets() {
+        let opts = ConversionOptions::default();
+        for (html, expected) in [
+            (
+                "<p>See <a href=\"/a\">\n  the guide\n</a> now</p>",
+                "See\n[the guide](/a)\n now",
+            ),
+            (
+                "<a href=\"/card\">\n  <div>Card</div>\n</a>",
+                "[Card](/card)",
+            ),
+            (
+                "<a href=\"https://example.org\"><p>https://example.org</p></a>",
+                "<https://example.org>",
+            ),
+        ] {
+            let res = convert_html_str(html, &opts).unwrap();
+            assert_eq!(res.markdown, expected, "{html}");
+        }
+    }
+
+    #[test]
+    fn writes_no_formatting_markup_inside_code_spans() {
+        let opts = ConversionOptions::default();
+        for (html, expected) in [
+            ("<code><b>a</b> <em>b</em> <del>c</del></code>", "`a b c`"),
+            ("<code>Vec&lt;<i>T</i>&gt;</code>", "`Vec<T>`"),
+            ("<kbd><kbd>Ctrl</kbd>+<kbd>C</kbd></kbd>", "`Ctrl+C`"),
+            ("<samp><strong><u>ok</u></strong></samp>", "`ok`"),
+        ] {
+            let res = convert_html_str(html, &opts).unwrap();
+            assert_eq!(res.markdown, expected, "{html}");
+        }
     }
 
     #[test]
