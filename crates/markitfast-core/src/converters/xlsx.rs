@@ -606,7 +606,9 @@ fn write_cell(out: &mut String, cell: &DataRef<'_>, col_fmt: ColumnFormat) {
             markdown::write_escaped_table_cell(out, s);
         }
         DataRef::Int(i) => {
+            let start = out.len();
             let _ = write!(out, "{i}");
+            pad_decimals(out, start, col_fmt);
         }
         DataRef::Float(v) => write_float(out, *v, col_fmt),
         DataRef::Bool(b) => out.push_str(if *b { "True" } else { "False" }),
@@ -634,10 +636,16 @@ fn write_float(out: &mut String, v: f64, col_fmt: ColumnFormat) {
     }
     let clean = if v == 0.0 { 0.0 } else { v };
 
-    // The inferred width is a minimum. Pad the shortest round-trip
-    // representation so a precise outlier can never round down to zero.
     let start = out.len();
     let _ = write!(out, "{clean}");
+    pad_decimals(out, start, col_fmt);
+}
+
+/// Pad the number written from `start` with zeros if its column holds fractions.
+///
+/// The inferred width is a minimum. Padding the shortest round-trip representation
+/// means a precise outlier can never round down to zero.
+fn pad_decimals(out: &mut String, start: usize, col_fmt: ColumnFormat) {
     if col_fmt.all_numeric && col_fmt.has_fraction && col_fmt.max_decimals > 0 {
         let decimals = out
             .get(start..)
@@ -788,6 +796,28 @@ mod tests {
         assert_eq!(
             output.trim(),
             "| value |\n| --- |\n| 0.500 |\n| 3.14159265358979 |\n| 0.000000000001 |\n| 123456789.123 |\n| -0.0000001 |"
+        );
+    }
+
+    #[test]
+    fn integer_cells_pad_like_floats_in_fractional_columns() {
+        // `calamine` reports many whole numbers in `.xls` and `.xlsb` as `Int`.
+        let mut range = Range::new((0, 0), (2, 1));
+        range.set_value((0, 0), Data::String("mixed".into()));
+        range.set_value((0, 1), Data::String("whole".into()));
+        range.set_value((1, 0), Data::Int(10));
+        range.set_value((1, 1), Data::Int(1));
+        range.set_value((2, 0), Data::Float(2.25));
+        range.set_value((2, 1), Data::Float(2.0));
+
+        let options = ConversionOptions::default();
+        let tracker = crate::ResourceTracker::from_options(&options);
+        let ctx = ConversionContext::new(&options, &tracker, None);
+        let mut output = String::new();
+        render_sheet_range(&range, &mut output, &ctx).unwrap();
+        assert_eq!(
+            output.trim(),
+            "| mixed | whole |\n| --- | --- |\n| 10.00 | 1 |\n| 2.25 | 2 |"
         );
     }
 
