@@ -466,7 +466,7 @@ fn render_sheet_range<C: SheetCell>(
             out.push(' ');
             let cell = row.get(c_idx).map_or(DataRef::Empty, SheetCell::view);
             if let DataRef::SharedString(text) = cell {
-                ctx.tracker().record_cell_text_bytes(text.len())?;
+                ctx.tracker().record_referenced_bytes(text.len())?;
             }
             let col_fmt = if is_header {
                 ColumnFormat::default()

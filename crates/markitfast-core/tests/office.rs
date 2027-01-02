@@ -1445,6 +1445,51 @@ fn docx_deeply_nested_wrappers_do_not_overflow_the_stack() {
 }
 
 #[test]
+fn docx_bounds_relationship_data_repeated_by_references() {
+    let link = r#"<w:p><w:hyperlink r:id="rId1"><w:r><w:t>a</w:t></w:r></w:hyperlink></w:p>"#;
+    let drawing = r#"<w:p><w:r><w:drawing><a:blip r:embed="rId2"/></w:drawing></w:r></w:p>"#;
+    let long = "x".repeat(2000);
+    let rels = format!(
+        r#"<Relationships><Relationship Id="rId1" Type="hyperlink" Target="https://example.com/{long}" TargetMode="External"/><Relationship Id="rId2" Type="image" Target="media/a.png"/></Relationships>"#
+    );
+    let image = [0_u8; 2000];
+
+    for (reference, keep_data_uris) in [(link, false), (drawing, true)] {
+        let convert = |count: usize| {
+            let body = reference.repeat(count);
+            let doc_xml = format!("<w:document><w:body>{body}</w:body></w:document>");
+            let docx = build_zip(&[
+                (
+                    "word/document.xml",
+                    doc_xml.as_bytes(),
+                    CompressionMethod::Deflated,
+                ),
+                (
+                    "word/_rels/document.xml.rels",
+                    rels.as_bytes(),
+                    CompressionMethod::Deflated,
+                ),
+                ("word/media/a.png", &image, CompressionMethod::Stored),
+            ])
+            .unwrap();
+            let opts = ConversionOptions {
+                max_unpacked_bytes: 64 * 1024,
+                ..ConversionOptions::default().with_keep_data_uris(keep_data_uris)
+            };
+            MarkItFast::with_options(opts)
+                .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+        };
+
+        assert!(convert(3).unwrap().markdown.len() > 6000, "{reference}");
+        let err = convert(100).unwrap_err();
+        assert!(
+            matches!(err, Error::UnpackedLimitExceeded { limit: 65536 }),
+            "{reference}: {err}"
+        );
+    }
+}
+
+#[test]
 fn docx_field_code_hyperlinks_keep_their_destination() {
     let fld = |kind: &str| format!(r#"<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>"#);
     let instr = |s: &str| format!("<w:r><w:instrText>{s}</w:instrText></w:r>");

@@ -1749,8 +1749,15 @@ fn read_hyperlink(
         return Ok(());
     }
 
-    let href: Option<String> = rid
-        .and_then(|id| state.rels.get(id))
+    let rel = rid.and_then(|id| state.rels.get(id));
+    if let Some(rel) = rel {
+        // Many links can name one long target.
+        state
+            .ctx
+            .tracker()
+            .record_referenced_bytes(rel.target.len())?;
+    }
+    let href: Option<String> = rel
         .map(|rel| rel.target.clone())
         .or_else(|| anchor.filter(|a| !a.is_empty()).map(|a| format!("#{a}")));
 
@@ -1841,14 +1848,23 @@ fn read_drawing_image(
     };
 
     let mime = state.content_types.mime_for_path(&img_path);
-    let uri = if state.ctx.options().keep_data_uris {
+    let keep_data_uris = state.ctx.options().keep_data_uris;
+    let img_bytes: &[u8] = if keep_data_uris {
         match state.package.get_part(&img_path) {
-            Some(img_bytes) => markdown::format_data_uri(&mime, img_bytes, true),
+            Some(bytes) => bytes,
             None => return Ok(None),
         }
     } else {
-        markdown::format_data_uri(&mime, &[], false)
+        &[]
     };
+    // Many drawings can name one image, target path or content type.
+    state.ctx.tracker().record_referenced_bytes(
+        rel.target
+            .len()
+            .saturating_add(mime.len())
+            .saturating_add(img_bytes.len()),
+    )?;
+    let uri = markdown::format_data_uri(&mime, img_bytes, keep_data_uris);
 
     let alt = if !descr.trim().is_empty() {
         descr.trim()

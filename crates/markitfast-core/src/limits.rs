@@ -193,7 +193,7 @@ pub struct ResourceTracker {
     max_compression_ratio: f64,
     ratio_grace_bytes: usize,
     unpacked_bytes: AtomicUsize,
-    cell_text_bytes: AtomicUsize,
+    referenced_bytes: AtomicUsize,
     entries_seen: AtomicUsize,
     table_budget: TableBudget,
     deadline: Option<Instant>,
@@ -214,7 +214,7 @@ impl ResourceTracker {
             max_compression_ratio: options.archive_limits.max_compression_ratio,
             ratio_grace_bytes: options.archive_limits.ratio_grace_bytes,
             unpacked_bytes: AtomicUsize::new(0),
-            cell_text_bytes: AtomicUsize::new(0),
+            referenced_bytes: AtomicUsize::new(0),
             entries_seen: AtomicUsize::new(0),
             table_budget: TableBudget::default(),
             deadline,
@@ -315,16 +315,17 @@ impl ResourceTracker {
         }
     }
 
-    /// Charge the text of one rendered spreadsheet cell.
+    /// Charge one use of data that the file can refer to many times.
     ///
-    /// A shared string is unpacked once but repeated in every cell that refers to
-    /// it, so the rendered text has its own total with the unpacked-byte cap.
+    /// A spreadsheet shared string or a DOCX relationship is unpacked once but
+    /// repeated at every reference, so these uses have their own total with the
+    /// unpacked-byte cap.
     ///
     /// # Errors
     ///
     /// Returns [`Error::UnpackedLimitExceeded`] once the total exceeds the cap.
-    pub(crate) fn record_cell_text_bytes(&self, bytes: usize) -> Result<()> {
-        let before = self.cell_text_bytes.fetch_add(bytes, Ordering::Relaxed);
+    pub(crate) fn record_referenced_bytes(&self, bytes: usize) -> Result<()> {
+        let before = self.referenced_bytes.fetch_add(bytes, Ordering::Relaxed);
         if before.saturating_add(bytes) > self.max_unpacked_bytes {
             return Err(Error::UnpackedLimitExceeded {
                 limit: self.max_unpacked_bytes,
