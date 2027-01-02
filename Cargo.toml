@@ -44,7 +44,7 @@ lofty = { version = "0.22", default-features = false }
 base64 = "0.22"
 url = "2"
 percent-encoding = "2"
-lopdf = { version = "0.42", default-features = false }
+lopdf = { version = "0.48", default-features = false }
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
