@@ -1126,6 +1126,44 @@ fn docx_drops_table_rows_deleted_by_tracked_changes() {
 }
 
 #[test]
+fn docx_hides_the_content_of_vertically_merged_cells() {
+    let cell = |pr: &str, text: &str| {
+        format!("<w:tc><w:tcPr>{pr}</w:tcPr><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>")
+    };
+    let restart = r#"<w:vMerge w:val="restart"/>"#;
+    let rows = [
+        // A continuation with no cell above it starts the merge itself.
+        [cell("<w:vMerge/>", "top"), cell("", "a")],
+        [cell("<w:vMerge/>", "covered"), cell(restart, "b")],
+        [
+            cell(r#"<w:vMerge w:val="continue"></w:vMerge>"#, "covered"),
+            cell("<w:vMerge/>", "covered"),
+        ],
+        [cell("", "c"), cell("", "d")],
+    ]
+    .map(|cells| format!("<w:tr>{}</w:tr>", cells.concat()))
+    .concat();
+    let doc_xml = format!(
+        r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>{rows}</w:tbl></w:body></w:document>"#
+    );
+    let docx = build_zip(&[(
+        "word/document.xml",
+        doc_xml.as_bytes(),
+        CompressionMethod::Deflated,
+    )])
+    .unwrap();
+
+    let result = MarkItFast::new()
+        .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+        .unwrap();
+
+    assert_eq!(
+        result.markdown.trim(),
+        "|  |  |\n| --- | --- |\n| top | a |\n|  | b |\n|  |  |\n| c | d |"
+    );
+}
+
+#[test]
 fn docx_ignores_the_old_properties_of_tracked_formatting_changes() {
     // Each `*PrChange` holds the properties from before a tracked change.
     let restyled = r#"<w:p><w:pPr><w:pStyle w:val="Normal"/><w:pPrChange w:id="1"><w:pPr><w:pStyle w:val="Heading1"/></w:pPr></w:pPrChange></w:pPr><w:r><w:t>was a heading</w:t></w:r></w:p>"#;

@@ -7,7 +7,7 @@
 //! embedded images, tables with header rows and merged/multiline cells, footnotes,
 //! endnotes, comments, and OMML (`<m:oMath>` / `<m:oMathPara>`) equations.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use quick_xml::Reader as XmlReader;
@@ -1975,13 +1975,15 @@ fn read_table(
     table_depth: u32,
 ) -> Result<String> {
     let mut rows: Vec<(bool, Vec<String>)> = Vec::new();
+    // Grid columns that have a cell a vertical merge can continue.
+    let mut columns: HashSet<usize> = HashSet::new();
 
     loop {
         state.ctx.check_timeout()?;
         match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"tr" {
-                    let row = read_table_row(reader, state, table_depth)?;
+                    let row = read_table_row(reader, state, table_depth, &mut columns)?;
                     if !row.1.is_empty() {
                         rows.push(row);
                     }
@@ -2031,6 +2033,7 @@ fn read_table_row(
     reader: &mut XmlReader<&[u8]>,
     state: &mut RenderState<'_>,
     table_depth: u32,
+    columns: &mut HashSet<usize>,
 ) -> Result<(bool, Vec<String>)> {
     let mut is_header = false;
     let mut cells: Vec<String> = Vec::new();
@@ -2050,7 +2053,11 @@ fn read_table_row(
                         }
                     }
                     b"tc" => {
-                        let (span, cell_text) = read_table_cell(reader, state, table_depth)?;
+                        // `cells` is padded for spans, so its length is the grid column.
+                        let column = cells.len();
+                        let (span, cell_text) =
+                            read_table_cell(reader, state, table_depth, columns.contains(&column))?;
+                        columns.insert(column);
                         cells.push(cell_text);
                         for _ in 1..span {
                             cells.push(String::new());
@@ -2096,6 +2103,7 @@ fn read_table_cell(
     reader: &mut XmlReader<&[u8]>,
     state: &mut RenderState<'_>,
     table_depth: u32,
+    has_cell_above: bool,
 ) -> Result<(usize, String)> {
     let mut grid_span: usize = 1;
     let mut is_vmerge_continue = false;
@@ -2119,6 +2127,11 @@ fn read_table_cell(
                     b"vMerge" if in_tc_pr => {
                         let val = attr_by_local(e, b"val");
                         is_vmerge_continue = !matches!(val.as_deref(), Some("restart"));
+                    }
+                    // Word hides a cell merged into the one above, and mammoth
+                    // drops it. `tcPr` comes first, so nothing in it is read.
+                    tag @ (b"p" | b"tbl") if is_vmerge_continue && has_cell_above => {
+                        skip_element(reader, tag)?;
                     }
                     b"p" => {
                         let para = read_paragraph(reader, state, 0)?;
@@ -2171,9 +2184,6 @@ fn read_table_cell(
         }
     }
 
-    if is_vmerge_continue && parts.is_empty() {
-        return Ok((grid_span, String::new()));
-    }
     Ok((grid_span, parts.join(" ")))
 }
 
