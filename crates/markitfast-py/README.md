@@ -124,7 +124,7 @@ print(result.markdown)
 | HTML, RSS, Atom | Page content or feed entries. Supply the page URL for Wikipedia extraction. |
 | Text, Markdown, JSON, JSONL, XML | Normalized whitespace. JSON and generic XML keep their original syntax. |
 | EPUB, Jupyter (`.ipynb`) | Chapters in reading order or notebook text and code cells. |
-| Outlook (`.msg`) | Message headers and body. |
+| Outlook (`.msg`) | Message headers and body. Cc, Bcc, date, attachment names (hidden ones marked) and Exchange sender addresses with `--email-details`. |
 | ZIP | Supported files converted recursively under file headings, subject to [archive limits](https://github.com/AwaleSagar/markitfast/blob/main/docs/USAGE.md#input-limits). |
 | Images | EXIF, XMP and dimensions for JPEG, PNG, GIF, WebP, BMP and TIFF. Optional LLM captions. |
 | Audio | Metadata for WAV, MP3, M4A, MP4, FLAC, OGG and AAC. Optional transcription. |
@@ -237,8 +237,8 @@ Of the nine OCR setups we compared, only Myna, a Python engine, made fewer error
 (2.5% of words). The accuracy comes from the
 [Indra Tiny](https://huggingface.co/datalab-to/indra-tiny) models; writing the
 engine in Rust means it runs without Python, a separate OCR program or a download,
-and adds 4.9 MB. **Real scans have not been tested yet**, so plain `--ocr` still
-uses Tesseract. See the [full comparison](https://github.com/AwaleSagar/markitfast/blob/main/docs/ocr/BENCHMARKS.md).
+and adds 4.9 MB. On 16 real scans both did much worse:
+25.3% of words wrong against Tesseract's 33.4%. Plain `--ocr` still uses Tesseract. See the [full comparison](https://github.com/AwaleSagar/markitfast/blob/main/docs/ocr/BENCHMARKS.md).
 
 ## Use it with AI agents (MCP)
 
