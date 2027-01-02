@@ -23,3 +23,6 @@ dist/
 # OCR benchmark generated reference dumps and scratch results
 /benchmarks/ocr/.stage_ref/
 /benchmarks/ocr/.results/
+
+# Unattended improvement loop (local only)
+/scripts/improve_loop.py
