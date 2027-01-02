@@ -415,6 +415,22 @@ fn conversion_errors_go_to_stderr_with_status_one() {
 }
 
 #[test]
+fn unrecognized_input_says_how_to_name_its_type() {
+    let binary = [0, 1, 2, 0xff];
+    let o = run_stdin(&[], &binary);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(out(&o), "");
+    assert_eq!(
+        err(&o),
+        "markitfast: unsupported format: the file type was not recognized; \
+         if you know it, pass -x/--extension (for example -x pdf)\n"
+    );
+    // A known extension is still reported as it is.
+    let o = run_stdin(&["-x", "xyz"], &binary);
+    assert_eq!(err(&o), "markitfast: unsupported format: .xyz\n");
+}
+
+#[test]
 fn data_and_file_uris_are_sources() {
     let o = run(&[
         "-x",

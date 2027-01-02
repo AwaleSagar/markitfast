@@ -78,7 +78,16 @@ impl From<Exit> for RunError {
 
 impl From<Error> for RunError {
     fn from(value: Error) -> Self {
-        Self::Failed(value.to_string())
+        Self::Failed(match value {
+            // The library's label for input with no extension, which would
+            // otherwise read as a format called "unknown".
+            Error::UnsupportedFormat(label) if label == "unknown" => {
+                "unsupported format: the file type was not recognized; \
+                 if you know it, pass -x/--extension (for example -x pdf)"
+                    .to_owned()
+            }
+            error => error.to_string(),
+        })
     }
 }
 
