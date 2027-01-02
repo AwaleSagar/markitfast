@@ -62,12 +62,37 @@ pub use self::zip_archive::ZipConverter;
 
 use crate::{Error, Result};
 
+/// Resolve a charset hint: a WHATWG label, a Python codec name such as
+/// `utf-16-le` or `euc_kr` (the CLI and Python package pass those through), or
+/// a numeric Windows code page.
+pub(crate) fn encoding_for_hint(hint: &str) -> Option<&'static encoding_rs::Encoding> {
+    let lookup = |label: &str| encoding_rs::Encoding::for_label(label.as_bytes());
+    lookup(hint).or_else(|| {
+        let name = hint.to_ascii_lowercase().replace('_', "-");
+        let label = match name.as_str() {
+            "utf-8-sig" => "utf-8",
+            "utf-16-le" => "utf-16le",
+            "utf-16-be" => "utf-16be",
+            "latin-1" => "latin1",
+            "iso2022-jp" => "iso-2022-jp",
+            "mac-roman" => "macintosh",
+            other => other,
+        };
+        lookup(label).or_else(|| {
+            name.strip_prefix("cp")
+                .or_else(|| name.strip_prefix("windows-"))
+                .and_then(|num| num.parse::<u16>().ok())
+                .and_then(codepage::to_encoding)
+        })
+    })
+}
+
 /// Decode `bytes` to UTF-8 text using an optional `charset_hint`, BOM detection,
 /// or UTF-8 detection. Bytes that are not UTF-8 use the encoding named by an XML
 /// declaration, falling back to CP932 and Windows-1252 detection.
 ///
 /// Strips any leading UTF-8/UTF-16 BOM. When `charset_hint` is supplied, resolves
-/// it via `encoding_rs` (or numeric Windows code pages via `codepage`).
+/// it as a WHATWG label, a Python codec name or a numeric Windows code page.
 ///
 /// # Errors
 ///
@@ -78,14 +103,7 @@ pub fn decode_text(bytes: &[u8], charset_hint: Option<&str>) -> Result<String> {
     }
 
     if let Some(hint) = charset_hint.map(str::trim).filter(|s| !s.is_empty()) {
-        let encoding = encoding_rs::Encoding::for_label(hint.as_bytes())
-            .or_else(|| {
-                hint.strip_prefix("cp")
-                    .or_else(|| hint.strip_prefix("CP"))
-                    .or_else(|| hint.strip_prefix("windows-"))
-                    .and_then(|num| num.parse::<u16>().ok())
-                    .and_then(codepage::to_encoding)
-            })
+        let encoding = encoding_for_hint(hint)
             .ok_or_else(|| Error::Conversion(format!("unsupported text charset: {hint}")))?;
         let (cow, _, _) = encoding.decode(bytes);
         return Ok(cow.strip_prefix('\u{FEFF}').unwrap_or(&cow).to_string());

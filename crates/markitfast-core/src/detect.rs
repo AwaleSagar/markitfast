@@ -549,7 +549,7 @@ fn japanese_sample(bytes: &[u8], truncated: bool) -> Option<()> {
 
 fn decode_text_sample(bytes: &[u8], charset_hint: Option<&str>) -> Option<(String, &'static str)> {
     let (charset, encoding) = charset_hint
-        .and_then(|hint| encoding_rs::Encoding::for_label(hint.as_bytes()))
+        .and_then(crate::converters::encoding_for_hint)
         .map(|enc| (enc.name(), enc))
         .or_else(|| sniff_text_charset(bytes))?;
     let sample = bytes.get(..MAX_TEXT_SNIFF_BYTES).unwrap_or(bytes);
