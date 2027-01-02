@@ -248,6 +248,8 @@ fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<Op
     let mut buf = Vec::new();
     let mut events = 0usize;
     let mut metadata_depth = 0usize;
+    // The reader reaches `Eof` without an error when elements are still open.
+    let mut open_elements = 0usize;
     let mut active_dc: Option<(DcField, usize, String)> = None;
 
     loop {
@@ -258,6 +260,7 @@ fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<Op
         buf.clear();
         match reader.read_event_into(&mut buf) {
             Ok(XmlEvent::Start(ref e)) => {
+                open_elements += 1;
                 if let Some((_, ref mut nested_depth, _)) = active_dc {
                     *nested_depth += 1;
                     continue;
@@ -294,6 +297,7 @@ fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<Op
                 }
             }
             Ok(XmlEvent::End(ref e)) => {
+                open_elements = open_elements.saturating_sub(1);
                 if let Some((field, nested_depth, text_buf)) = active_dc.take() {
                     if nested_depth == 0 {
                         store_dc_value(&mut pkg.metadata, field, &text_buf);
@@ -312,6 +316,12 @@ fn parse_opf_package(xml_bytes: &[u8], ctx: &ConversionContext<'_>) -> Result<Op
             }
             Ok(_) => {}
         }
+    }
+
+    if open_elements != 0 {
+        return Err(Error::Conversion(
+            "invalid epub OPF document: unclosed element".into(),
+        ));
     }
 
     Ok(pkg)
@@ -736,6 +746,35 @@ mod tests {
             .convert_bytes(&epub, &StreamInfo::with_extension("epub"))
             .unwrap();
         assert_eq!(res.markdown, "Chapter\n\nChapter");
+    }
+
+    #[test]
+    fn rejects_a_truncated_package_document() {
+        // Cut between tags and inside a metadata value.
+        for opf in [
+            r#"<package><manifest><item id="c" href="c.xhtml"/></manifest><spine>"#,
+            r#"<package><metadata><dc:title>Half a ti"#,
+        ] {
+            let epub = build_epub(&[
+                (
+                    "META-INF/container.xml",
+                    br#"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#,
+                ),
+                ("content.opf", opf.as_bytes()),
+            ]);
+
+            let err = EpubConverter
+                .convert(
+                    &epub,
+                    &StreamInfo::with_extension("epub"),
+                    &ConversionOptions::default(),
+                )
+                .unwrap_err();
+            assert!(
+                matches!(&err, Error::Conversion(msg) if msg.contains("unclosed element")),
+                "{opf}: {err}"
+            );
+        }
     }
 
     #[test]
