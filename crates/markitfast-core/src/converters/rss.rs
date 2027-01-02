@@ -637,14 +637,31 @@ fn handle_capture_start(
                 push_html_escaped_attr(&mut cap.buf, &val);
                 cap.buf.push('"');
             }
-            if self_closing {
+            if !self_closing {
+                cap.buf.push('>');
+            } else if is_void_element(&tag_name) {
                 cap.buf.push_str("/>");
             } else {
+                // HTML5 ignores the slash here, so the element would stay
+                // open and wrap everything after it.
+                cap.buf.push_str("></");
+                cap.buf.push_str(&tag_name);
                 cap.buf.push('>');
             }
         }
         ContentKind::Binary => {}
     }
+}
+
+/// HTML elements that never have content, so `<br/>` is already complete.
+/// Writing `<br></br>` instead would produce two line breaks.
+fn is_void_element(name: &str) -> bool {
+    [
+        "area", "base", "br", "col", "embed", "hr", "img", "input", "keygen", "link", "meta",
+        "param", "source", "track", "wbr",
+    ]
+    .iter()
+    .any(|void| name.eq_ignore_ascii_case(void))
 }
 
 fn handle_capture_end(
@@ -1151,6 +1168,27 @@ mod tests {
             res.markdown
                 .contains("![Lazy](https://example.com/root/articles/lazy.png)")
         );
+    }
+
+    #[test]
+    fn self_closing_xhtml_elements_do_not_wrap_the_following_text() {
+        let atom = br#"<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+            <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">
+              <p><i class="icon"/>Icon text</p>
+              <p><a href="https://example.com/x"/>Plain<br/>next</p>
+            </div></content>
+          </entry></feed>"#;
+        let res = RssConverter
+            .convert(
+                atom,
+                &StreamInfo::with_extension("atom"),
+                &ConversionOptions::default(),
+            )
+            .unwrap();
+        assert!(res.markdown.contains("Icon text"), "{}", res.markdown);
+        assert!(res.markdown.contains("Plain"), "{}", res.markdown);
+        assert!(!res.markdown.contains('*'), "{}", res.markdown);
+        assert!(!res.markdown.contains("]("), "{}", res.markdown);
     }
 
     #[test]
