@@ -341,7 +341,7 @@ fn read_part_placeholders(
                     }
                     b"ph" => placeholder = Some(Placeholder::from_element(e)),
                     b"xfrm" => in_xfrm = matches!(event, Event::Start(_)),
-                    b"off" if in_xfrm => position = (attr_i64(e, b"y"), attr_i64(e, b"x")),
+                    b"off" if in_xfrm => position = attr_offset(e),
                     _ => {}
                 }
             }
@@ -750,8 +750,7 @@ fn read_group_element(
                     b"grpSpPr" => in_grp_sp_pr = true,
                     b"xfrm" if in_grp_sp_pr => in_xfrm = true,
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     b"sp" => {
                         if let Some(s) = read_sp_element(reader)? {
@@ -782,8 +781,7 @@ fn read_group_element(
             }
             Ok(Event::Empty(ref e)) => {
                 if in_xfrm && e.local_name().as_ref() == b"off" {
-                    left = attr_i64(e, b"x");
-                    top = attr_i64(e, b"y");
+                    (top, left) = attr_offset(e);
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -838,12 +836,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
                 match local.as_ref() {
                     b"nvSpPr" => in_nv_sp_pr = true,
                     b"cNvPr" if in_nv_sp_pr => {
-                        if let Some(n) = attr_str(e, b"name") {
-                            name = n;
-                        }
-                        if let Some(d) = attr_str(e, b"descr") {
-                            descr = d;
-                        }
+                        read_name_and_descr(e, &mut name, &mut descr);
                     }
                     b"ph" if in_nv_sp_pr => {
                         has_ph = true;
@@ -854,8 +847,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
                     b"spPr" => in_sp_pr = true,
                     b"xfrm" if in_sp_pr => in_xfrm = true,
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     b"blipFill" => in_blip_fill = true,
                     b"blip" | b"svgBlip" if in_blip_fill => {
@@ -874,12 +866,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
                 let local = e.local_name();
                 match local.as_ref() {
                     b"cNvPr" if in_nv_sp_pr => {
-                        if let Some(n) = attr_str(e, b"name") {
-                            name = n;
-                        }
-                        if let Some(d) = attr_str(e, b"descr") {
-                            descr = d;
-                        }
+                        read_name_and_descr(e, &mut name, &mut descr);
                     }
                     b"ph" if in_nv_sp_pr => {
                         has_ph = true;
@@ -888,8 +875,7 @@ fn read_sp_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>> 
                         ph_idx = attr_str(e, b"idx");
                     }
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     b"blip" | b"svgBlip" if in_blip_fill && embed_rid.is_none() => {
                         embed_rid = attr_by_local(e, b"embed");
@@ -966,12 +952,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
                 match local.as_ref() {
                     b"nvPicPr" => in_nv_pic_pr = true,
                     b"cNvPr" if in_nv_pic_pr => {
-                        if let Some(n) = attr_str(e, b"name") {
-                            name = n;
-                        }
-                        if let Some(d) = attr_str(e, b"descr") {
-                            descr = d;
-                        }
+                        read_name_and_descr(e, &mut name, &mut descr);
                     }
                     b"ph" if in_nv_pic_pr => placeholder = Some(Placeholder::from_element(e)),
                     b"blipFill" => in_blip_fill = true,
@@ -983,8 +964,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
                     b"spPr" => in_sp_pr = true,
                     b"xfrm" if in_sp_pr => in_xfrm = true,
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     _ => {}
                 }
@@ -993,12 +973,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
                 let local = e.local_name();
                 match local.as_ref() {
                     b"cNvPr" if in_nv_pic_pr => {
-                        if let Some(n) = attr_str(e, b"name") {
-                            name = n;
-                        }
-                        if let Some(d) = attr_str(e, b"descr") {
-                            descr = d;
-                        }
+                        read_name_and_descr(e, &mut name, &mut descr);
                     }
                     b"ph" if in_nv_pic_pr => placeholder = Some(Placeholder::from_element(e)),
                     b"blip" | b"svgBlip" if in_blip_fill => {
@@ -1007,8 +982,7 @@ fn read_pic_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<SlideShape>>
                         }
                     }
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     _ => {}
                 }
@@ -1057,8 +1031,7 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
                 match local.as_ref() {
                     b"xfrm" => in_xfrm = true,
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     b"tbl" => {
                         table_rows = Some(read_drawingml_table(reader)?);
@@ -1073,8 +1046,7 @@ fn read_graphic_frame_element(reader: &mut XmlReader<&[u8]>) -> Result<Option<Sl
                 let local = e.local_name();
                 match local.as_ref() {
                     b"off" if in_xfrm => {
-                        left = attr_i64(e, b"x");
-                        top = attr_i64(e, b"y");
+                        (top, left) = attr_offset(e);
                     }
                     b"chart" if chart_rid.is_none() => {
                         chart_rid = attr_rel_id(e);
@@ -1151,7 +1123,7 @@ fn read_drawingml_row(reader: &mut XmlReader<&[u8]>) -> Result<Vec<String>> {
                 if e.local_name().as_ref() == b"tc" {
                     let h_merge = attr_bool(e, b"hMerge");
                     let v_merge = attr_bool(e, b"vMerge");
-                    let grid_span = attr_usize(e, b"gridSpan")
+                    let grid_span = attr_num(e, b"gridSpan")
                         .unwrap_or(1)
                         .clamp(1, MAX_GRID_SPAN);
                     let cell_text = read_drawingml_cell(reader)?;
@@ -1554,7 +1526,7 @@ fn read_chart_points(
             Ok(Event::Start(ref e)) => {
                 let local = e.local_name();
                 if local.as_ref() == b"pt" {
-                    current_pt_idx = attr_usize(e, b"idx").or(Some(indexed.len()));
+                    current_pt_idx = attr_num(e, b"idx").or(Some(indexed.len()));
                 } else if local.as_ref() == b"v" {
                     in_v = true;
                     current_v.clear();
@@ -1654,30 +1626,28 @@ fn attr_rel_id(e: &BytesStart<'_>) -> Option<String> {
     fallback
 }
 
-fn attr_i64(e: &BytesStart<'_>, key: &[u8]) -> Option<i64> {
-    for attr in e.attributes().flatten() {
-        if attr.key.as_ref() == key {
-            return std::str::from_utf8(attr.value.as_ref())
-                .ok()?
-                .trim()
-                .parse::<i64>()
-                .ok();
-        }
+/// Copy a `<p:cNvPr>` element's `name` and `descr`, where present.
+fn read_name_and_descr(e: &BytesStart<'_>, name: &mut String, descr: &mut String) {
+    if let Some(n) = attr_str(e, b"name") {
+        *name = n;
     }
-    None
+    if let Some(d) = attr_str(e, b"descr") {
+        *descr = d;
+    }
 }
 
-fn attr_usize(e: &BytesStart<'_>, key: &[u8]) -> Option<usize> {
-    for attr in e.attributes().flatten() {
-        if attr.key.as_ref() == key {
-            return std::str::from_utf8(attr.value.as_ref())
-                .ok()?
-                .trim()
-                .parse::<usize>()
-                .ok();
-        }
-    }
-    None
+/// The position given by an `<a:off>` element.
+fn attr_offset(e: &BytesStart<'_>) -> Position {
+    (attr_num(e, b"y"), attr_num(e, b"x"))
+}
+
+fn attr_num<T: std::str::FromStr>(e: &BytesStart<'_>, key: &[u8]) -> Option<T> {
+    let attr = e.attributes().flatten().find(|a| a.key.as_ref() == key)?;
+    std::str::from_utf8(attr.value.as_ref())
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
 }
 
 fn attr_bool(e: &BytesStart<'_>, key: &[u8]) -> bool {
@@ -1690,6 +1660,32 @@ fn attr_bool(e: &BytesStart<'_>, key: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_shape_name_and_offset_from_both_element_forms() {
+        for (props, off) in [
+            (
+                r#"<p:cNvPr name="n" descr="d"/>"#,
+                r#"<a:off x=" 1 " y="2"/>"#,
+            ),
+            (
+                r#"<p:cNvPr name="n" descr="d"></p:cNvPr>"#,
+                r#"<a:off x=" 1 " y="2"></a:off>"#,
+            ),
+        ] {
+            let xml = format!(
+                "<p:pic><p:nvPicPr>{props}</p:nvPicPr><p:spPr><a:xfrm>{off}</a:xfrm></p:spPr></p:pic>"
+            );
+            let mut reader = XmlReader::from_reader(xml.as_bytes());
+            reader.read_event().unwrap();
+            let shape = read_pic_element(&mut reader).unwrap().unwrap();
+            assert_eq!((shape.top, shape.left), (Some(2), Some(1)));
+            assert!(matches!(
+                shape.kind,
+                ShapeKind::Picture { name, descr, .. } if name == "n" && descr == "d"
+            ));
+        }
+    }
 
     #[test]
     fn resolves_relative_ooxml_paths_and_rejects_escape() {
