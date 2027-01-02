@@ -450,8 +450,9 @@ impl HtmlWalker<'_> {
                 }
                 _ => continue,
             }
-            // Collapse redundant spaces at inline boundaries outside <pre>.
+            // Collapse redundant spaces and blank lines between siblings outside <pre>.
             if !state.in_pre {
+                collapse_boundary_newlines(out, region_start, child_start);
                 collapse_boundary_spaces(out, region_start, child_start);
             }
         }
@@ -1151,6 +1152,24 @@ impl ListItemFormat<'_> {
                 }
             }
         }
+    }
+}
+
+/// Leave at most one blank line where a just-rendered child at `out[child_start..]`
+/// meets the parent's region before it, as markdownify does.
+///
+/// The final output pass would do this too, but `<blockquote>` prefixes every line
+/// before that, which keeps the extra lines. Blank lines inside a child are kept.
+fn collapse_boundary_newlines(out: &mut String, region_start: usize, child_start: usize) {
+    let (Some(before), Some(child)) = (out.get(region_start..child_start), out.get(child_start..))
+    else {
+        return;
+    };
+    let trailing = before.bytes().rev().take_while(|&b| b == b'\n').count();
+    let leading = child.bytes().take_while(|&b| b == b'\n').count();
+    let excess = (trailing + leading).saturating_sub(2).min(leading);
+    if excess > 0 {
+        out.drain(child_start..child_start + excess);
     }
 }
 

@@ -49,6 +49,31 @@ fn html_keeps_the_space_inside_a_whitespace_only_inline_element() {
 }
 
 #[test]
+fn html_separates_blocks_in_a_blockquote_with_one_blank_line() {
+    for (html, expected) in [
+        ("<blockquote><p>a</p><p>b</p></blockquote>", "> a\n>\n> b"),
+        (
+            "<blockquote>\n <div><p>a</p></div>\n <div><p>b</p></div>\n <ul><li>c</li></ul>\n</blockquote>",
+            "> a\n>\n> b\n>\n> * c",
+        ),
+        (
+            "<blockquote><blockquote><p>a</p><p>b</p></blockquote><hr><p>c</p></blockquote>",
+            "> > a\n> >\n> > b\n>\n> ---\n>\n> c",
+        ),
+        // Blank lines that belong to the code itself stay.
+        (
+            "<blockquote><p>a</p><pre>b\n\n\nc</pre></blockquote>",
+            "> a\n>\n> ```\n> b\n>\n>\n> c\n> ```",
+        ),
+    ] {
+        let markdown = convert_html_str(html, &ConversionOptions::default())
+            .unwrap()
+            .markdown;
+        assert_eq!(markdown, expected, "{html}");
+    }
+}
+
+#[test]
 fn html_keeps_links_and_images_intact_around_brackets_and_backslashes() {
     let html = concat!(
         r#"<p><a href="https://e.com/a">see ] here</a> <a href="https://e.com/b">[ open</a> "#,
