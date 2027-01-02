@@ -28,9 +28,6 @@ const PPTX_MIME_PREFIX: &str = "application/vnd.openxmlformats-officedocument.pr
 /// Maximum nesting depth for `<p:grpSp>` shape groups to guard against hostile XML.
 const MAX_GROUP_DEPTH: u32 = 64;
 
-/// Maximum `gridSpan` honored on a PowerPoint table cell.
-const MAX_GRID_SPAN: usize = 256;
-
 /// Converter for PowerPoint presentations (`.pptx`).
 ///
 /// Matches Microsoft MarkItDown's `PptxConverter` conventions (`<!-- Slide number: N -->`,
@@ -1121,21 +1118,15 @@ fn read_drawingml_row(reader: &mut XmlReader<&[u8]>) -> Result<Vec<String>> {
         match reader.read_event() {
             Ok(Event::Start(ref e)) => {
                 if e.local_name().as_ref() == b"tc" {
-                    let h_merge = attr_bool(e, b"hMerge");
-                    let v_merge = attr_bool(e, b"vMerge");
-                    let grid_span = attr_num(e, b"gridSpan")
-                        .unwrap_or(1)
-                        .clamp(1, MAX_GRID_SPAN);
-                    let cell_text = read_drawingml_cell(reader)?;
-                    if h_merge || v_merge {
-                        cells.push(String::new());
+                    // Each cell covered by a merge has its own `a:tc`, so a `gridSpan`
+                    // needs no padding. The covered cells render empty.
+                    let merged = attr_bool(e, b"hMerge") || attr_bool(e, b"vMerge");
+                    let text = read_drawingml_cell(reader)?;
+                    cells.push(if merged {
+                        String::new()
                     } else {
-                        cells.push(cell_text.trim().to_string());
-                        // Pad extra columns only if spanned cells aren't already represented as hMerge.
-                        // In DrawingML, merged cells still appear as `<a:tc hMerge="1"/>`, so we
-                        // don't double-pad when gridSpan > 1.
-                        let _ = grid_span;
-                    }
+                        text.trim().to_string()
+                    });
                 }
             }
             Ok(Event::Empty(ref e)) => {
@@ -1663,6 +1654,25 @@ fn attr_bool(e: &BytesStart<'_>, key: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merged_table_cells_render_empty_without_extra_columns() {
+        let cell = |attrs: &str, text: &str| {
+            format!(
+                "<a:tc {attrs}><a:txBody><a:p><a:r><a:t>{text}</a:t></a:r></a:p></a:txBody></a:tc>"
+            )
+        };
+        let xml = format!(
+            "<a:tbl><a:tr>{}{}{}</a:tr><a:tr>{}<a:tc/></a:tr></a:tbl>",
+            cell(r#"gridSpan="2" rowSpan="2""#, " wide "),
+            cell(r#"hMerge="1""#, "hidden"),
+            cell("", "plain"),
+            cell(r#"vMerge="true""#, "hidden"),
+        );
+        let mut reader = XmlReader::from_reader(xml.as_bytes());
+        let rows = read_drawingml_table(&mut reader).unwrap();
+        assert_eq!(rows, [vec!["wide", "", "plain"], vec!["", ""]]);
+    }
 
     #[test]
     fn reads_shape_name_and_offset_from_both_element_forms() {
