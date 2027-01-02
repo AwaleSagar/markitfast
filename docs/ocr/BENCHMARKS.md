@@ -7,7 +7,8 @@ project's docs; the raw numbers are in
 
 **In short:** on 53 simulated scans, the built-in engine got 3.2% of words wrong
 against 11.0% for Tesseract, and read a 53-page PDF 4.1× faster on Windows 11 and
-2.3× faster on a Raspberry Pi 5. Real scans have not been tested yet.
+2.3× faster on a Raspberry Pi 5. On 16 [real scans](#real-scans-development-pages) both
+engines did much worse: 25.3% of words wrong against 33.4%.
 
 ## Baseline
 
@@ -94,6 +95,54 @@ files.
 - **Long documents:** it was level with Indra Tiny in Python and with qppocr's tiny
   model, which made 2.6 times as many word errors.
 
+## Real scans: development pages
+
+On 18 real scans from [SCANS.md](SCANS.md), measured on 25 December 2026 with 0.2.0. One
+Apple M5; one new process per page, timed once. "Trial setting" is explained below.
+
+| Pages | Count | Words wrong: built-in | Tesseract | Numbers wrong: built-in | Tesseract | Words wrong: trial setting |
+|---|---:|---:|---:|---:|---:|---:|
+| **All except receipts** | 16 | 25.3% | 33.4% | 12.6% | 31.8% | 19.0% |
+| English | 5 | 17.0% | 28.3% | 6.7% | 24.0% | 17.3% |
+| Other languages | 11 | 29.2% | 35.7% | 17.9% | 38.7% | 19.7% |
+| Letters | 4 | 38.1% | 31.3% | 35.1% | 37.8% | 18.6% |
+| Forms and telegrams | 4 | 24.4% | 39.0% | 24.1% | 48.1% | 24.1% |
+| Invoice | 1 | 40.0% | 29.0% | 31.4% | 34.3% | 24.5% |
+| Columns | 2 | 40.7% | 63.6% | 13.7% | 38.4% | 34.7% |
+| Tables | 3 | 11.5% | 27.0% | 7.0% | 28.7% | 10.5% |
+| Faxes | 2 | 15.7% | 23.4% | 24.1% | 34.5% | 15.1% |
+| Receipt R23 | 1 | 26.6% | 75.5% | 11.5% | 57.7% | 29.8% |
+| Receipt R21 | 1 | 54.0% | 2428.6% | 30.8% | 92.3% | 49.2% |
+
+Without receipts, the built-in engine made 24% fewer word errors than Tesseract. It took
+4.2 s against 17.8 s and was faster on every page. Peak memory was 307 MB.
+
+**It does not pass the release test yet.** The target is 25% fewer word errors, and no
+page group more than 1 point worse. It misses the first narrowly, and is worse than
+Tesseract on letters and on the invoice.
+
+**Cause.** The engine shrinks each page to 1,024 pixels before it looks for lines, so
+small print on very large scans is missed. Indra's Python version loses the same text
+(25.3% of words wrong over all 18 pages, against 25.5%), so this is not a porting error.
+
+**Trial setting, not in any release.** Using 1,536 pixels when the image is at least
+3,000 pixels long gives 43% fewer word errors than Tesseract, and beats it in every
+group. The 53 simulated pages are all smaller than that, so their results would not
+change. The size and the limit were chosen on these same 18 pages, so the sealed pages
+must confirm them.
+
+**How far to trust this**
+
+- Tesseract had only its English data, so it looks worse on other languages
+  than it would with the right language files.
+- Tesseract printed thousands of false words on receipt R21, which is why receipts are
+  kept out of the total.
+- Claude typed the correct text from the images before any engine ran. The printed
+  totals in some tables confirm part of it. No person has checked it yet.
+- Both engines are far worse here than on simulated pages. Blurred typewriting (R13,
+  R14) is the built-in engine's weakest text.
+- The 13 sealed pages have not been scored. They are kept for the final check.
+
 ## What Rust contributes
 
 **Accuracy comes from the models, not from Rust.** The built-in engine runs the
@@ -112,8 +161,8 @@ matches Indra's own Python version. Writing the engine in Rust changes how it ru
 
 ## Limits of this comparison
 
-- The pages are English and mostly simulated. The [real-scan set](SCANS.md) is
-  proposed but not yet tested, so results on real scans may differ.
+- Except in the real-scan section, the pages are English and mostly simulated. Expect
+  more errors on real scans.
 - Myna made fewer errors than the built-in engine. We chose Indra Tiny because its
   models could run in pure Rust; Myna's text-reading models did not load.
 - Small or damaged receipts are the built-in engine's weakest pages.

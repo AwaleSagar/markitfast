@@ -236,8 +236,8 @@ Of the nine OCR setups we compared, only Myna, a Python engine, made fewer error
 (2.5% of words). The accuracy comes from the
 [Indra Tiny](https://huggingface.co/datalab-to/indra-tiny) models; writing the
 engine in Rust means it runs without Python, a separate OCR program or a download,
-and adds 4.9 MB. **Real scans have not been tested yet**, so plain `--ocr` still
-uses Tesseract. See the [full comparison](docs/ocr/BENCHMARKS.md).
+and adds 4.9 MB. On 16 real scans both did much worse:
+25.3% of words wrong against Tesseract's 33.4%. Plain `--ocr` still uses Tesseract. See the [full comparison](docs/ocr/BENCHMARKS.md).
 
 ## Use it with AI agents (MCP)
 

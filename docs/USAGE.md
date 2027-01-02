@@ -263,7 +263,8 @@ Choose a backend by name:
 
 On our [53 simulated scans](ocr/BENCHMARKS.md), the baseline, Tesseract, got 11.0% of
 words wrong. The built-in engine got 3.2% wrong and read a 53-page PDF 2.3–4.1×
-faster. Real scans have not been tested yet, so try both on your own files.
+faster. On 16 real scans both did much worse: 25.3% of words wrong for the built-in
+engine and 33.4% for Tesseract. Try both on your own files.
 
 **Built-in engine.** The wheels and CLI archives include it from 0.2.0. When you
 build the CLI from source, add `--features ocr-builtin`; it adds about 5 MB.

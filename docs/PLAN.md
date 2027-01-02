@@ -59,7 +59,8 @@ quality and performance verification separately.
 - [ ] Evaluate scanned pages separately from PDFs with embedded text.
   The built-in OCR engine (`ocr-builtin`) is built and
   [compared with Tesseract and other engines](ocr/BENCHMARKS.md) on simulated
-  scans. Real scans are still to do, and decide whether plain `--ocr` uses it.
+  scans and on 18 real ones. It misses small print on very large scans, so plain
+  `--ocr` stays on Tesseract until that is fixed and the sealed scans pass.
   Keep OCR and audio backends optional to preserve the pure-Rust default.
 
 ## Phase 4 · Python and CLI compatibility

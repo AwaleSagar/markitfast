@@ -7,6 +7,12 @@ breaking changes.
 
 ## [Unreleased]
 
+### Known limitations
+
+- The built-in OCR engine misses small print on very large scans. On 16 real scans it got
+  25.3% of words wrong, against 33.4% for Tesseract; see the
+  [OCR benchmarks](docs/ocr/BENCHMARKS.md#real-scans-development-pages).
+
 ## [0.2.0] - 2026-12-25
 
 ### Added
