@@ -2221,6 +2221,8 @@ fn read_omml_element(reader: &mut XmlReader<&[u8]>, end_tag: &[u8], depth: u32) 
 fn read_omml_run(reader: &mut XmlReader<&[u8]>) -> Result<String> {
     let mut out = String::new();
     let mut in_t = false;
+    // Spans events: an entity such as `&amp;` arrives on its own.
+    let mut last = None;
 
     loop {
         match reader.read_event() {
@@ -2232,7 +2234,14 @@ fn read_omml_run(reader: &mut XmlReader<&[u8]>) -> Result<String> {
             Ok(ref event @ (Event::Text(_) | Event::GeneralRef(_))) if in_t => {
                 let decoded = super::xml_text(event);
                 for ch in decoded.chars() {
+                    // Literal text, escaped as markitdown does.
+                    if matches!(ch, '{' | '}' | '_' | '^' | '#' | '&' | '$' | '%' | '~')
+                        && last != Some('\\')
+                    {
+                        out.push('\\');
+                    }
                     out.push(normalize_math_char(ch));
+                    last = Some(ch);
                 }
             }
             Ok(Event::End(ref e)) => {
@@ -2591,7 +2600,17 @@ fn read_omml_func(reader: &mut XmlReader<&[u8]>, depth: u32) -> Result<String> {
 fn split_func_scripts(fname: &str) -> (&str, String) {
     let split = if let Some(rest) = fname.strip_prefix("\\underset{") {
         let mut depth = 0_u32;
+        let mut escaped = false;
         let close = rest.char_indices().find(|&(_, ch)| match ch {
+            // `\{` and `\}` are typed text, not grouping.
+            _ if escaped => {
+                escaped = false;
+                false
+            }
+            '\\' => {
+                escaped = true;
+                false
+            }
             '{' => {
                 depth += 1;
                 false
@@ -3325,6 +3344,16 @@ mod tests {
         let _ = reader.read_event_into(&mut buf).unwrap();
         let latex = read_omml_element(&mut reader, b"oMath", 0).unwrap();
         assert_eq!(latex, "E=mc^{2}");
+    }
+
+    #[test]
+    fn escapes_latex_special_characters_in_omml_text() {
+        let xml = br"<m:oMath><m:r><m:t>{a_b^c}#&amp;$5%~ \{x</m:t></m:r></m:oMath>";
+        let mut reader = XmlReader::from_reader(xml.as_slice());
+        let mut buf = Vec::new();
+        let _ = reader.read_event_into(&mut buf).unwrap();
+        let latex = read_omml_element(&mut reader, b"oMath", 0).unwrap();
+        assert_eq!(latex, r"\{a\_b\^c\}\#\&\$5\%\~ \{x");
     }
 
     #[test]

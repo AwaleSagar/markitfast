@@ -1056,8 +1056,18 @@ fn docx_omml_function_names_with_limits_and_scripts() {
         run("2")
     );
     let cases = [
-        (func(lim("lim")), r"\lim_{n→{0}}(x)"),
-        (func(lim("argmax")), r"\operatorname{argmax}_{n→{0}}(x)"),
+        (func(lim("lim")), r"\lim_{n→\{0\}}(x)"),
+        (func(lim("argmax")), r"\operatorname{argmax}_{n→\{0\}}(x)"),
+        // A lone typed brace must not end the limit early.
+        (
+            func(format!(
+                "<m:limLow><m:e>{}</m:e><m:lim>{}{}</m:lim></m:limLow>",
+                run("lim"),
+                run("}"),
+                sup("n")
+            )),
+            r"\lim_{\}n^{2}}(x)",
+        ),
         (func(sub), r"\log_{2}(x)"),
         (func(sup("sin")), r"\sin^{2}(x)"),
         (func(sup("f")), r"\operatorname{f}^{2}(x)"),
