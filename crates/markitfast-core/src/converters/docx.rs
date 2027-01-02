@@ -2173,6 +2173,8 @@ fn read_omml_para(reader: &mut XmlReader<&[u8]>, pieces: &mut Vec<InlinePiece>) 
                     }
                 }
                 b"oMathParaPr" => skip_element(reader, b"oMathParaPr")?,
+                // Tracked deletions and move sources, dropped as in body text.
+                tag @ (b"del" | b"moveFrom") => skip_element(reader, tag)?,
                 b"r" => fallback.push_str(&read_omml_run(reader)?),
                 _ => {}
             },
@@ -2209,6 +2211,8 @@ fn read_omml_element(reader: &mut XmlReader<&[u8]>, end_tag: &[u8], depth: u32) 
                 let local = e.local_name();
                 match local.as_ref() {
                     b"r" => out.push_str(&read_omml_run(reader)?),
+                    // Tracked deletions and move sources, dropped as in body text.
+                    tag @ (b"del" | b"moveFrom") => skip_element(reader, tag)?,
                     b"f" => out.push_str(&read_omml_fraction(reader, depth + 1)?),
                     b"sSup" => {
                         out.push_str(&read_omml_script(reader, b"sSup", true, false, depth + 1)?);

@@ -1168,6 +1168,52 @@ fn docx_keeps_symbol_font_characters() {
 }
 
 #[test]
+fn docx_omml_drops_tracked_deletions_and_move_sources() {
+    let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
+    let change = |tag: &str, t: &str| format!(r#"<w:{tag} w:id="1">{}</w:{tag}>"#, run(t));
+    let edited = format!(
+        "{}{}{}{}",
+        change("del", "a"),
+        change("ins", "b"),
+        change("moveFrom", "c"),
+        change("moveTo", "d")
+    );
+    let math = |inner: &str| format!("<m:oMath>{inner}</m:oMath>");
+    let cases = [
+        (math(&edited), "$bd$"),
+        (
+            math(&format!("<m:rad><m:deg/><m:e>{edited}</m:e></m:rad>")),
+            r"$\sqrt{bd}$",
+        ),
+        // A change can also wrap a whole equation of a display block.
+        (
+            format!(
+                r#"<m:oMathPara><w:del w:id="2">{}</w:del>{}</m:oMathPara>"#,
+                math(&run("old")),
+                math(&run("new"))
+            ),
+            "$$new$$",
+        ),
+    ];
+
+    for (omml, markdown) in cases {
+        let doc_xml = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body><w:p>{omml}</w:p></w:body></w:document>"#
+        );
+        let docx = build_zip(&[(
+            "word/document.xml",
+            doc_xml.as_bytes(),
+            CompressionMethod::Deflated,
+        )])
+        .unwrap();
+        let result = MarkItFast::new()
+            .convert_bytes(&docx, &StreamInfo::with_extension(".docx"))
+            .unwrap();
+        assert_eq!(result.markdown.trim(), markdown, "{omml}");
+    }
+}
+
+#[test]
 fn docx_omml_hidden_degree_bar_position_and_group_characters() {
     let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
     let rad = |val: &str| {
