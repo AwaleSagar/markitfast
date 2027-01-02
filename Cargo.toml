@@ -41,7 +41,7 @@ encoding_rs = "0.8"
 codepage = "0.1"
 kamadak-exif = "0.6"
 lofty = { version = "0.22", default-features = false }
-base64 = "0.22"
+base64 = "0.23"
 url = "2"
 percent-encoding = "2"
 lopdf = { version = "0.42", default-features = false }
