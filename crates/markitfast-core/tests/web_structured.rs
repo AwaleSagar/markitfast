@@ -49,6 +49,27 @@ fn html_keeps_the_space_inside_a_whitespace_only_inline_element() {
 }
 
 #[test]
+fn html_images_in_headings_and_table_cells_become_alt_text() {
+    for (html, expected) in [
+        (
+            "<h2>Logo <img src=\"h.png\" alt=\"Acme\"></h2>",
+            "## Logo Acme",
+        ),
+        (
+            "<table><tr><th><a href=\"/x\"><img src=\"t.png\" alt=\"head\"></a></th></tr>\
+             <tr><td><p><img src=\"c.png\" alt=\"a|b\nc\"></p></td></tr></table>",
+            "| [head](/x) |\n| --- |\n| a\\|b c |",
+        ),
+        ("<p><img src=\"p.png\" alt=\"kept\"></p>", "![kept](p.png)"),
+    ] {
+        let markdown = convert_html_str(html, &ConversionOptions::default())
+            .unwrap()
+            .markdown;
+        assert_eq!(markdown, expected, "{html}");
+    }
+}
+
+#[test]
 fn html_separates_blocks_in_a_blockquote_with_one_blank_line() {
     for (html, expected) in [
         ("<blockquote><p>a</p><p>b</p></blockquote>", "> a\n>\n> b"),

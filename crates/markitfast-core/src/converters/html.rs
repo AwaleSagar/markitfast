@@ -208,6 +208,7 @@ fn convert_element_ref_with_capacity(
         in_pre: false,
         in_code: false,
         in_table_cell: false,
+        in_heading: false,
         list_depth: 0,
     };
     let parsed_base = base_url
@@ -372,6 +373,7 @@ struct WalkState {
     in_pre: bool,
     in_code: bool,
     in_table_cell: bool,
+    in_heading: bool,
     list_depth: usize,
 }
 
@@ -470,7 +472,11 @@ impl HtmlWalker<'_> {
         let start = out.len();
         match tag {
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                self.render_children(el, base_url, state, out)?;
+                let heading_state = WalkState {
+                    in_heading: true,
+                    ..state
+                };
+                self.render_children(el, base_url, heading_state, out)?;
                 collapse_newlines_in_region(out, start);
                 let (prefix, suffix) = heading_wrapper(tag, state.in_table_cell);
                 wrap_trimmed_region(out, start, prefix, suffix);
@@ -560,6 +566,11 @@ impl HtmlWalker<'_> {
                 }
             }
             "a" => self.render_link(el, base_url, state, out)?,
+            // markdownify keeps only the alt text inside headings and table cells.
+            "img" if state.in_heading || state.in_table_cell => {
+                let alt = el.attr("alt").unwrap_or("").chars();
+                out.extend(alt.map(|c| if matches!(c, '\r' | '\n') { ' ' } else { c }));
+            }
             "img" => out.push_str(&self.render_image(el, base_url)),
             "input" => out.push_str(render_input(el)),
             "ul" => self.render_list(el, false, base_url, state, out)?,
